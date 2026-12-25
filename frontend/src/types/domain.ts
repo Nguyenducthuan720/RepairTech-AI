@@ -1,0 +1,271 @@
+export type PageRoute = 'home' | 'store' | 'part-detail' | 'cart' | 'ai' | 'pc-build' | 'repair' | 'tracking' | 'dashboard'
+
+export type ManagedStore = { providerId: string; name: string; memberRole: string; status: string }
+
+export type QuoteItem = { kind: 'part' | 'labor' | 'fee'; description: string; unitPrice: number; quantity: number }
+
+export type Quotation = {
+  id: string
+  providerId: string
+  version: number
+  kind: 'preliminary' | 'official'
+  status: 'draft' | 'sent' | 'accepted' | 'rejected' | 'expired' | 'superseded'
+  terms: string
+  warrantyTerms: string
+  durationMinutes: number
+  expiresAt: string
+  total: number
+  items: (QuoteItem & { id: string; subtotal: number })[]
+}
+
+export type BookingSlot = { technicianId: string; technicianName: string; startAt: string; endAt: string }
+
+export type RepairRequestSummary = {
+  customerId: string
+  recipients: { providerId: string; providerName: string; status: string }[]
+  quotations: Quotation[]
+  id: string
+  deviceDescription: string
+  symptoms: string
+  city: string
+  status: string
+  analysisId?: string | null
+  createdAt: string
+}
+
+export type RepairOrderSummary = {
+  customerId: string
+  payment: { id: string; method: string; status: string; amount: number } | null
+  changeRequests: {
+    id: string
+    reason: string
+    status: string
+    items: { id: string; description: string; unitPrice: number; quantity: number }[]
+  }[]
+  id: string
+  appointmentId: string
+  requestId: string
+  providerId: string
+  status: string
+  inspectionResult: string | null
+  testResult: string | null
+  acceptedAt: string | null
+  createdAt: string
+  startAt?: string | null
+  endAt?: string | null
+  total: number
+  items: { id: string; description: string; quantity: number; unitPrice: number; subtotal: number }[]
+}
+
+export type WarrantyItem = {
+  id: string
+  orderItemId: string | null
+  repairOrderId: string | null
+  terms: string
+  startsAt: string
+  endsAt: string
+  active: boolean
+  requests: {
+    id: string
+    description: string
+    status: string
+    resolution: string | null
+    createdAt: string
+  }[]
+}
+
+export type ProductCompatibility = {
+  deviceModelId: string
+  brand: string
+  model: string
+  type: string
+  status: string
+  requirements: string | null
+  sourceRef: string | null
+}
+
+export type Product = {
+  highlights?: string[]
+  id: string
+  sku: string
+  name: string
+  description: string | null
+  categoryCode: string
+  category: string
+  imageUrl: string | null
+  brand: string
+  seller: string
+  price: number | null
+  priceAsOf?: string
+  available: number
+  warrantyMonths: number
+  isDemo: boolean
+}
+
+export type ProductPage = {
+  items: Product[]
+  total: number
+  page: number
+  pageSize: number
+}
+
+export type DeviceModel = {
+  id: string
+  brand: string
+  model: string
+  type: string
+  hasVerifiedParts?: boolean
+}
+
+export type Category = {
+  count?: number
+  imageUrl?: string | null
+  id: string
+  code: string
+  name: string
+}
+
+export type ServiceTypeDef = {
+  code: 'MAINTENANCE' | 'UPGRADE' | 'SOFTWARE_DATA' | 'PRE_PURCHASE_INSPECTION' | 'PC_BUILD' | 'REPAIR'
+  name: string
+  description: string
+  recommendedChecklist: string[]
+}
+
+export type ServiceItem = {
+  id: string
+  serviceType: ServiceTypeDef['code']
+  serviceName: string
+  categoryCode: string | null
+  categoryName: string
+  laborMin: number
+  laborMax: number
+  inspectionFee: number
+  provider: {
+    id: string
+    name: string
+    city: string
+    addressLine: string
+    isDemo: boolean
+  }
+}
+
+export type PcBuildTier = {
+  complete: boolean
+  integrated: boolean
+  recommended?: boolean
+  tier: 'BALANCED' | 'BUDGET_SAVER' | 'PERFORMANCE'
+  label: string
+  partsTotal: number
+  withinBudget: boolean
+  remainingBudget: number
+  sellerCount: number
+  missingCategories: string[]
+  items: {
+    productId: string
+    sku: string
+    name: string
+    imageUrl?: string | null
+    categoryCode: string
+    category: string
+    brand: string
+    seller: string
+    unitPrice: number
+    available: number
+    warrantyMonths: number
+    isDemo: boolean
+    specs: Record<string, string>
+    reason: string
+  }[]
+  addToCartPayload: {
+    items: { productId: string; quantity: number; price: number }[]
+  }
+}
+
+export type PcBuildSuggestionResponse = {
+  mode: 'catalog' | 'gemini'
+  minimumBudget: number | null
+  recommendedIndex?: number
+  purpose: string
+  purposeLabel: string
+  budgetVnd: number
+  summary: string
+  builds: PcBuildTier[]
+  assemblyServices: {
+    totalMin: number
+    totalMax: number
+    isDemo: boolean
+    servicePriceId: string
+    serviceName: string
+    providerName: string
+    city: string
+    laborMin: number
+    laborMax: number
+  }[]
+  scopeNote: string
+  checklist: string[]
+}
+
+export type AiConversationMessage = {
+  id: string
+  sender: 'user' | 'assistant'
+  content: string
+  createdAt?: string
+}
+
+export type AiRecommendation = {
+  serviceOptions?: {
+    servicePriceId: string
+    serviceName: string
+    providerName: string
+    city: string
+    isDemo: boolean
+    min: number
+    max: number
+    fee: number
+  }[]
+  id: string
+  optionNo: number
+  faultCode: string | null
+  faultName: string | null
+  priority: string | null
+  categoryCode: string | null
+  categoryName?: string | null
+  compatibilityStatus: string
+  product: { id: string; sku: string; name: string; warrantyMonths: number; imageUrl?: string | null } | null
+  unitPrice: number | null
+  availableStock: number | null
+  laborEstimateMin: number | null
+  laborEstimateMax: number | null
+  fees: number | null
+  compatibilitySource?: string | null
+  compatibilityNote?: string | null
+  totalEstimateMin: number | null
+  totalEstimateMax: number | null
+  priceNote: string | null
+  advice: string
+}
+
+export type AiMessageResponse = {
+  serviceCity?: string
+  intent?: 'shopping'
+  categoryCode?: string
+  products?: Product[]
+  inspectionItems?: string[]
+  referenceDevice?: 'laptop' | 'pc'
+  referenceParts?: (Product & { modelMatch: boolean; estimateMin: number | null; estimateMax: number | null })[]
+  conversationId: string
+  deviceModelId?: string | null
+  deviceModel?: string | null
+  needMoreInformation: boolean
+  questions?: string[]
+  summary: string
+  symptoms?: string[]
+  safetyWarning?: string | null
+  modelVersion?: string
+  latencyMs?: number
+  disclaimer: string
+  analysisId?: string
+  recommendations?: AiRecommendation[]
+  sourceReferences?: { chunkId: string; documentCode: string; title: string; sourceUrl: string }[]
+}

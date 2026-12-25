@@ -1,0 +1,109 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+RepairTech AI is a Vietnamese-language marketplace for laptop/PC parts and repair services with AI fault analysis (a graduation thesis). `docs/RepairTech_AI_SRS.md` is the source specification: requirements are referenced by ID (FR-xxx, BR-xxx, UC-xx, TC-xx), and scope changes must be recorded there before implementation. User-facing text and API error messages are in Vietnamese.
+
+## Commands
+
+Run from the repo root in PowerShell unless noted. There is no root `package.json` and no lint script; `build` is the type check.
+
+```powershell
+node infra/setup-env.mjs                    # create root .env with random secrets (keeps an existing one)
+node infra/postgres-local.mjs start         # start|stop|status: project-owned PostgreSQL on 127.0.0.1:5433
+npm.cmd --prefix backend run prisma:generate
+npm.cmd --prefix backend run start:dev      # API on :5180, Swagger at /docs
+npm.cmd --prefix frontend run dev           # Vite on :5173, proxies /api, /images, /socket.io to :5180
+ai-service/.venv/Scripts/python.exe -m uvicorn app.main:app --app-dir ai-service --env-file .env --host 127.0.0.1 --port 8000
+
+npm.cmd --prefix backend run build
+npm.cmd --prefix frontend run build         # tsc --noEmit && vite build
+```
+
+`docker compose up -d` runs the whole stack instead; the `monitoring` profile adds Prometheus and Grafana.
+
+### Backend tests (Jest)
+
+`connection`, `vnpay`, `shopping-query`, `build-request` and `booking-window` (`*.spec.ts` without `e2e`) need no database. The `*.e2e.spec.ts` suites write to a real, seeded `repairtech_test` database and require `DEV_AUTO_ACTIVATE=true`. Under `NODE_ENV=test` Nest ignores `.env`, so load it explicitly and override the URL. From `backend/`:
+
+```powershell
+$env:DATABASE_URL = node --env-file=../.env -p "process.env.DATABASE_URL.replace('/repairtech_ai','/repairtech_test')"
+node --env-file=../.env node_modules/jest/bin/jest.js --runInBand                          # all
+node --env-file=../.env node_modules/jest/bin/jest.js --runInBand catalog.e2e -t "test name"  # one
+Remove-Item Env:DATABASE_URL    # otherwise the API started from this shell refuses to boot
+```
+
+To create the test database, follow `.github/workflows/ci.yml` or `docs/database.md`: schema, then `backend/test/sql/fixtures.sql`. A database built directly from the schema file also needs `infra/postgres-roles.sql` for the API role's grants. Never load `fixtures.sql` or `smoke.sql` into `repairtech_ai`, which holds the real thesis data.
+
+### AI service tests (unittest, no database or Gemini needed)
+
+From `ai-service/`:
+
+```powershell
+.venv/Scripts/python.exe -B -X utf8 -m unittest discover -s tests
+.venv/Scripts/python.exe -B -X utf8 -m unittest tests.test_database   # one module; append .Class.method for one test
+```
+
+`ai-service/evaluation/evaluate_rag.py --diagnosis local|both` overwrites `benchmark_report.json`; `both` also consumes Gemini quota, as does `ingest_knowledge.py --embed`. Most database loaders in `ai-service/datasets/` preview by default and write only with `--apply`, but `ingest_knowledge.py` has no such flag and writes immediately. See `docs/datasets.md` for sources, licences and order.
+
+Load tests: `.local/k6.exe run infra/k6/catalog.js` (or `full-load.js`) against a running API.
+
+## Architecture
+
+React SPA (`frontend`) → NestJS API (`backend`) → PostgreSQL, with NestJS calling FastAPI (`ai-service`) over `/internal/*` using the `X-Service-Token` header (`AI_INTERNAL_TOKEN`). The browser never calls the AI service directly.
+
+### Database is SQL-first and enforces business rules
+
+- `database/repairtech_ai.sql` is the authoritative schema. There are no Prisma migrations; `backend/prisma/schema.prisma` only maps the tables. A schema change means editing the SQL, the Prisma schema, and usually `infra/postgres-roles.sql`, plus an `infra/upgrade-*.sql` script for existing databases.
+- Services connect as least-privilege roles. `repairtech_api` has per-table and sometimes per-column grants, so updating a new column can fail with a permission error until it is granted. `repairtech_ai_reader` can only read the `approved_knowledge` view.
+- Triggers do real work: creating inventory rows, snapshotting order lines and AI recommendations, freezing accepted quotes, validating appointments, applying stock reservations and refunds, and writing audit logs. Do not duplicate or bypass them:
+  - Never update `inventories.reserved` directly. Insert into `stock_reservations`, then move it to `consumed` or `released`.
+  - Accepted quotes are immutable. Create a new version and mark the old one `superseded` in the same transaction.
+- `repairTechUrl` (`backend/src/config/database.config.ts`) and `reader_url` (`ai-service/app/database.py`) reject any host, port, role or database other than the expected ones. This is deliberate: port 5432 on the development machine belongs to an unrelated PostgreSQL server.
+- `.repairtech/` holds the live PostgreSQL data directory and `.local/` the private PostgreSQL + pgvector build. Both are gitignored; do not delete them.
+
+### Backend conventions
+
+- Routes are under `/api/v1`, except `/health` and `/metrics`. Global setup is in `src/config/app.config.ts`; tests apply the same `configureApp`. Validation rejects unknown body fields, so every accepted field must be in the DTO.
+- Use helpers from `src/middleware/transaction.helper.ts`: `withActor` for writes (sets `app.actor_id`, which the audit triggers read), `mapDbError` to turn trigger and constraint failures into 409s (it matches on the trigger's message text), `assertProviderMember` for store ownership, and `asMoney` for bigint VND.
+- `AuthGuard` + `@Roles` checks the role only; services must still check ownership. Customer commerce routes use `CustomerGuard`/`@CustomerId`.
+- Code touching orders, payments or stock holds must first call `lockSubject` (`modules/commerce/settlement.ts`), so all writers lock in the same order. Process multiple SKUs in `product_id` order.
+- Checkout, payment and confirmation writes use an `Idempotency-Key` header backed by the `idempotency_keys` table.
+- There is no mail service. Email codes are returned by the API only with `DEV_AUTO_ACTIVATE=true`, logged to the console otherwise, and never exposed in production. Sign-in limits (`modules/auth/attempt-limiter.ts`) are per process.
+- Redis is optional. With `REDIS_URL`, reservation expiry runs through BullMQ and reads are cached; without it, `ExpiryService` uses an in-process timer and the cache is a pass-through.
+- The Socket.IO gateway is public and only emits `catalog:changed` as an invalidation signal. Never send data on it.
+
+### AI flow
+
+`AiService.sendMessage` (`backend/src/modules/ai/ai.service.ts`) saves the user message, then routes it:
+
+1. If neither the conversation nor the message is safety-related, `parseShopping` (`modules/catalog/shopping-query.ts`) may treat it as a price/stock query, answered from PostgreSQL alone. These turns are filtered out of the diagnostic context.
+2. `parseBuildRequest` (`modules/services/build-request.ts`) runs before that for whole-PC requests, asks for a missing purpose or budget, and answers with `ServicesCatalogService.suggestPcBuild`, the same rules as the Build PC page. `buildNeeds` turns the customer's words into RAM/SSD/VRAM/GPU minimums; an unmet need must be stated, never claimed.
+3. Otherwise it calls `/internal/diagnose`. `ai-service/app/rag.py` checks hazards first, redacts PII, then uses approved knowledge through local topic rules, pgvector + Gemini, or lexical search as a fallback. Gemini is optional.
+4. The backend validates the response and matches faults to part categories, verified compatibility, stock and labor prices.
+
+Approving a knowledge document also embeds its chunks (`embedKnowledge` in `admin.service.ts`). `knowledge_chunks.embedding` is `vector` with pgvector and `real[]` without, so writes must handle both. Failure leaves the document approved and returns `searchable: false`.
+
+Invariants: the AI never produces SKUs, prices or stock and never writes transactions; only `approved` knowledge documents are retrievable; only `verified` rows in `product_compatibility` count as compatible; when no reliable price exists, leave the total empty and ask for a quote. Alternative causes are priced as separate options, never summed. Evaluation questions must never enter the knowledge base.
+
+### Frontend
+
+- There is no router or state library. `App.tsx` switches on a `PageRoute` state value and passes the `useShop` controller (session, cart, checkout) down as props. Admin accounts get `AdminPortal` in place of the storefront.
+- Model selectors use `components/ui/ModelPicker.tsx`; `device_models` holds about 1,900 rows, so do not render them in a `<select>`.
+- All requests go through `call()` in `src/lib/shop-api.ts`. The access token stays in memory; the refresh token is an httpOnly cookie handled by `/auth/browser/*`, which requires the `X-RepairTech: web` header.
+- Tailwind v4 is configured in CSS: theme tokens (`primary`, `surface`, `on-surface`, ...) and shared `shop-*` classes are in `src/style.css`. `@/` maps to `src/`.
+
+### Data conventions
+
+UUID keys generated by the database, snake_case tables, integer VND in `bigint`, and UTC `timestamptz` displayed as Asia/Ho_Chi_Minh. Transaction records are archived or change status; they are not hard-deleted.
+
+## Documentation
+
+All documents live in `docs/`; only this file stays at the root. Put new ones there instead of beside the code.
+
+- `RepairTech_AI_SRS.md`: requirements, business rules, test cases
+- `phan-tich.md`: architecture and business flows
+- `ERD.md`: tables
+- `database.md`: setup, backup, restore
+- `datasets.md`: data sources, licences, import order
+- `backend-report.md`: test results and operations

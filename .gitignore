@@ -1,0 +1,21 @@
+.env
+.env.*
+!.env.example
+.local/
+.repairtech/
+ai-service/datasets/raw/
+.idea/
+node_modules/
+dist/
+*.tsbuildinfo
+__pycache__/
+.venv/
+.pytest_cache/
+*.dump
+*.log
+coverage/
+
+# Chỉ giữ trên máy, không đưa lên GitHub
+/docs/
+*.doc
+*.docx

@@ -1,0 +1,451 @@
+import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
+import {
+  AlertTriangle, Bot, ExternalLink, Laptop, LogIn, Monitor, Send,
+  Sparkles, Terminal, ThumbsDown, ThumbsUp, UserRound, X,
+} from 'lucide-react'
+import type { AiMessageResponse, DeviceModel } from '@/types/domain'
+import { ModelPicker } from '@/components/ui/ModelPicker'
+import { Button } from '@/components/ui/button'
+
+export interface ChatTurn {
+  role: 'user' | 'assistant'
+  text: string
+  response?: AiMessageResponse
+}
+
+const LAPTOP_PRESETS = [
+  {
+    label: 'Không nhận sạc / tụt pin nhanh',
+    symptom: 'Cắm sạc USB-C không vào pin, đèn báo sạc không sáng và rút sạc là máy tắt nguồn ngay.',
+    errorCode: '',
+  },
+  {
+    label: 'Quạt kêu to, máy quá nhiệt',
+    symptom: 'Laptop chạy vài phút là quạt quay hết công suất, máy rất nóng và tự sập nguồn khi mở nhiều tác vụ.',
+    errorCode: '',
+  },
+  {
+    label: 'Mất Wi-Fi / không thấy mạng',
+    symptom: 'Laptop mất biểu tượng Wi-Fi, không tìm thấy mạng dù điện thoại vẫn vào được bình thường.',
+    errorCode: '',
+  },
+  {
+    label: 'Màn hình xanh BSOD / tự khởi động lại',
+    symptom: 'Máy đang chạy thì xuất hiện màn hình xanh và tự khởi động lại.',
+    errorCode: 'WHEA_UNCORRECTABLE_ERROR',
+  },
+] as const
+
+const PC_PRESETS = [
+  {
+    label: 'PC không lên nguồn',
+    symptom: 'PC không lên nguồn, nhấn nút nguồn không sáng đèn, quạt nguồn và CPU không quay.',
+    errorCode: '',
+  },
+  {
+    label: 'Quạt quay nhưng màn hình đen',
+    symptom: 'Máy bàn bật lên, quạt quay bình thường nhưng màn hình đen, không có tín hiệu qua HDMI.',
+    errorCode: '',
+  },
+  {
+    label: 'RAM đầy / máy giật chậm',
+    symptom: 'PC dùng RAM DDR5, khi mở nhiều ứng dụng bộ nhớ dùng tới 98%, máy phản hồi rất chậm.',
+    errorCode: '',
+  },
+  {
+    label: 'Màn hình xanh BSOD / treo máy',
+    symptom: 'PC đang dùng bị đứng hình rồi hiện màn hình xanh BSOD và tự khởi động lại.',
+    errorCode: 'WHEA_UNCORRECTABLE_ERROR',
+  },
+] as const
+
+interface DiagnosticChatPanelProps {
+  deviceType: 'pc' | 'laptop'
+  onDeviceTypeChange: (type: 'pc' | 'laptop') => void
+  models: DeviceModel[]
+  modelId: string
+  onModelIdChange: (id: string) => void
+  deviceDesc: string
+  onDeviceDescChange: (val: string) => void
+  replyTo: string
+  onClearReplyTo: () => void
+  symptomText: string
+  onSymptomTextChange: (val: string) => void
+  errorCode: string
+  onErrorCodeChange: (val: string) => void
+  messages: ChatTurn[]
+  busy: boolean
+  isLoggedIn: boolean
+  feedbackSent: 'up' | 'down' | null
+  feedbackBusy: boolean
+  onFeedback: (helpful: boolean) => void
+  onRequireLogin: () => void
+  onSubmit: (e?: FormEvent) => void
+  onQuickAnswer: (question: string) => void
+}
+
+export function DiagnosticChatPanel({
+  deviceType,
+  onDeviceTypeChange,
+  models,
+  modelId,
+  onModelIdChange,
+  deviceDesc,
+  onDeviceDescChange,
+  replyTo,
+  onClearReplyTo,
+  symptomText,
+  onSymptomTextChange,
+  errorCode,
+  onErrorCodeChange,
+  messages,
+  busy,
+  isLoggedIn,
+  feedbackSent,
+  feedbackBusy,
+  onFeedback,
+  onRequireLogin,
+  onSubmit,
+  onQuickAnswer,
+}: DiagnosticChatPanelProps) {
+  const [showErrorCode, setShowErrorCode] = useState(Boolean(errorCode))
+  const scrollRef = useRef<HTMLDivElement>(null)
+  const presets = deviceType === 'pc' ? PC_PRESETS : LAPTOP_PRESETS
+  const canSend = Boolean(symptomText.trim() || errorCode.trim())
+
+  useEffect(() => {
+    if (errorCode) setShowErrorCode(true)
+  }, [errorCode])
+
+  useEffect(() => {
+    const el = scrollRef.current
+    if (el) el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' })
+  }, [messages.length, busy])
+
+  function handleKeyDown(e: KeyboardEvent<HTMLTextAreaElement>) {
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault()
+      if (canSend && !busy && isLoggedIn) {
+        onSubmit()
+      }
+    }
+  }
+
+  return (
+    <section className="lg:col-span-7 min-w-0 bg-surface-container-lowest border border-outline-variant rounded-xl flex flex-col overflow-hidden min-h-[600px] lg:h-[calc(100vh-195px)] lg:min-h-[620px] lg:max-h-[820px]">
+      {/* Compact Device Context Header */}
+      <div className="border-b border-outline-variant bg-surface-container-lowest px-4 sm:px-5 py-3.5 flex flex-col gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-2.5">
+          <div role="group" aria-label="Loại thiết bị" className="inline-flex p-1 bg-surface rounded-lg border border-outline-variant/80">
+            {(['laptop', 'pc'] as const).map(type => (
+              <button
+                key={type}
+                type="button"
+                disabled={busy}
+                aria-pressed={deviceType === type}
+                onClick={() => onDeviceTypeChange(type)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs sm:text-sm font-semibold text-on-surface-variant aria-pressed:bg-primary aria-pressed:text-on-primary transition-colors"
+              >
+                {type === 'pc' ? <Monitor size={15} aria-hidden="true" /> : <Laptop size={15} aria-hidden="true" />}
+                <span>{type === 'pc' ? 'PC để bàn' : 'Laptop'}</span>
+              </button>
+            ))}
+          </div>
+
+          <button
+            type="button"
+            aria-pressed={showErrorCode}
+            onClick={() => setShowErrorCode(v => !v)}
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-semibold transition-colors ${
+              showErrorCode || errorCode
+                ? 'border-primary bg-surface-container-low text-primary'
+                : 'border-outline-variant bg-surface text-on-surface-variant hover:border-primary hover:text-primary'
+            }`}
+          >
+            <Terminal size={14} aria-hidden="true" />
+            <span>{errorCode ? `Mã lỗi: ${errorCode}` : 'Đính kèm mã lỗi / BSOD'}</span>
+          </button>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          <ModelPicker models={models} value={modelId} onChange={onModelIdChange} disabled={busy}
+            label="Model trong hệ thống" placeholder="Tìm model máy (tùy chọn)"
+            className="h-9 rounded-lg border border-outline-variant bg-surface px-3 text-sm text-on-surface focus:border-primary focus:bg-white focus:outline-none focus:ring-1 focus:ring-primary"/>
+
+          <input
+            type="text"
+            disabled={busy}
+            value={deviceDesc}
+            onChange={e => onDeviceDescChange(e.target.value)}
+            placeholder={deviceType === 'pc' ? 'Hoặc gõ cấu hình PC (VD: B660 + i5-12400F)' : 'Hoặc gõ tên máy (VD: Dell XPS 15, Asus ROG...)'}
+            className="h-9 rounded-lg border border-outline-variant bg-surface px-3 text-sm text-on-surface placeholder:text-on-surface-variant focus:border-primary focus:bg-white focus:outline-none focus:ring-1 focus:ring-primary"
+          />
+        </div>
+      </div>
+
+      {/* Spacious Chat Messages Area */}
+      <div
+        ref={scrollRef}
+        aria-live="polite"
+        className="flex-1 overflow-y-auto px-4 sm:px-6 py-5 bg-surface/60 flex flex-col gap-5"
+      >
+        {messages.length === 0 ? (
+          <div className="my-auto py-6 max-w-xl mx-auto w-full flex flex-col items-center text-center gap-5">
+            <span className="inline-flex items-center justify-center w-14 h-14 rounded-2xl bg-surface-container-low text-primary border border-primary/20">
+              <Sparkles size={26} aria-hidden="true" />
+            </span>
+            <div className="flex flex-col gap-1.5">
+              <h2 className="font-headline text-xl sm:text-2xl font-bold tracking-[-0.02em] text-on-surface">
+                Trò chuyện cùng Trợ lý Kỹ thuật AI
+              </h2>
+              <p className="text-sm sm:text-[15px] leading-relaxed text-on-surface-variant">
+                Mô tả sự cố trên {deviceType === 'pc' ? 'PC' : 'laptop'} hoặc hỏi giá và tồn kho. Ví dụ “Shop có RAM DDR5 32 GB dưới 3 triệu không?”
+              </p>
+            </div>
+
+            <div className="w-full grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-left">
+              {presets.map(p => (
+                <button
+                  key={p.label}
+                  type="button"
+                  disabled={busy}
+                  onClick={() => {
+                    onSymptomTextChange(p.symptom)
+                    if (p.errorCode) {
+                      onErrorCodeChange(p.errorCode)
+                      setShowErrorCode(true)
+                    } else {
+                      onErrorCodeChange('')
+                    }
+                    requestAnimationFrame(() => document.getElementById('diagnostic-chat-input')?.focus())
+                  }}
+                  className="p-3.5 rounded-xl bg-surface-container-lowest border border-outline-variant hover:border-primary hover:bg-surface-container-low/60 transition-colors flex flex-col gap-1"
+                >
+                  <span className="text-sm font-semibold text-on-surface">{p.label}</span>
+                  <span className="text-xs text-on-surface-variant line-clamp-2 leading-relaxed">{p.symptom}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        ) : (
+          <>
+            {messages.map((turn, idx) => {
+              const isUser = turn.role === 'user'
+              const isLatestAssistant = !isUser && idx === messages.length - 1
+              const resp = turn.response
+
+              if (isUser) {
+                return (
+                  <div key={idx} className="flex items-end justify-end gap-2.5">
+                    <div className="max-w-[85%] sm:max-w-[78%] rounded-2xl rounded-br-sm bg-primary text-on-primary px-4 py-3 text-[15px] leading-relaxed whitespace-pre-line">
+                      {turn.text}
+                    </div>
+                    <span className="inline-flex items-center justify-center w-8 h-8 rounded-full bg-surface-container text-on-surface-variant shrink-0">
+                      <UserRound size={15} aria-hidden="true" />
+                    </span>
+                  </div>
+                )
+              }
+
+              return (
+                <div key={idx} className="flex items-start gap-2.5">
+                  <span className="inline-flex items-center justify-center w-8 h-8 rounded-full bg-primary text-on-primary shrink-0 mt-0.5">
+                    <Bot size={16} aria-hidden="true" />
+                  </span>
+
+                  <div className="max-w-[92%] sm:max-w-[86%] rounded-2xl rounded-tl-sm bg-surface-container-lowest border border-outline-variant px-4 sm:px-5 py-4 flex flex-col gap-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-on-surface-variant">
+                      <span className="font-semibold text-on-surface">RepairTech AI</span>
+                      <span className="font-mono text-[11px]">
+                        {resp?.intent === 'shopping' ? 'Kho linh kiện' : resp?.modelVersion
+                          ? resp.modelVersion.startsWith('local')
+                            ? 'Tra cứu kỹ thuật'
+                            : 'Gemini AI'
+                          : 'Trợ lý AI'}
+                        {typeof resp?.latencyMs === 'number' ? ` · ${(resp.latencyMs / 1000).toFixed(1)}s` : ''}
+                      </span>
+                    </div>
+
+                    {resp?.safetyWarning && (
+                      <div role="alert" className="rounded-lg bg-error-container text-on-error-container p-3 text-sm font-medium flex items-start gap-2">
+                        <AlertTriangle size={17} className="shrink-0 mt-0.5" aria-hidden="true" />
+                        <span>{resp.safetyWarning}</span>
+                      </div>
+                    )}
+
+                    {/* The warning box above already shows this text. */}
+                    {turn.text !== resp?.safetyWarning && <p className="text-[15px] leading-relaxed text-on-surface whitespace-pre-line break-words">
+                      {resp?.safetyWarning ? turn.text.replace(resp.safetyWarning, '').trim() : turn.text}
+                    </p>}
+                    {isLatestAssistant && resp?.intent === 'shopping' && !!resp.products?.length && (
+                      <button type="button" className="text-primary text-sm font-semibold underline underline-offset-4 lg:hidden"
+                        onClick={() => document.getElementById('diagnostic-result')?.scrollIntoView({ block: 'start' })}>
+                        Xem ảnh và thông tin linh kiện
+                      </button>
+                    )}
+
+                    {resp?.questions && resp.questions.length > 0 && (
+                      <div className="pt-1 flex flex-col gap-2">
+                        <span className="text-xs font-semibold text-primary">
+                          Chọn nhanh câu hỏi để trả lời tiếp:
+                        </span>
+                        <div className="flex flex-col gap-1.5">
+                          {resp.questions.map((q, qi) => (
+                            <button
+                              key={qi}
+                              type="button"
+                              onClick={() => onQuickAnswer(q)}
+                              className="text-left text-sm text-on-surface hover:text-primary bg-surface hover:bg-surface-container-low border border-outline-variant hover:border-primary rounded-lg px-3.5 py-2 transition-colors"
+                            >
+                              {qi + 1}. {q}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    {resp?.sourceReferences && resp.sourceReferences.length > 0 && (
+                      <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-outline-variant/70">
+                        <span className="text-xs text-on-surface-variant mr-1">Tài liệu tham khảo:</span>
+                        {resp.sourceReferences.map(src => (
+                          <a
+                            key={src.chunkId}
+                            href={src.sourceUrl}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-surface-container-low text-primary text-xs font-medium hover:underline"
+                          >
+                            <ExternalLink size={11} aria-hidden="true" />
+                            <span>{src.title || src.documentCode}</span>
+                          </a>
+                        ))}
+                      </div>
+                    )}
+
+                    {isLatestAssistant && resp?.analysisId && (
+                      <div className="flex items-center justify-between gap-2 pt-2 border-t border-outline-variant/70 text-xs text-on-surface-variant">
+                        <span>Phân tích này có hữu ích không?</span>
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            disabled={feedbackBusy || feedbackSent !== null}
+                            onClick={() => onFeedback(true)}
+                            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md border font-medium transition-colors ${
+                              feedbackSent === 'up'
+                                ? 'bg-secondary-container border-secondary text-on-secondary-container'
+                                : 'bg-surface border-outline-variant hover:border-primary hover:text-primary'
+                            }`}
+                          >
+                            <ThumbsUp size={12} aria-hidden="true" /> Có
+                          </button>
+                          <button
+                            type="button"
+                            disabled={feedbackBusy || feedbackSent !== null}
+                            onClick={() => onFeedback(false)}
+                            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md border font-medium transition-colors ${
+                              feedbackSent === 'down'
+                                ? 'bg-error-container border-error text-on-error-container'
+                                : 'bg-surface border-outline-variant hover:border-error hover:text-error'
+                            }`}
+                          >
+                            <ThumbsDown size={12} aria-hidden="true" /> Chưa
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )
+            })}
+
+            {busy && (
+              <div className="flex items-start gap-2.5">
+                <span className="inline-flex items-center justify-center w-8 h-8 rounded-full bg-primary text-on-primary shrink-0">
+                  <Bot size={16} aria-hidden="true" />
+                </span>
+                <div role="status" className="rounded-2xl rounded-tl-sm bg-surface-container-lowest border border-outline-variant px-4 py-3 text-sm text-on-surface-variant flex items-center gap-2.5">
+                  <span className="inline-flex gap-1">
+                    <span className="w-2 h-2 rounded-full bg-primary/70 animate-bounce [animation-delay:-0.2s]" />
+                    <span className="w-2 h-2 rounded-full bg-primary/70 animate-bounce [animation-delay:-0.1s]" />
+                    <span className="w-2 h-2 rounded-full bg-primary/70 animate-bounce" />
+                  </span>
+                  <span>RepairTech AI đang phân tích triệu chứng và đối chiếu kho linh kiện...</span>
+                </div>
+              </div>
+            )}
+          </>
+        )}
+      </div>
+
+      {/* Generous Bottom Chat Composer */}
+      <form onSubmit={onSubmit} className="border-t border-outline-variant bg-surface-container-lowest p-3.5 sm:p-4 flex flex-col gap-2.5">
+        {replyTo && (
+          <div className="flex items-center justify-between gap-2 px-3 py-1.5 rounded-lg bg-surface-container-low text-xs text-primary">
+            <span className="truncate">
+              <strong>Đang trả lời:</strong> {replyTo}
+            </span>
+            <button
+              type="button"
+              onClick={onClearReplyTo}
+              aria-label="Hủy trả lời câu hỏi"
+              className="text-on-surface-variant hover:text-on-surface shrink-0"
+            >
+              <X size={14} aria-hidden="true" />
+            </button>
+          </div>
+        )}
+
+        {showErrorCode && (
+          <div className="flex items-center gap-2">
+            <Terminal size={15} className="text-primary shrink-0" aria-hidden="true" />
+            <input
+              type="text"
+              disabled={busy}
+              value={errorCode}
+              onChange={e => onErrorCodeChange(e.target.value)}
+              placeholder="Nhập mã lỗi phần cứng / BIOS / BSOD (VD: WHEA_UNCORRECTABLE_ERROR, PPT004...)"
+              className="flex-1 h-9 rounded-lg border border-outline-variant bg-surface px-3 font-mono text-xs sm:text-sm text-on-surface focus:border-primary focus:bg-white focus:outline-none"
+            />
+          </div>
+        )}
+
+        {!isLoggedIn ? (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-surface border border-outline-variant px-4 py-3">
+            <span className="text-sm text-on-surface-variant">
+              Đăng nhập tài khoản để lưu hội thoại và bắt đầu chẩn đoán cùng AI.
+            </span>
+            <Button type="button" onClick={onRequireLogin}>
+              <LogIn size={16} aria-hidden="true" />
+              <span>Đăng nhập ngay</span>
+            </Button>
+          </div>
+        ) : (
+          <div className="flex items-end gap-2.5">
+            <textarea
+              id="diagnostic-chat-input"
+              rows={2}
+              disabled={busy}
+              value={symptomText}
+              onChange={e => onSymptomTextChange(e.target.value)}
+              onKeyDown={handleKeyDown}
+              placeholder={
+                messages.length === 0
+                  ? 'Mô tả sự cố hoặc hỏi giá linh kiện…'
+                  : 'Nhập câu trả lời hoặc bổ sung thêm hiện tượng mới (Enter để gửi)...'
+              }
+              className="flex-1 resize-none rounded-xl border border-outline-variant bg-surface px-4 py-2.5 text-[15px] leading-relaxed text-on-surface placeholder:text-on-surface-variant focus:border-primary focus:bg-white focus:outline-none focus:ring-1 focus:ring-primary"
+            />
+            <Button
+              type="submit"
+              disabled={busy || !canSend}
+              className="h-12 px-5 rounded-xl shrink-0"
+            >
+              <Send size={16} aria-hidden="true" />
+              <span>Gửi</span>
+            </Button>
+          </div>
+        )}
+      </form>
+    </section>
+  )
+}

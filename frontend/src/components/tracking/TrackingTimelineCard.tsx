@@ -1,0 +1,161 @@
+import { Check, ChevronDown, MapPin, Store, Wallet, Wrench } from 'lucide-react'
+import { money, type Order } from '@/lib/shop-api'
+import type { RepairOrderSummary, RepairRequestSummary } from '@/types/domain'
+import { Button } from '@/components/ui/button'
+import { PartImage } from '@/components/ui/PartImage'
+import { RepairActions, type RunAction } from './RepairActions'
+
+export type TrackingTab = 'repairs' | 'orders' | 'warranties'
+export const orderLabels: Record<string, string> = {
+  pending: 'Chờ xác nhận', confirmed: 'Đã xác nhận', processing: 'Đang đóng gói',
+  shipping: 'Đang giao hàng', delivered: 'Đã giao hàng', completed: 'Hoàn tất',
+  cancelled: 'Đã hủy', delivery_failed: 'Giao không thành công',
+  return_requested: 'Đã yêu cầu trả hàng', returned: 'Đã trả hàng',
+}
+const repairLabels: Record<string,string> = {
+  requested: 'Chờ tiếp nhận', open: 'Đã tiếp nhận', quoted: 'Đã có báo giá',
+  scheduled: 'Đã xếp lịch', inspecting: 'Đang kiểm tra', awaiting_approval: 'Chờ bạn duyệt báo giá',
+  awaiting_additional_approval: 'Chờ bạn duyệt phát sinh',
+  repairing: 'Đang sửa chữa', testing: 'Đang kiểm tra hoàn thiện', awaiting_acceptance: 'Chờ nghiệm thu',
+  awaiting_settlement: 'Chờ thanh toán', completed: 'Hoàn tất', cancelled: 'Đã hủy',
+  submitted: 'Đã gửi yêu cầu', accepted: 'Đã tiếp nhận', rejected: 'Đã từ chối', closed: 'Đã đóng',
+}
+const paymentLabels: Record<string,string> = {
+  paid: 'Đã thanh toán', pending: 'Chờ thanh toán', refund_pending: 'Đang hoàn tiền', refunded: 'Đã hoàn tiền',
+}
+export const shortId = (id: string) => '#' + id.slice(0,8).toUpperCase()
+const date = (value: string) => new Date(value).toLocaleString('vi-VN', {
+  day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit',
+})
+
+function Status({ value, label }: { value: string; label: string }) {
+  const color = ['cancelled','delivery_failed','returned','rejected'].includes(value) ? 'bg-rose-50 text-rose-800'
+    : ['delivered','completed'].includes(value) ? 'bg-emerald-50 text-emerald-800'
+    : ['pending','requested','return_requested'].includes(value) ? 'bg-amber-50 text-amber-900' : 'bg-sky-50 text-sky-800'
+  return <span className={'inline-flex items-center gap-2 px-3 py-1.5 text-[15px] rounded-full font-semibold ' + color}>
+    <span className="size-2 rounded-full bg-current" aria-hidden="true"/>{label}
+  </span>
+}
+
+function Progress({ steps, current, finished }: { steps: string[]; current: number; finished: boolean }) {
+  if (current < 0) return null
+  return (
+    <ol aria-label="Tiến độ" className="flex flex-col sm:flex-row pt-6 pb-2 gap-4 sm:gap-0">
+      {steps.map((step, index) => {
+        const done = index < current || finished
+        const active = index === current && !finished
+        return <li key={step} aria-current={active ? 'step' : undefined}
+          className="flex flex-1 gap-3 items-center relative sm:flex-col text-[15px] sm:text-center">
+          {index > 0 && <span aria-hidden="true" className={'absolute -top-4 h-4 w-0.5 left-[17px] sm:h-0.5 sm:w-full sm:top-[17px] sm:-left-1/2 ' +
+            (index <= current ? 'bg-primary' : 'bg-slate-200')}/>}
+          <span className={'grid place-items-center size-9 relative z-10 rounded-full font-semibold ' +
+            (done ? 'bg-primary text-white' : active ? 'border-2 border-primary bg-teal-50 text-primary' : 'bg-slate-100 text-slate-600')}>
+            {done ? <Check size={18}/> : index+1}
+          </span>
+          <span className={active || done ? 'font-semibold text-primary' : 'text-slate-600'}>{step}</span>
+        </li>
+      })}
+    </ol>
+  )
+}
+
+export function TrackingTimelineCard({ order, expanded, onToggle, busy, onAction }: {
+  order: Order
+  expanded: boolean
+  onToggle: () => void
+  busy: boolean
+  onAction: (action: 'cancel' | 'receive') => void
+}) {
+  const stage = ['pending','confirmed','processing','shipping','delivered','completed'].indexOf(order.status)
+  const progress = stage < 0 ? -1 : [-1,0,1,1,2,3,3][stage+1]
+  const count = order.items.reduce((sum,i) => sum+i.quantity,0)
+  const shipping = order.shippingFee ?? 0
+  const discount = order.items.reduce((sum,i) => sum+i.price*i.quantity,0) + shipping - order.total
+  return (
+    <article className="shop-sheet">
+      <header className="flex flex-wrap gap-3 justify-between items-center pb-5 border-b border-slate-200">
+        <div className="flex flex-wrap gap-x-4 gap-y-1 items-baseline">
+          <h2 className="text-xl font-bold">Đơn {shortId(order.id)}</h2>
+          <time className="text-on-surface-variant" dateTime={order.createdAt}>{date(order.createdAt)}</time>
+        </div>
+        <Status value={order.status} label={orderLabels[order.status] || order.status}/>
+      </header>
+      {expanded && <Progress steps={['Đặt hàng','Chuẩn bị hàng','Vận chuyển','Đã nhận hàng']}
+        current={progress} finished={order.status === 'completed'}/>}
+      <ul className="divide-y divide-slate-100">
+        {(expanded ? order.items : order.items.slice(0,1)).map((p,i) =>
+          <li key={p.sku+i} className="flex gap-3 sm:gap-6 py-5 items-center">
+            <PartImage imageUrl={p.imageUrl} categoryCode={p.categoryCode} alt="" className="size-20 sm:size-[104px] object-contain shrink-0"/>
+            <div className="flex flex-1 min-w-0 flex-col sm:flex-row gap-2 sm:gap-6 sm:items-center justify-between">
+              <div className="min-w-0 max-w-2xl">
+                <h3 className="text-base sm:text-lg font-semibold leading-snug">{p.name}</h3>
+                <p className="mt-1.5 text-on-surface-variant">{p.quantity} × {money(p.price)}</p>
+                {expanded && <p className="mt-1 text-sm text-on-surface-variant">SKU {p.sku}</p>}
+              </div>
+              <strong className="text-lg sm:text-xl tabular-nums">{money(p.price*p.quantity)}</strong>
+            </div>
+          </li>)}
+      </ul>
+      {!expanded && order.items.length > 1 && <button onClick={onToggle}
+        className="text-primary font-semibold mb-5 hover:underline">Xem thêm {order.items.length-1} sản phẩm</button>}
+      {expanded && <div id={'order-'+order.id} className="grid md:grid-cols-2 gap-5 bg-slate-50 rounded-xl p-4 sm:p-5 mb-5 leading-relaxed">
+        <div>
+          <h3 className="flex gap-2 items-center font-semibold mb-2"><MapPin size={20} className="text-primary"/>Giao đến</h3>
+          <p>{order.address.recipient} · {order.address.phone}</p>
+          <p className="text-on-surface-variant">{order.address.address}</p>
+        </div>
+        <div>
+          <h3 className="flex gap-2 items-center font-semibold mb-2"><Wallet size={20} className="text-primary"/>Thanh toán</h3>
+          {order.payment && <p>{order.payment.method === 'cod' ? 'Khi nhận hàng (COD)' : 'VNPAY'} · {paymentLabels[order.payment.status] || order.payment.status}</p>}
+          <p className="text-on-surface-variant">{shipping ? 'Phí giao hàng ' + money(shipping) : 'Miễn phí giao hàng'}</p>
+          {discount > 0 && <p>Giảm giá {money(discount)}</p>}
+        </div>
+      </div>}
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-3 justify-between border-t border-slate-200 pt-5">
+        <p className="flex items-center gap-2 text-on-surface-variant"><Store size={19} className="shrink-0"/>{order.seller}</p>
+        <p className="flex flex-wrap gap-x-3 items-baseline">Tổng ({count} sản phẩm)
+          <strong className="text-primary text-2xl tabular-nums">{money(order.total)}</strong></p>
+      </div>
+      <footer className="flex flex-wrap gap-3 mt-5 sm:justify-end">
+        {order.status === 'pending' && <Button className="h-12 text-base text-error hover:bg-rose-50 hover:text-error" variant="ghost" disabled={busy}
+          onClick={() => onAction('cancel')}>Hủy đơn</Button>}
+        <Button className="flex-1 sm:flex-none h-12 text-base" variant="outline" aria-expanded={expanded} onClick={onToggle}>
+          {expanded ? 'Thu gọn' : 'Xem chi tiết'}<ChevronDown size={19} className={expanded ? 'rotate-180' : ''}/>
+        </Button>
+        {order.status === 'delivered' && <Button className="h-12 text-base w-full sm:w-auto" disabled={busy}
+          onClick={() => onAction('receive')}>Xác nhận đã nhận hàng</Button>}
+      </footer>
+    </article>
+  )
+}
+
+export function RepairTimeline({ repair, request, busy, run }: {
+  repair?: RepairOrderSummary; request?: RepairRequestSummary; busy: boolean; run: RunAction
+}) {
+  const entry = repair || request
+  if (!entry) return null
+  const phases = [['open','requested','submitted','accepted','scheduled'],['inspecting','quoted','awaiting_approval'],
+    ['repairing','awaiting_additional_approval','testing'], ['awaiting_acceptance','awaiting_settlement','completed']]
+  return <article className="shop-sheet">
+    <div className="flex flex-wrap justify-between gap-4">
+      <div>
+        <p className="flex gap-2 items-center text-primary font-semibold"><Wrench size={19}/>
+          {repair ? 'Đơn sửa chữa' : 'Yêu cầu'} {shortId(entry.id)}</p>
+        <h2 className="text-xl font-bold mt-2">{request?.deviceDescription || 'Dịch vụ sửa chữa'}</h2>
+      </div>
+      <div><Status value={entry.status} label={repairLabels[entry.status] || entry.status}/></div>
+    </div>
+    <p className="mt-2 text-on-surface-variant">{request?.city && request.city + ' · '}{date(entry.createdAt)}</p>
+    <Progress steps={['Tiếp nhận','Kiểm tra và báo giá','Sửa chữa','Bàn giao']}
+      current={phases.findIndex(group => group.includes(entry.status))} finished={entry.status === 'completed'}/>
+    <div className="border-t border-slate-200 mt-5 pt-4 space-y-3">
+      {request && <p>{request.symptoms}</p>}
+      {repair?.startAt && <p><strong>Lịch hẹn</strong> · {date(repair.startAt)}</p>}
+      {repair?.inspectionResult && <p><strong>Kết quả kiểm tra</strong> · {repair.inspectionResult}</p>}
+      {repair?.testResult && <p><strong>Kết quả chạy thử</strong> · {repair.testResult}</p>}
+      {repair?.items.map(i => <p key={i.id} className="flex justify-between gap-3"><span>{i.description} × {i.quantity}</span><strong>{money(i.subtotal)}</strong></p>)}
+      {!!repair?.items.length && <p className="text-right text-lg font-semibold">Tổng chi phí <span className="text-primary ml-2">{money(repair.total)}</span></p>}
+      <RepairActions repair={repair} request={request} busy={busy} run={run}/>
+    </div>
+  </article>
+}

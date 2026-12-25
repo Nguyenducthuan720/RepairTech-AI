@@ -1,0 +1,126 @@
+@import "tailwindcss";
+
+@layer components {
+  .shop-page {
+    @apply w-full max-w-[1280px] mx-auto px-4 sm:px-7 pt-6 sm:pt-9 pb-14 text-base;
+    overflow-wrap: anywhere;
+  }
+  .shop-title {
+    @apply text-[30px] sm:text-[36px] leading-tight font-bold tracking-tight;
+  }
+  .shop-heading {
+    @apply text-[21px] sm:text-2xl leading-tight font-bold tracking-tight;
+  }
+  .shop-sheet {
+    @apply min-w-0 rounded-2xl border border-slate-200 bg-white p-4 sm:p-7;
+    box-shadow: 0 3px 10px rgb(25 46 43 / 4%);
+  }
+  .shop-label {
+    @apply flex flex-col gap-2 font-semibold min-w-0;
+  }
+  .shop-input {
+    @apply w-full min-w-0 min-h-12 rounded-xl border border-slate-300 bg-white px-4 py-3 text-base text-on-surface font-normal placeholder:text-slate-500 focus:outline-none focus:border-primary focus:ring-2 focus:ring-primary/20;
+  }
+  .shop-page :is(input, textarea, select, button) {
+    scroll-margin-block: 9rem 3rem;
+  }
+}
+
+@theme {
+  --color-primary: #005C55;
+  --color-on-primary: #FFFFFF;
+  --color-primary-container: #0F766E;
+  --color-on-primary-container: #FFFFFF;
+  --color-secondary: #047857;
+  --color-on-secondary: #FFFFFF;
+  --color-secondary-container: #D1FAE5;
+  --color-on-secondary-container: #065F46;
+  --color-tertiary: #B45309;
+  --color-on-tertiary: #FFFFFF;
+  --color-tertiary-container: #FEF3C7;
+  --color-on-tertiary-container: #78350F;
+  --color-error: #BA1A1A;
+  --color-on-error: #FFFFFF;
+  --color-error-container: #FFDAD6;
+  --color-on-error-container: #93000A;
+  --color-background: #F5F6F7;
+  --color-on-background: #111827;
+  --color-surface: #F5F6F7;
+  --color-surface-container-lowest: #FFFFFF;
+  --color-surface-container-low: #EDF2F1;
+  --color-surface-container: #E3ECEA;
+  --color-surface-container-high: #D8E4E1;
+  --color-on-surface: #111827;
+  --color-on-surface-variant: #4B5563;
+  --color-outline: #6B7280;
+  --color-outline-variant: #D1D5DB;
+  --color-inverse-surface: #18181B;
+  --color-inverse-on-surface: #F4F4F5;
+
+  --font-display: "Space Grotesk", sans-serif;
+  --font-headline: "Space Grotesk", sans-serif;
+  --font-title: "Inter", sans-serif;
+  --font-body: "Inter", sans-serif;
+  --font-label: "Inter", sans-serif;
+  --font-mono: "JetBrains Mono", monospace;
+}
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    scrollbar-color: #B6C6C3 transparent;
+    scrollbar-width: thin;
+  }
+
+  body {
+    background-color: var(--color-surface);
+    color: var(--color-on-surface);
+    font-family: var(--font-body);
+    caret-color: var(--color-primary);
+  }
+
+  ::selection {
+    background-color: #D1FAE5;
+    color: #065F46;
+  }
+
+  a, button, select, input, textarea {
+    text-underline-offset: 3px;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-primary);
+    outline-offset: 2px;
+  }
+
+  button, select {
+    cursor: pointer;
+  }
+
+  button:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+
+  dialog::backdrop {
+    background: rgba(17, 24, 39, 0.52);
+    backdrop-filter: blur(2px);
+  }
+}
+
+@keyframes toast-enter {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.animate-toast-enter {
+  animation: toast-enter 220ms cubic-bezier(0.2, 0, 0, 1) both;
+}

@@ -1,0 +1,82 @@
+import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, UseGuards } from '@nestjs/common';
+import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
+import { AuthGuard, AuthUser, CurrentUser, Roles } from '../../middleware/auth.guard';
+import {
+  CreateDisputeDto, CreateReviewDto, CreateWarrantyRequestDto,
+  ResolveDisputeDto, ResolveWarrantyDto, UpdateReviewDto,
+} from './after-sales.dto';
+import { AfterSalesService } from './after-sales.service';
+
+@ApiTags('After-Sales')
+@Controller()
+export class AfterSalesController {
+  constructor(private readonly service: AfterSalesService) {}
+
+  @Get('warranties') @ApiBearerAuth() @UseGuards(AuthGuard) @Roles('customer')
+  warranties(@CurrentUser() user: AuthUser) {
+    return this.service.listWarranties(user.id);
+  }
+
+  @Post('warranty-requests') @ApiBearerAuth() @UseGuards(AuthGuard) @Roles('customer')
+  createWarrantyRequest(@CurrentUser() user: AuthUser, @Body() dto: CreateWarrantyRequestDto) {
+    return this.service.createWarrantyRequest(user.id, dto.warrantyId, dto.description);
+  }
+
+  @Get('warranty-requests') @ApiBearerAuth() @UseGuards(AuthGuard)
+  listWarrantyRequests(@CurrentUser() user: AuthUser) {
+    return this.service.listWarrantyRequests(user.id, user.roles);
+  }
+
+  @Patch('warranty-requests/:id') @ApiBearerAuth() @UseGuards(AuthGuard) @Roles('seller', 'service_provider')
+  resolveWarrantyRequest(
+    @CurrentUser() user: AuthUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: ResolveWarrantyDto,
+  ) {
+    return this.service.resolveWarrantyRequest(user.id, id, dto.status, dto.resolution);
+  }
+
+  @Post('reviews') @ApiBearerAuth() @UseGuards(AuthGuard) @Roles('customer')
+  createReview(@CurrentUser() user: AuthUser, @Body() dto: CreateReviewDto) {
+    return this.service.createReview(user.id, dto);
+  }
+
+  @Patch('reviews/:kind/:id') @ApiBearerAuth() @UseGuards(AuthGuard) @Roles('customer')
+  updateReview(
+    @CurrentUser() user: AuthUser,
+    @Param('kind') kind: 'product' | 'service',
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: UpdateReviewDto,
+  ) {
+    return this.service.updateReview(user.id, kind, id, dto.rating, dto.comment);
+  }
+
+  @Get('products/:id/reviews')
+  productReviews(@Param('id', ParseUUIDPipe) id: string) {
+    return this.service.productReviews(id);
+  }
+
+  @Get('providers/:id/reviews')
+  providerReviews(@Param('id', ParseUUIDPipe) id: string) {
+    return this.service.providerReviews(id);
+  }
+
+  @Post('disputes') @ApiBearerAuth() @UseGuards(AuthGuard) @Roles('customer')
+  createDispute(@CurrentUser() user: AuthUser, @Body() dto: CreateDisputeDto) {
+    return this.service.createDispute(user.id, dto);
+  }
+
+  @Get('disputes') @ApiBearerAuth() @UseGuards(AuthGuard)
+  listDisputes(@CurrentUser() user: AuthUser) {
+    return this.service.listDisputes(user.id, user.roles);
+  }
+
+  @Patch('disputes/:id') @ApiBearerAuth() @UseGuards(AuthGuard) @Roles('admin')
+  resolveDispute(
+    @CurrentUser() user: AuthUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: ResolveDisputeDto,
+  ) {
+    return this.service.resolveDispute(user.id, id, dto.status, dto.resolution);
+  }
+}

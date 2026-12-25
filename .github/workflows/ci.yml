@@ -1,0 +1,44 @@
+name: RepairTech CI
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            backend/package-lock.json
+            frontend/package-lock.json
+      - name: Start isolated PostgreSQL and Redis
+        run: |
+          node infra/setup-env.mjs
+          docker compose up -d --wait db redis
+          docker compose exec -T db createdb -U repairtech_owner -T repairtech_ai repairtech_test
+          docker compose exec -T db psql -U repairtech_owner -d repairtech_test -v ON_ERROR_STOP=1 < backend/test/sql/fixtures.sql
+          docker compose exec -T db psql -U repairtech_owner -d repairtech_test -v ON_ERROR_STOP=1 < backend/test/sql/smoke.sql
+      - name: Test NestJS with PostgreSQL and Redis
+        working-directory: backend
+        run: |
+          npm ci
+          npm run prisma:generate
+          npm run build
+          export DATABASE_URL=$(node --env-file=../.env -p "process.env.DATABASE_URL.replace('/repairtech_ai','/repairtech_test')")
+          node --env-file=../.env node_modules/jest/bin/jest.js --runInBand
+      - name: Build frontend
+        working-directory: frontend
+        run: npm ci && npm run build
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Test FastAPI
+        working-directory: ai-service
+        run: |
+          pip install -r requirements.txt
+          python -m unittest discover -s tests
+      - if: always()
+        run: docker compose down

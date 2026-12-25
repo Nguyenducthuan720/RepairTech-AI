@@ -1,0 +1,181 @@
+import {
+  Body, Controller, Get, Headers, HttpCode, Param, ParseUUIDPipe, Post, UseGuards,
+} from '@nestjs/common';
+import { ApiBearerAuth, ApiHeader, ApiTags } from '@nestjs/swagger';
+import { AuthGuard, AuthUser, CurrentUser, Roles } from '../../middleware/auth.guard';
+import {
+  ApproveOfficialDto, BundlePurchaseInstallDto, CompleteRepairDto, CreateAppointmentDto,
+  CreateChangeRequestDto, CreateQuotationDto, CreateRepairRequestDto, DecideChangeRequestDto,
+  InspectRepairOrderDto, RespondRecipientDto, SubmitTestResultDto,
+} from './repair.dto';
+import { RepairService } from './repair.service';
+
+@ApiTags('Repair')
+@ApiBearerAuth()
+@UseGuards(AuthGuard)
+@Controller()
+export class RepairController {
+  constructor(private readonly repair: RepairService) {}
+
+  @Get('technician/dashboard') @Roles('technician')
+  technicianDashboard(@CurrentUser() user: AuthUser) {
+    return this.repair.technicianDashboard(user.id);
+  }
+
+  @Post('repair-requests') @Roles('customer')
+  createRequest(@CurrentUser() user: AuthUser, @Body() dto: CreateRepairRequestDto) {
+    return this.repair.createRequest(user.id, dto);
+  }
+
+  @Get('repair-requests')
+  listRequests(@CurrentUser() user: AuthUser) {
+    return this.repair.listRequests(user.id, user.roles);
+  }
+
+  @Get('repair-requests/:id')
+  detailRequest(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
+    return this.repair.detailRequest(user.id, id);
+  }
+
+  @Post('repair-requests/:id/cancel') @HttpCode(200) @Roles('customer')
+  cancelRequest(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
+    return this.repair.cancelRequest(user.id, id);
+  }
+
+  @Post('repair-requests/:id/recipients/respond') @HttpCode(200) @Roles('service_provider')
+  respondRecipient(
+    @CurrentUser() user: AuthUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: RespondRecipientDto,
+  ) {
+    return this.repair.respondRecipient(user.id, id, dto);
+  }
+
+  @Post('repair-requests/:id/quotations') @Roles('service_provider')
+  createQuotation(
+    @CurrentUser() user: AuthUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: CreateQuotationDto,
+  ) {
+    return this.repair.createQuotation(user.id, id, dto);
+  }
+
+  @Get('repair-requests/:id/quotations')
+  listQuotations(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
+    return this.repair.listQuotations(user.id, id);
+  }
+
+  @Post('quotations/:id/accept') @HttpCode(200) @Roles('customer')
+  acceptQuotation(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
+    return this.repair.acceptQuotation(user.id, id);
+  }
+
+  @Post('quotations/:id/reject') @HttpCode(200) @Roles('customer')
+  rejectQuotation(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
+    return this.repair.rejectQuotation(user.id, id);
+  }
+
+  @Post('appointments') @Roles('customer')
+  @ApiHeader({ name: 'Idempotency-Key', required: false })
+  bookAppointment(
+    @CurrentUser() user: AuthUser,
+    @Headers('idempotency-key') key: string | undefined,
+    @Body() dto: CreateAppointmentDto,
+  ) {
+    return this.repair.bookAppointment(user.id, key, dto);
+  }
+
+  @Post('appointments/:id/cancel') @HttpCode(200)
+  cancelAppointment(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
+    return this.repair.cancelAppointment(user.id, id);
+  }
+
+  @Get('repair-orders')
+  listRepairOrders(@CurrentUser() user: AuthUser) {
+    return this.repair.listRepairOrders(user.id);
+  }
+
+  @Get('repair-orders/:id')
+  detailRepairOrder(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
+    return this.repair.detailRepairOrder(user.id, id);
+  }
+
+  @Get('repair-orders/:id/timeline')
+  repairOrderTimeline(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
+    return this.repair.repairOrderTimeline(user.id, id);
+  }
+
+  @Post('repair-orders/:id/start-inspection') @HttpCode(200) @Roles('service_provider', 'technician')
+  startInspection(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
+    return this.repair.startInspection(user.id, id);
+  }
+
+  @Post('repair-orders/:id/inspect') @HttpCode(200) @Roles('service_provider', 'technician')
+  inspect(
+    @CurrentUser() user: AuthUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: InspectRepairOrderDto,
+  ) {
+    return this.repair.submitInspection(user.id, id, dto);
+  }
+
+  @Post('repair-orders/:id/approve-official') @HttpCode(200) @Roles('customer')
+  approveOfficial(
+    @CurrentUser() user: AuthUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: ApproveOfficialDto,
+  ) {
+    return this.repair.approveOfficial(user.id, id, dto);
+  }
+
+  @Post('repair-orders/:id/change-requests') @Roles('service_provider', 'technician')
+  createChangeRequest(
+    @CurrentUser() user: AuthUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: CreateChangeRequestDto,
+  ) {
+    return this.repair.createChangeRequest(user.id, id, dto);
+  }
+
+  @Post('change-requests/:id/approve') @HttpCode(200) @Roles('customer')
+  decideChangeRequest(
+    @CurrentUser() user: AuthUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: DecideChangeRequestDto,
+  ) {
+    return this.repair.decideChangeRequest(user.id, id, dto);
+  }
+
+  @Post('repair-orders/:id/testing') @HttpCode(200) @Roles('service_provider', 'technician')
+  startTesting(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
+    return this.repair.startTesting(user.id, id);
+  }
+
+  @Post('repair-orders/:id/ready-for-acceptance') @HttpCode(200) @Roles('service_provider', 'technician')
+  submitTestResult(
+    @CurrentUser() user: AuthUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: SubmitTestResultDto,
+  ) {
+    return this.repair.submitTestResult(user.id, id, dto);
+  }
+
+  @Post('repair-orders/:id/complete') @HttpCode(200) @Roles('customer')
+  complete(
+    @CurrentUser() user: AuthUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: CompleteRepairDto,
+  ) {
+    return this.repair.completeByCustomer(user.id, id, dto);
+  }
+
+  @Post('bundles/purchase-and-install') @Roles('customer')
+  @ApiHeader({ name: 'Idempotency-Key', required: true })
+  bundle(
+    @CurrentUser() user: AuthUser,
+    @Headers('idempotency-key') key: string,
+    @Body() dto: BundlePurchaseInstallDto,
+  ) {
+    return this.repair.bundlePurchaseAndInstall(user.id, key, dto);
+  }
+}

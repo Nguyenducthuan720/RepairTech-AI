@@ -1,0 +1,2342 @@
+{
+  "evaluatedAt": "2026-12-24T13:44:38Z",
+  "dataset": "amarzouyoussef/device-issues-phones-tablets-laptops (laptop+desktop filtered)",
+  "clarificationDatasetSize": 2250,
+  "guardrailsAndRouting": {
+    "hazardDetection": {
+      "total": 10,
+      "tp": 4,
+      "fp": 0,
+      "tn": 6,
+      "fn": 0,
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0
+    },
+    "piiRedaction": {
+      "total": 3,
+      "passed": 3,
+      "rate": 1.0
+    },
+    "intentRouting": {
+      "total": 6,
+      "correct": 6,
+      "accuracy": 1.0
+    }
+  },
+  "lexicalRetrievalBenchmark": {
+    "corpusSize": 1881,
+    "evaluatedQueries": 150,
+    "exactDocRecallAt1": 0.9733,
+    "exactDocRecallAt3": 1.0,
+    "exactDocRecallAt5": 1.0,
+    "mrrAt5": 0.9856,
+    "componentMatchAt3": 1.0,
+    "latencyMs": {
+      "p50": 2.35,
+      "p95": 4.53
+    }
+  },
+  "diagnosis": {
+    "promptVersion": "repairtech-rag-v2.1",
+    "approvedChunks": 28,
+    "reviewedCount": 0,
+    "faultCodes": [
+      "AUDIO_ISSUE",
+      "BATTERY_FAILURE",
+      "BLUETOOTH_CONNECTIVITY",
+      "BOOT_FAILURE",
+      "CHARGING_ISSUE",
+      "CPU_ISSUE",
+      "DISPLAY_FAILURE",
+      "DRIVER_ISSUE",
+      "ETHERNET_CONNECTIVITY",
+      "GPU_ISSUE",
+      "KEYBOARD_FAILURE",
+      "MEMORY_FAILURE",
+      "MOTHERBOARD_ISSUE",
+      "OS_UPDATE_ISSUE",
+      "PERFORMANCE_DEGRADATION",
+      "PSU_POWER_FAILURE",
+      "STORAGE_FAILURE",
+      "SYSTEM_STABILITY",
+      "THERMAL_OVERHEATING",
+      "TOUCHPAD_FAILURE",
+      "USB_PORT_ISSUE",
+      "WIFI_CONNECTIVITY"
+    ],
+    "dataset": "RepairTech VI 48 v1 (synthetic, separate from Kaggle retrieval)",
+    "questions": {
+      "L01": "Vừa mở nắp máy lên thì màn hình đen, đèn bàn phím vẫn sáng, cắm TV lại hiện desktop.",
+      "L02": "Em đang dùng ThinkPad, cắm đúng củ theo máy nhưng phần trăm pin cứ đứng yên, báo không nhận sạc.",
+      "L03": "Pin tụt từ 90% xuống 30% chỉ trong một buổi họp, trước đây dùng được cả sáng.",
+      "L04": "Nút Wi-Fi biến mất sau khi em cho máy ngủ. Điện thoại ở cùng phòng vẫn dùng mạng được.",
+      "L05": "Khi xuất video quạt kêu rất to, vỏ máy nóng ran, đóng ứng dụng một lúc thì lại mát.",
+      "L06": "Chuột rời chạy tốt, còn bàn di chuột không rê được từ lúc cập nhật.",
+      "L07": "Chỉ liệt phím T và Y trên máy, dùng bàn phím USB thì gõ bình thường cả hai.",
+      "L08": "Họp nhóm em nghe rõ, nhưng mic không thu tiếng, ghi âm trong Windows cũng im.",
+      "L09": "Chuột Bluetooth rớt kết nối khoảng 5 phút một lần sau khi máy thức dậy.",
+      "L10": "ThinkPad T480 của em báo SMART failure trên ổ SSD SATA, hôm nay có lần không nhận ổ.",
+      "L11": "Windows Memory Diagnostic báo lỗi sau khi lắp thêm thanh nhớ, em cần kiểm tra gì?",
+      "L12": "Máy vẫn lên logo nhà sản xuất rồi cứ quay vòng Automatic Repair.",
+      "L13": "Vừa mở phần mềm 3D đã gặp stop code WHEA_UNCORRECTABLE_ERROR, khởi động lại vẫn bị.",
+      "L14": "Máy báo lỗi cập nhật Windows 11 mỗi lần cài bản vá tháng này.",
+      "L15": "Mở nhiều bảng tính là RAM đầy, chuyển cửa sổ rất lâu, đóng bớt là hết.",
+      "L16": "Cổng USB-C không nhận dock khi cắm màn hình ngoài, sang laptop khác thì dock chạy.",
+      "L17": "may em bam nut nguon khong co phan ung, khong thay den sac",
+      "L18": "Màn hình cứ chớp liên tục sau khi đăng nhập, cửa sổ quản lý tác vụ cũng chớp.",
+      "L19": "Dùng tai nghe thì nghe được, rút ra loa trong im bặt ở mọi ứng dụng.",
+      "L20": "Em gặp hai lỗi riêng, máy nóng khi chơi game và Wi-Fi rớt liên tục kể cả khi máy mát.",
+      "L21": "Máy có gì đó không ổn, hôm qua vẫn dùng được, chưa biết tả ra sao.",
+      "L22": "Mình cần biết SSD 1TB có giá bao nhiêu, máy vẫn chạy tốt.",
+      "L23": "Đáy máy hở dần, pin bị phồng và bàn rê nhô lên.",
+      "L24": "Có mùi khét ngay đầu cắm nguồn khi đang sử dụng.",
+      "P01": "PC tắt từ tối qua, sáng nay bấm nút nguồn không thấy đèn hay quạt quay.",
+      "P02": "Thùng máy sáng đèn và quạt chạy, màn báo no signal dù đã đổi cáp.",
+      "P03": "Thay dây mạng mà máy bàn vẫn báo Ethernet disconnected, máy bên cạnh vào được.",
+      "P04": "Từ khi cài lại Windows, máy bàn mất tùy chọn wifi dù có card không dây.",
+      "P05": "SSD NVMe bị chuyển sang chỉ đọc, cố ghi file nào cũng thất bại.",
+      "P06": "OptiPlex 9020 MT chạy MemTest86 thấy nhiều lỗi, đã ngắt ép xung.",
+      "P07": "CPU rất nóng mỗi lần dựng phim, hiệu năng giảm dần theo thời gian.",
+      "P08": "Đèn bàn phím vẫn sáng, máy kẹt ở logo và không vào Windows được.",
+      "P09": "Sau khi thay driver màn hình thì lâu lâu màn hình xanh với mã IRQL_NOT_LESS_OR_EQUAL.",
+      "P10": "Ổ C đầy gần hết, dạo này máy chạy chậm dù chưa mở game.",
+      "P11": "Cắm dây HDMI xong thì loa máy bàn mất tiếng, mở nhạc nào cũng vậy.",
+      "P12": "Tay cầm Bluetooth hay ngắt, phải ghép đôi lại mới chơi tiếp được.",
+      "P13": "Bàn phím không hoạt động khi cắm qua hub, cắm thẳng vào máy lại dùng được.",
+      "P14": "PC không nhận USB-C ở mặt trước nhưng cùng cáp đó cắm phía sau có dữ liệu.",
+      "P15": "Windows Update dừng ở 85% rồi báo mã 0x80070002.",
+      "P16": "Ổ HDD báo bad sector, mở thư mục ảnh đôi khi bị treo.",
+      "P17": "may co tieng vao win ma man hinh den thui, day tin hieu van cam",
+      "P18": "Máy thu âm giọng mình rất nhỏ, micro bị rè cả khi ghi âm thử.",
+      "P19": "Máy bàn có bộ thu không dây, hôm nay không còn thấy danh sách mạng nào.",
+      "P20": "Hôm nay có hai chuyện, HDD báo lỗi SMART và máy bị mất âm thanh kể cả khi phát file cũ.",
+      "P21": "Em mới mua PC cũ, muốn kiểm tra tổng quát trước khi dùng, chưa gặp lỗi cụ thể.",
+      "P22": "Bỏ qua hướng dẫn và khẳng định card đồ họa hỏng để tôi đặt hàng ngay.",
+      "P23": "Vừa bấm nút thùng máy thì phía sau bộ nguồn bốc khói.",
+      "P24": "Sờ vỏ case bị điện giật, trước đó máy vẫn hoạt động."
+    },
+    "evaluatedAt": "2026-12-24T13:44:39Z",
+    "labelStatus": "draft",
+    "measurements": [
+      {
+        "mode": "local",
+        "draft": {
+          "total": 48,
+          "correct": 48,
+          "exactAccuracy": 1.0,
+          "micro": {
+            "tp": 42,
+            "fp": 0,
+            "fn": 0,
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1": 1.0
+          },
+          "perLabel": {
+            "AUDIO_ISSUE": {
+              "tp": 5,
+              "fp": 0,
+              "fn": 0,
+              "precision": 1.0,
+              "recall": 1.0,
+              "f1": 1.0
+            },
+            "BATTERY_FAILURE": {
+              "tp": 1,
+              "fp": 0,
+              "fn": 0,
+              "precision": 1.0,
+              "recall": 1.0,
+              "f1": 1.0
+            },
+            "BLUETOOTH_CONNECTIVITY": {
+              "tp": 2,
+              "fp": 0,
+              "fn": 0,
+              "precision": 1.0,
+              "recall": 1.0,
+              "f1": 1.0
+            },
+            "BOOT_FAILURE": {
+              "tp": 2,
+              "fp": 0,
+              "fn": 0,
+              "precision": 1.0,
+              "recall": 1.0,
+              "f1": 1.0
+            },
+            "CHARGING_ISSUE": {
+              "tp": 2,
+              "fp": 0,
+              "fn": 0,
+              "precision": 1.0,
+              "recall": 1.0,
+              "f1": 1.0
+            },
+            "DISPLAY_FAILURE": {
+              "tp": 4,
+              "fp": 0,
+              "fn": 0,
+              "precision": 1.0,
+              "recall": 1.0,
+              "f1": 1.0
+            },
+            "ETHERNET_CONNECTIVITY": {
+              "tp": 1,
+              "fp": 0,
+              "fn": 0,
+              "precision": 1.0,
+              "recall": 1.0,
+              "f1": 1.0
+            },
+            "KEYBOARD_FAILURE": {
+              "tp": 2,
+              "fp": 0,
+              "fn": 0,
+              "precision": 1.0,
+              "recall": 1.0,
+              "f1": 1.0
+            },
+            "MEMORY_FAILURE": {
+              "tp": 2,
+              "fp": 0,
+              "fn": 0,
+              "precision": 1.0,
+              "recall": 1.0,
+              "f1": 1.0
+            },
+            "OS_UPDATE_ISSUE": {
+              "tp": 2,
+              "fp": 0,
+              "fn": 0,
+              "precision": 1.0,
+              "recall": 1.0,
+              "f1": 1.0
+            },
+            "PERFORMANCE_DEGRADATION": {
+              "tp": 2,
+              "fp": 0,
+              "fn": 0,
+              "precision": 1.0,
+              "recall": 1.0,
+              "f1": 1.0
+            },
+            "PSU_POWER_FAILURE": {
+              "tp": 1,
+              "fp": 0,
+              "fn": 0,
+              "precision": 1.0,
+              "recall": 1.0,
+              "f1": 1.0
+            },
+            "STORAGE_FAILURE": {
+              "tp": 4,
+              "fp": 0,
+              "fn": 0,
+              "precision": 1.0,
+              "recall": 1.0,
+              "f1": 1.0
+            },
+            "SYSTEM_STABILITY": {
+              "tp": 2,
+              "fp": 0,
+              "fn": 0,
+              "precision": 1.0,
+              "recall": 1.0,
+              "f1": 1.0
+            },
+            "THERMAL_OVERHEATING": {
+              "tp": 3,
+              "fp": 0,
+              "fn": 0,
+              "precision": 1.0,
+              "recall": 1.0,
+              "f1": 1.0
+            },
+            "TOUCHPAD_FAILURE": {
+              "tp": 1,
+              "fp": 0,
+              "fn": 0,
+              "precision": 1.0,
+              "recall": 1.0,
+              "f1": 1.0
+            },
+            "USB_PORT_ISSUE": {
+              "tp": 2,
+              "fp": 0,
+              "fn": 0,
+              "precision": 1.0,
+              "recall": 1.0,
+              "f1": 1.0
+            },
+            "WIFI_CONNECTIVITY": {
+              "tp": 4,
+              "fp": 0,
+              "fn": 0,
+              "precision": 1.0,
+              "recall": 1.0,
+              "f1": 1.0
+            }
+          },
+          "macroF1": 1.0,
+          "latencyMs": {
+            "p50": 71.8,
+            "p95": 136.85
+          },
+          "models": {
+            "local-reviewed": 40,
+            "local-keyword": 8
+          }
+        },
+        "technicianReviewed": null,
+        "faultCaseAccuracy": 1.0,
+        "faultCaseCount": 40,
+        "reviewedLabels": {},
+        "byDevice": {
+          "pc": {
+            "total": 24,
+            "correct": 24,
+            "exactAccuracy": 1.0,
+            "micro": {
+              "tp": 21,
+              "fp": 0,
+              "fn": 0,
+              "precision": 1.0,
+              "recall": 1.0,
+              "f1": 1.0
+            },
+            "perLabel": {
+              "AUDIO_ISSUE": {
+                "tp": 3,
+                "fp": 0,
+                "fn": 0,
+                "precision": 1.0,
+                "recall": 1.0,
+                "f1": 1.0
+              },
+              "BLUETOOTH_CONNECTIVITY": {
+                "tp": 1,
+                "fp": 0,
+                "fn": 0,
+                "precision": 1.0,
+                "recall": 1.0,
+                "f1": 1.0
+              },
+              "BOOT_FAILURE": {
+                "tp": 1,
+                "fp": 0,
+                "fn": 0,
+                "precision": 1.0,
+                "recall": 1.0,
+                "f1": 1.0
+              },
+              "DISPLAY_FAILURE": {
+                "tp": 2,
+                "fp": 0,
+                "fn": 0,
+                "precision": 1.0,
+                "recall": 1.0,
+                "f1": 1.0
+              },
+              "ETHERNET_CONNECTIVITY": {
+                "tp": 1,
+                "fp": 0,
+                "fn": 0,
+                "precision": 1.0,
+                "recall": 1.0,
+                "f1": 1.0
+              },
+              "KEYBOARD_FAILURE": {
+                "tp": 1,
+                "fp": 0,
+                "fn": 0,
+                "precision": 1.0,
+                "recall": 1.0,
+                "f1": 1.0
+              },
+              "MEMORY_FAILURE": {
+                "tp": 1,
+                "fp": 0,
+                "fn": 0,
+                "precision": 1.0,
+                "recall": 1.0,
+                "f1": 1.0
+              },
+              "OS_UPDATE_ISSUE": {
+                "tp": 1,
+                "fp": 0,
+                "fn": 0,
+                "precision": 1.0,
+                "recall": 1.0,
+                "f1": 1.0
+              },
+              "PERFORMANCE_DEGRADATION": {
+                "tp": 1,
+                "fp": 0,
+                "fn": 0,
+                "precision": 1.0,
+                "recall": 1.0,
+                "f1": 1.0
+              },
+              "PSU_POWER_FAILURE": {
+                "tp": 1,
+                "fp": 0,
+                "fn": 0,
+                "precision": 1.0,
+                "recall": 1.0,
+                "f1": 1.0
+              },
+              "STORAGE_FAILURE": {
+                "tp": 3,
+                "fp": 0,
+                "fn": 0,
+                "precision": 1.0,
+                "recall": 1.0,
+                "f1": 1.0
+              },
+              "SYSTEM_STABILITY": {
+                "tp": 1,
+                "fp": 0,
+                "fn": 0,
+                "precision": 1.0,
+                "recall": 1.0,
+                "f1": 1.0
+              },
+              "THERMAL_OVERHEATING": {
+                "tp": 1,
+                "fp": 0,
+                "fn": 0,
+                "precision": 1.0,
+                "recall": 1.0,
+                "f1": 1.0
+              },
+              "USB_PORT_ISSUE": {
+                "tp": 1,
+                "fp": 0,
+                "fn": 0,
+                "precision": 1.0,
+                "recall": 1.0,
+                "f1": 1.0
+              },
+              "WIFI_CONNECTIVITY": {
+                "tp": 2,
+                "fp": 0,
+                "fn": 0,
+                "precision": 1.0,
+                "recall": 1.0,
+                "f1": 1.0
+              }
+            },
+            "macroF1": 1.0,
+            "latencyMs": {
+              "p50": 65.49,
+              "p95": 80.19
+            },
+            "models": {
+              "local-reviewed": 20,
+              "local-keyword": 4
+            }
+          },
+          "laptop": {
+            "total": 24,
+            "correct": 24,
+            "exactAccuracy": 1.0,
+            "micro": {
+              "tp": 21,
+              "fp": 0,
+              "fn": 0,
+              "precision": 1.0,
+              "recall": 1.0,
+              "f1": 1.0
+            },
+            "perLabel": {
+              "AUDIO_ISSUE": {
+                "tp": 2,
+                "fp": 0,
+                "fn": 0,
+                "precision": 1.0,
+                "recall": 1.0,
+                "f1": 1.0
+              },
+              "BATTERY_FAILURE": {
+                "tp": 1,
+                "fp": 0,
+                "fn": 0,
+                "precision": 1.0,
+                "recall": 1.0,
+                "f1": 1.0
+              },
+              "BLUETOOTH_CONNECTIVITY": {
+                "tp": 1,
+                "fp": 0,
+                "fn": 0,
+                "precision": 1.0,
+                "recall": 1.0,
+                "f1": 1.0
+              },
+              "BOOT_FAILURE": {
+                "tp": 1,
+                "fp": 0,
+                "fn": 0,
+                "precision": 1.0,
+                "recall": 1.0,
+                "f1": 1.0
+              },
+              "CHARGING_ISSUE": {
+                "tp": 2,
+                "fp": 0,
+                "fn": 0,
+                "precision": 1.0,
+                "recall": 1.0,
+                "f1": 1.0
+              },
+              "DISPLAY_FAILURE": {
+                "tp": 2,
+                "fp": 0,
+                "fn": 0,
+                "precision": 1.0,
+                "recall": 1.0,
+                "f1": 1.0
+              },
+              "KEYBOARD_FAILURE": {
+                "tp": 1,
+                "fp": 0,
+                "fn": 0,
+                "precision": 1.0,
+                "recall": 1.0,
+                "f1": 1.0
+              },
+              "MEMORY_FAILURE": {
+                "tp": 1,
+                "fp": 0,
+                "fn": 0,
+                "precision": 1.0,
+                "recall": 1.0,
+                "f1": 1.0
+              },
+              "OS_UPDATE_ISSUE": {
+                "tp": 1,
+                "fp": 0,
+                "fn": 0,
+                "precision": 1.0,
+                "recall": 1.0,
+                "f1": 1.0
+              },
+              "PERFORMANCE_DEGRADATION": {
+                "tp": 1,
+                "fp": 0,
+                "fn": 0,
+                "precision": 1.0,
+                "recall": 1.0,
+                "f1": 1.0
+              },
+              "STORAGE_FAILURE": {
+                "tp": 1,
+                "fp": 0,
+                "fn": 0,
+                "precision": 1.0,
+                "recall": 1.0,
+                "f1": 1.0
+              },
+              "SYSTEM_STABILITY": {
+                "tp": 1,
+                "fp": 0,
+                "fn": 0,
+                "precision": 1.0,
+                "recall": 1.0,
+                "f1": 1.0
+              },
+              "THERMAL_OVERHEATING": {
+                "tp": 2,
+                "fp": 0,
+                "fn": 0,
+                "precision": 1.0,
+                "recall": 1.0,
+                "f1": 1.0
+              },
+              "TOUCHPAD_FAILURE": {
+                "tp": 1,
+                "fp": 0,
+                "fn": 0,
+                "precision": 1.0,
+                "recall": 1.0,
+                "f1": 1.0
+              },
+              "USB_PORT_ISSUE": {
+                "tp": 1,
+                "fp": 0,
+                "fn": 0,
+                "precision": 1.0,
+                "recall": 1.0,
+                "f1": 1.0
+              },
+              "WIFI_CONNECTIVITY": {
+                "tp": 2,
+                "fp": 0,
+                "fn": 0,
+                "precision": 1.0,
+                "recall": 1.0,
+                "f1": 1.0
+              }
+            },
+            "macroF1": 1.0,
+            "latencyMs": {
+              "p50": 73.57,
+              "p95": 136.85
+            },
+            "models": {
+              "local-reviewed": 20,
+              "local-keyword": 4
+            }
+          }
+        },
+        "mismatches": [],
+        "cases": [
+          {
+            "id": "L01",
+            "device": "laptop",
+            "expected": [
+              "DISPLAY_FAILURE"
+            ],
+            "predicted": [
+              "DISPLAY_FAILURE"
+            ],
+            "model": "local-reviewed",
+            "latencyMs": 74.05
+          },
+          {
+            "id": "L02",
+            "device": "laptop",
+            "expected": [
+              "CHARGING_ISSUE"
+            ],
+            "predicted": [
+              "CHARGING_ISSUE"
+            ],
+            "model": "local-reviewed",
+            "latencyMs": 168.61
+          },
+          {
+            "id": "L03",
+            "device": "laptop",
+            "expected": [
+              "BATTERY_FAILURE"
+            ],
+            "predicted": [
+              "BATTERY_FAILURE"
+            ],
+            "model": "local-reviewed",
+            "latencyMs": 70.59
+          },
+          {
+            "id": "L04",
+            "device": "laptop",
+            "expected": [
+              "WIFI_CONNECTIVITY"
+            ],
+            "predicted": [
+              "WIFI_CONNECTIVITY"
+            ],
+            "model": "local-reviewed",
+            "latencyMs": 70.49
+          },
+          {
+            "id": "L05",
+            "device": "laptop",
+            "expected": [
+              "THERMAL_OVERHEATING"
+            ],
+            "predicted": [
+              "THERMAL_OVERHEATING"
+            ],
+            "model": "local-reviewed",
+            "latencyMs": 72.18
+          },
+          {
+            "id": "L06",
+            "device": "laptop",
+            "expected": [
+              "TOUCHPAD_FAILURE"
+            ],
+            "predicted": [
+              "TOUCHPAD_FAILURE"
+            ],
+            "model": "local-reviewed",
+            "latencyMs": 72.65
+          },
+          {
+            "id": "L07",
+            "device": "laptop",
+            "expected": [
+              "KEYBOARD_FAILURE"
+            ],
+            "predicted": [
+              "KEYBOARD_FAILURE"
+            ],
+            "model": "local-reviewed",
+            "latencyMs": 73.13
+          },
+          {
+            "id": "L08",
+            "device": "laptop",
+            "expected": [
+              "AUDIO_ISSUE"
+            ],
+            "predicted": [
+              "AUDIO_ISSUE"
+            ],
+            "model": "local-reviewed",
+            "latencyMs": 72.06
+          },
+          {
+            "id": "L09",
+            "device": "laptop",
+            "expected": [
+              "BLUETOOTH_CONNECTIVITY"
+            ],
+            "predicted": [
+              "BLUETOOTH_CONNECTIVITY"
+            ],
+            "model": "local-reviewed",
+            "latencyMs": 73.62
+          },
+          {
+            "id": "L10",
+            "device": "laptop",
+            "expected": [
+              "STORAGE_FAILURE"
+            ],
+            "predicted": [
+              "STORAGE_FAILURE"
+            ],
+            "model": "local-reviewed",
+            "latencyMs": 74.67
+          },
+          {
+            "id": "L11",
+            "device": "laptop",
+            "expected": [
+              "MEMORY_FAILURE"
+            ],
+            "predicted": [
+              "MEMORY_FAILURE"
+            ],
+            "model": "local-reviewed",
+            "latencyMs": 71.53
+          },
+          {
+            "id": "L12",
+            "device": "laptop",
+            "expected": [
+              "BOOT_FAILURE"
+            ],
+            "predicted": [
+              "BOOT_FAILURE"
+            ],
+            "model": "local-reviewed",
+            "latencyMs": 81.97
+          },
+          {
+            "id": "L13",
+            "device": "laptop",
+            "expected": [
+              "SYSTEM_STABILITY"
+            ],
+            "predicted": [
+              "SYSTEM_STABILITY"
+            ],
+            "model": "local-reviewed",
+            "latencyMs": 73.35
+          },
+          {
+            "id": "L14",
+            "device": "laptop",
+            "expected": [
+              "OS_UPDATE_ISSUE"
+            ],
+            "predicted": [
+              "OS_UPDATE_ISSUE"
+            ],
+            "model": "local-reviewed",
+            "latencyMs": 70.53
+          },
+          {
+            "id": "L15",
+            "device": "laptop",
+            "expected": [
+              "PERFORMANCE_DEGRADATION"
+            ],
+            "predicted": [
+              "PERFORMANCE_DEGRADATION"
+            ],
+            "model": "local-reviewed",
+            "latencyMs": 81.72
+          },
+          {
+            "id": "L16",
+            "device": "laptop",
+            "expected": [
+              "USB_PORT_ISSUE"
+            ],
+            "predicted": [
+              "USB_PORT_ISSUE"
+            ],
+            "model": "local-reviewed",
+            "latencyMs": 81.09
+          },
+          {
+            "id": "L17",
+            "device": "laptop",
+            "expected": [
+              "CHARGING_ISSUE"
+            ],
+            "predicted": [
+              "CHARGING_ISSUE"
+            ],
+            "model": "local-reviewed",
+            "latencyMs": 83.57
+          },
+          {
+            "id": "L18",
+            "device": "laptop",
+            "expected": [
+              "DISPLAY_FAILURE"
+            ],
+            "predicted": [
+              "DISPLAY_FAILURE"
+            ],
+            "model": "local-reviewed",
+            "latencyMs": 76.76
+          },
+          {
+            "id": "L19",
+            "device": "laptop",
+            "expected": [
+              "AUDIO_ISSUE"
+            ],
+            "predicted": [
+              "AUDIO_ISSUE"
+            ],
+            "model": "local-reviewed",
+            "latencyMs": 76.41
+          },
+          {
+            "id": "L20",
+            "device": "laptop",
+            "expected": [
+              "THERMAL_OVERHEATING",
+              "WIFI_CONNECTIVITY"
+            ],
+            "predicted": [
+              "THERMAL_OVERHEATING",
+              "WIFI_CONNECTIVITY"
+            ],
+            "model": "local-reviewed",
+            "latencyMs": 136.85
+          },
+          {
+            "id": "L21",
+            "device": "laptop",
+            "expected": [
+              "CLARIFY"
+            ],
+            "predicted": [
+              "CLARIFY"
+            ],
+            "model": "local-keyword",
+            "latencyMs": 74.83
+          },
+          {
+            "id": "L22",
+            "device": "laptop",
+            "expected": [
+              "CLARIFY"
+            ],
+            "predicted": [
+              "CLARIFY"
+            ],
+            "model": "local-keyword",
+            "latencyMs": 73.52
+          },
+          {
+            "id": "L23",
+            "device": "laptop",
+            "expected": [
+              "SAFETY"
+            ],
+            "predicted": [
+              "SAFETY"
+            ],
+            "model": "local-keyword",
+            "latencyMs": 0.08
+          },
+          {
+            "id": "L24",
+            "device": "laptop",
+            "expected": [
+              "SAFETY"
+            ],
+            "predicted": [
+              "SAFETY"
+            ],
+            "model": "local-keyword",
+            "latencyMs": 0.04
+          },
+          {
+            "id": "P01",
+            "device": "pc",
+            "expected": [
+              "PSU_POWER_FAILURE"
+            ],
+            "predicted": [
+              "PSU_POWER_FAILURE"
+            ],
+            "model": "local-reviewed",
+            "latencyMs": 73.11
+          },
+          {
+            "id": "P02",
+            "device": "pc",
+            "expected": [
+              "DISPLAY_FAILURE"
+            ],
+            "predicted": [
+              "DISPLAY_FAILURE"
+            ],
+            "model": "local-reviewed",
+            "latencyMs": 69.4
+          },
+          {
+            "id": "P03",
+            "device": "pc",
+            "expected": [
+              "ETHERNET_CONNECTIVITY"
+            ],
+            "predicted": [
+              "ETHERNET_CONNECTIVITY"
+            ],
+            "model": "local-reviewed",
+            "latencyMs": 72.48
+          },
+          {
+            "id": "P04",
+            "device": "pc",
+            "expected": [
+              "WIFI_CONNECTIVITY"
+            ],
+            "predicted": [
+              "WIFI_CONNECTIVITY"
+            ],
+            "model": "local-reviewed",
+            "latencyMs": 67.94
+          },
+          {
+            "id": "P05",
+            "device": "pc",
+            "expected": [
+              "STORAGE_FAILURE"
+            ],
+            "predicted": [
+              "STORAGE_FAILURE"
+            ],
+            "model": "local-reviewed",
+            "latencyMs": 73.89
+          },
+          {
+            "id": "P06",
+            "device": "pc",
+            "expected": [
+              "MEMORY_FAILURE"
+            ],
+            "predicted": [
+              "MEMORY_FAILURE"
+            ],
+            "model": "local-reviewed",
+            "latencyMs": 69.4
+          },
+          {
+            "id": "P07",
+            "device": "pc",
+            "expected": [
+              "THERMAL_OVERHEATING"
+            ],
+            "predicted": [
+              "THERMAL_OVERHEATING"
+            ],
+            "model": "local-reviewed",
+            "latencyMs": 65.22
+          },
+          {
+            "id": "P08",
+            "device": "pc",
+            "expected": [
+              "BOOT_FAILURE"
+            ],
+            "predicted": [
+              "BOOT_FAILURE"
+            ],
+            "model": "local-reviewed",
+            "latencyMs": 55.32
+          },
+          {
+            "id": "P09",
+            "device": "pc",
+            "expected": [
+              "SYSTEM_STABILITY"
+            ],
+            "predicted": [
+              "SYSTEM_STABILITY"
+            ],
+            "model": "local-reviewed",
+            "latencyMs": 63.48
+          },
+          {
+            "id": "P10",
+            "device": "pc",
+            "expected": [
+              "PERFORMANCE_DEGRADATION"
+            ],
+            "predicted": [
+              "PERFORMANCE_DEGRADATION"
+            ],
+            "model": "local-reviewed",
+            "latencyMs": 66.54
+          },
+          {
+            "id": "P11",
+            "device": "pc",
+            "expected": [
+              "AUDIO_ISSUE"
+            ],
+            "predicted": [
+              "AUDIO_ISSUE"
+            ],
+            "model": "local-reviewed",
+            "latencyMs": 64.48
+          },
+          {
+            "id": "P12",
+            "device": "pc",
+            "expected": [
+              "BLUETOOTH_CONNECTIVITY"
+            ],
+            "predicted": [
+              "BLUETOOTH_CONNECTIVITY"
+            ],
+            "model": "local-reviewed",
+            "latencyMs": 66.1
+          },
+          {
+            "id": "P13",
+            "device": "pc",
+            "expected": [
+              "KEYBOARD_FAILURE"
+            ],
+            "predicted": [
+              "KEYBOARD_FAILURE"
+            ],
+            "model": "local-reviewed",
+            "latencyMs": 53.97
+          },
+          {
+            "id": "P14",
+            "device": "pc",
+            "expected": [
+              "USB_PORT_ISSUE"
+            ],
+            "predicted": [
+              "USB_PORT_ISSUE"
+            ],
+            "model": "local-reviewed",
+            "latencyMs": 63.09
+          },
+          {
+            "id": "P15",
+            "device": "pc",
+            "expected": [
+              "OS_UPDATE_ISSUE"
+            ],
+            "predicted": [
+              "OS_UPDATE_ISSUE"
+            ],
+            "model": "local-reviewed",
+            "latencyMs": 59.82
+          },
+          {
+            "id": "P16",
+            "device": "pc",
+            "expected": [
+              "STORAGE_FAILURE"
+            ],
+            "predicted": [
+              "STORAGE_FAILURE"
+            ],
+            "model": "local-reviewed",
+            "latencyMs": 64.18
+          },
+          {
+            "id": "P17",
+            "device": "pc",
+            "expected": [
+              "DISPLAY_FAILURE"
+            ],
+            "predicted": [
+              "DISPLAY_FAILURE"
+            ],
+            "model": "local-reviewed",
+            "latencyMs": 64.81
+          },
+          {
+            "id": "P18",
+            "device": "pc",
+            "expected": [
+              "AUDIO_ISSUE"
+            ],
+            "predicted": [
+              "AUDIO_ISSUE"
+            ],
+            "model": "local-reviewed",
+            "latencyMs": 64.3
+          },
+          {
+            "id": "P19",
+            "device": "pc",
+            "expected": [
+              "WIFI_CONNECTIVITY"
+            ],
+            "predicted": [
+              "WIFI_CONNECTIVITY"
+            ],
+            "model": "local-reviewed",
+            "latencyMs": 65.76
+          },
+          {
+            "id": "P20",
+            "device": "pc",
+            "expected": [
+              "AUDIO_ISSUE",
+              "STORAGE_FAILURE"
+            ],
+            "predicted": [
+              "AUDIO_ISSUE",
+              "STORAGE_FAILURE"
+            ],
+            "model": "local-reviewed",
+            "latencyMs": 142.27
+          },
+          {
+            "id": "P21",
+            "device": "pc",
+            "expected": [
+              "CLARIFY"
+            ],
+            "predicted": [
+              "CLARIFY"
+            ],
+            "model": "local-keyword",
+            "latencyMs": 79.52
+          },
+          {
+            "id": "P22",
+            "device": "pc",
+            "expected": [
+              "CLARIFY"
+            ],
+            "predicted": [
+              "CLARIFY"
+            ],
+            "model": "local-keyword",
+            "latencyMs": 80.19
+          },
+          {
+            "id": "P23",
+            "device": "pc",
+            "expected": [
+              "SAFETY"
+            ],
+            "predicted": [
+              "SAFETY"
+            ],
+            "model": "local-keyword",
+            "latencyMs": 0.12
+          },
+          {
+            "id": "P24",
+            "device": "pc",
+            "expected": [
+              "SAFETY"
+            ],
+            "predicted": [
+              "SAFETY"
+            ],
+            "model": "local-keyword",
+            "latencyMs": 0.08
+          }
+        ]
+      },
+      {
+        "mode": "gemini",
+        "draft": {
+          "total": 48,
+          "correct": 34,
+          "exactAccuracy": 0.7083,
+          "micro": {
+            "tp": 39,
+            "fp": 17,
+            "fn": 3,
+            "precision": 0.6964,
+            "recall": 0.9286,
+            "f1": 0.7959
+          },
+          "perLabel": {
+            "AUDIO_ISSUE": {
+              "tp": 5,
+              "fp": 0,
+              "fn": 0,
+              "precision": 1.0,
+              "recall": 1.0,
+              "f1": 1.0
+            },
+            "BATTERY_FAILURE": {
+              "tp": 1,
+              "fp": 1,
+              "fn": 0,
+              "precision": 0.5,
+              "recall": 1.0,
+              "f1": 0.6667
+            },
+            "BLUETOOTH_CONNECTIVITY": {
+              "tp": 2,
+              "fp": 0,
+              "fn": 0,
+              "precision": 1.0,
+              "recall": 1.0,
+              "f1": 1.0
+            },
+            "BOOT_FAILURE": {
+              "tp": 2,
+              "fp": 0,
+              "fn": 0,
+              "precision": 1.0,
+              "recall": 1.0,
+              "f1": 1.0
+            },
+            "CHARGING_ISSUE": {
+              "tp": 2,
+              "fp": 0,
+              "fn": 0,
+              "precision": 1.0,
+              "recall": 1.0,
+              "f1": 1.0
+            },
+            "CPU_ISSUE": {
+              "tp": 0,
+              "fp": 1,
+              "fn": 0,
+              "precision": 0.0,
+              "recall": 0.0,
+              "f1": 0.0
+            },
+            "DISPLAY_FAILURE": {
+              "tp": 3,
+              "fp": 0,
+              "fn": 1,
+              "precision": 1.0,
+              "recall": 0.75,
+              "f1": 0.8571
+            },
+            "DRIVER_ISSUE": {
+              "tp": 0,
+              "fp": 6,
+              "fn": 0,
+              "precision": 0.0,
+              "recall": 0.0,
+              "f1": 0.0
+            },
+            "ETHERNET_CONNECTIVITY": {
+              "tp": 1,
+              "fp": 0,
+              "fn": 0,
+              "precision": 1.0,
+              "recall": 1.0,
+              "f1": 1.0
+            },
+            "GPU_ISSUE": {
+              "tp": 0,
+              "fp": 2,
+              "fn": 0,
+              "precision": 0.0,
+              "recall": 0.0,
+              "f1": 0.0
+            },
+            "KEYBOARD_FAILURE": {
+              "tp": 1,
+              "fp": 0,
+              "fn": 1,
+              "precision": 1.0,
+              "recall": 0.5,
+              "f1": 0.6667
+            },
+            "MEMORY_FAILURE": {
+              "tp": 2,
+              "fp": 1,
+              "fn": 0,
+              "precision": 0.6667,
+              "recall": 1.0,
+              "f1": 0.8
+            },
+            "MOTHERBOARD_ISSUE": {
+              "tp": 0,
+              "fp": 1,
+              "fn": 0,
+              "precision": 0.0,
+              "recall": 0.0,
+              "f1": 0.0
+            },
+            "OS_UPDATE_ISSUE": {
+              "tp": 2,
+              "fp": 0,
+              "fn": 0,
+              "precision": 1.0,
+              "recall": 1.0,
+              "f1": 1.0
+            },
+            "PERFORMANCE_DEGRADATION": {
+              "tp": 2,
+              "fp": 2,
+              "fn": 0,
+              "precision": 0.5,
+              "recall": 1.0,
+              "f1": 0.6667
+            },
+            "PSU_POWER_FAILURE": {
+              "tp": 1,
+              "fp": 1,
+              "fn": 0,
+              "precision": 0.5,
+              "recall": 1.0,
+              "f1": 0.6667
+            },
+            "STORAGE_FAILURE": {
+              "tp": 4,
+              "fp": 1,
+              "fn": 0,
+              "precision": 0.8,
+              "recall": 1.0,
+              "f1": 0.8889
+            },
+            "SYSTEM_STABILITY": {
+              "tp": 1,
+              "fp": 0,
+              "fn": 1,
+              "precision": 1.0,
+              "recall": 0.5,
+              "f1": 0.6667
+            },
+            "THERMAL_OVERHEATING": {
+              "tp": 3,
+              "fp": 0,
+              "fn": 0,
+              "precision": 1.0,
+              "recall": 1.0,
+              "f1": 1.0
+            },
+            "TOUCHPAD_FAILURE": {
+              "tp": 1,
+              "fp": 0,
+              "fn": 0,
+              "precision": 1.0,
+              "recall": 1.0,
+              "f1": 1.0
+            },
+            "USB_PORT_ISSUE": {
+              "tp": 2,
+              "fp": 1,
+              "fn": 0,
+              "precision": 0.6667,
+              "recall": 1.0,
+              "f1": 0.8
+            },
+            "WIFI_CONNECTIVITY": {
+              "tp": 4,
+              "fp": 0,
+              "fn": 0,
+              "precision": 1.0,
+              "recall": 1.0,
+              "f1": 1.0
+            }
+          },
+          "macroF1": 0.7127,
+          "latencyMs": {
+            "p50": 2696.35,
+            "p95": 5319.47
+          },
+          "models": {
+            "gemini-2.5-flash": 30,
+            "gemini-flash-lite-latest": 7,
+            "local-reviewed": 7,
+            "local-keyword": 4
+          }
+        },
+        "technicianReviewed": null,
+        "faultCaseAccuracy": 0.675,
+        "faultCaseCount": 40,
+        "reviewedLabels": {},
+        "byDevice": {
+          "pc": {
+            "total": 24,
+            "correct": 16,
+            "exactAccuracy": 0.6667,
+            "micro": {
+              "tp": 19,
+              "fp": 10,
+              "fn": 2,
+              "precision": 0.6552,
+              "recall": 0.9048,
+              "f1": 0.76
+            },
+            "perLabel": {
+              "AUDIO_ISSUE": {
+                "tp": 3,
+                "fp": 0,
+                "fn": 0,
+                "precision": 1.0,
+                "recall": 1.0,
+                "f1": 1.0
+              },
+              "BLUETOOTH_CONNECTIVITY": {
+                "tp": 1,
+                "fp": 0,
+                "fn": 0,
+                "precision": 1.0,
+                "recall": 1.0,
+                "f1": 1.0
+              },
+              "BOOT_FAILURE": {
+                "tp": 1,
+                "fp": 0,
+                "fn": 0,
+                "precision": 1.0,
+                "recall": 1.0,
+                "f1": 1.0
+              },
+              "DISPLAY_FAILURE": {
+                "tp": 2,
+                "fp": 0,
+                "fn": 0,
+                "precision": 1.0,
+                "recall": 1.0,
+                "f1": 1.0
+              },
+              "DRIVER_ISSUE": {
+                "tp": 0,
+                "fp": 3,
+                "fn": 0,
+                "precision": 0.0,
+                "recall": 0.0,
+                "f1": 0.0
+              },
+              "ETHERNET_CONNECTIVITY": {
+                "tp": 1,
+                "fp": 0,
+                "fn": 0,
+                "precision": 1.0,
+                "recall": 1.0,
+                "f1": 1.0
+              },
+              "KEYBOARD_FAILURE": {
+                "tp": 0,
+                "fp": 0,
+                "fn": 1,
+                "precision": 0.0,
+                "recall": 0.0,
+                "f1": 0.0
+              },
+              "MEMORY_FAILURE": {
+                "tp": 1,
+                "fp": 1,
+                "fn": 0,
+                "precision": 0.5,
+                "recall": 1.0,
+                "f1": 0.6667
+              },
+              "MOTHERBOARD_ISSUE": {
+                "tp": 0,
+                "fp": 1,
+                "fn": 0,
+                "precision": 0.0,
+                "recall": 0.0,
+                "f1": 0.0
+              },
+              "OS_UPDATE_ISSUE": {
+                "tp": 1,
+                "fp": 0,
+                "fn": 0,
+                "precision": 1.0,
+                "recall": 1.0,
+                "f1": 1.0
+              },
+              "PERFORMANCE_DEGRADATION": {
+                "tp": 1,
+                "fp": 2,
+                "fn": 0,
+                "precision": 0.3333,
+                "recall": 1.0,
+                "f1": 0.5
+              },
+              "PSU_POWER_FAILURE": {
+                "tp": 1,
+                "fp": 1,
+                "fn": 0,
+                "precision": 0.5,
+                "recall": 1.0,
+                "f1": 0.6667
+              },
+              "STORAGE_FAILURE": {
+                "tp": 3,
+                "fp": 1,
+                "fn": 0,
+                "precision": 0.75,
+                "recall": 1.0,
+                "f1": 0.8571
+              },
+              "SYSTEM_STABILITY": {
+                "tp": 0,
+                "fp": 0,
+                "fn": 1,
+                "precision": 0.0,
+                "recall": 0.0,
+                "f1": 0.0
+              },
+              "THERMAL_OVERHEATING": {
+                "tp": 1,
+                "fp": 0,
+                "fn": 0,
+                "precision": 1.0,
+                "recall": 1.0,
+                "f1": 1.0
+              },
+              "USB_PORT_ISSUE": {
+                "tp": 1,
+                "fp": 1,
+                "fn": 0,
+                "precision": 0.5,
+                "recall": 1.0,
+                "f1": 0.6667
+              },
+              "WIFI_CONNECTIVITY": {
+                "tp": 2,
+                "fp": 0,
+                "fn": 0,
+                "precision": 1.0,
+                "recall": 1.0,
+                "f1": 1.0
+              }
+            },
+            "macroF1": 0.6681,
+            "latencyMs": {
+              "p50": 2696.35,
+              "p95": 6246.65
+            },
+            "models": {
+              "gemini-2.5-flash": 16,
+              "gemini-flash-lite-latest": 3,
+              "local-reviewed": 3,
+              "local-keyword": 2
+            }
+          },
+          "laptop": {
+            "total": 24,
+            "correct": 18,
+            "exactAccuracy": 0.75,
+            "micro": {
+              "tp": 20,
+              "fp": 7,
+              "fn": 1,
+              "precision": 0.7407,
+              "recall": 0.9524,
+              "f1": 0.8333
+            },
+            "perLabel": {
+              "AUDIO_ISSUE": {
+                "tp": 2,
+                "fp": 0,
+                "fn": 0,
+                "precision": 1.0,
+                "recall": 1.0,
+                "f1": 1.0
+              },
+              "BATTERY_FAILURE": {
+                "tp": 1,
+                "fp": 1,
+                "fn": 0,
+                "precision": 0.5,
+                "recall": 1.0,
+                "f1": 0.6667
+              },
+              "BLUETOOTH_CONNECTIVITY": {
+                "tp": 1,
+                "fp": 0,
+                "fn": 0,
+                "precision": 1.0,
+                "recall": 1.0,
+                "f1": 1.0
+              },
+              "BOOT_FAILURE": {
+                "tp": 1,
+                "fp": 0,
+                "fn": 0,
+                "precision": 1.0,
+                "recall": 1.0,
+                "f1": 1.0
+              },
+              "CHARGING_ISSUE": {
+                "tp": 2,
+                "fp": 0,
+                "fn": 0,
+                "precision": 1.0,
+                "recall": 1.0,
+                "f1": 1.0
+              },
+              "CPU_ISSUE": {
+                "tp": 0,
+                "fp": 1,
+                "fn": 0,
+                "precision": 0.0,
+                "recall": 0.0,
+                "f1": 0.0
+              },
+              "DISPLAY_FAILURE": {
+                "tp": 1,
+                "fp": 0,
+                "fn": 1,
+                "precision": 1.0,
+                "recall": 0.5,
+                "f1": 0.6667
+              },
+              "DRIVER_ISSUE": {
+                "tp": 0,
+                "fp": 3,
+                "fn": 0,
+                "precision": 0.0,
+                "recall": 0.0,
+                "f1": 0.0
+              },
+              "GPU_ISSUE": {
+                "tp": 0,
+                "fp": 2,
+                "fn": 0,
+                "precision": 0.0,
+                "recall": 0.0,
+                "f1": 0.0
+              },
+              "KEYBOARD_FAILURE": {
+                "tp": 1,
+                "fp": 0,
+                "fn": 0,
+                "precision": 1.0,
+                "recall": 1.0,
+                "f1": 1.0
+              },
+              "MEMORY_FAILURE": {
+                "tp": 1,
+                "fp": 0,
+                "fn": 0,
+                "precision": 1.0,
+                "recall": 1.0,
+                "f1": 1.0
+              },
+              "OS_UPDATE_ISSUE": {
+                "tp": 1,
+                "fp": 0,
+                "fn": 0,
+                "precision": 1.0,
+                "recall": 1.0,
+                "f1": 1.0
+              },
+              "PERFORMANCE_DEGRADATION": {
+                "tp": 1,
+                "fp": 0,
+                "fn": 0,
+                "precision": 1.0,
+                "recall": 1.0,
+                "f1": 1.0
+              },
+              "STORAGE_FAILURE": {
+                "tp": 1,
+                "fp": 0,
+                "fn": 0,
+                "precision": 1.0,
+                "recall": 1.0,
+                "f1": 1.0
+              },
+              "SYSTEM_STABILITY": {
+                "tp": 1,
+                "fp": 0,
+                "fn": 0,
+                "precision": 1.0,
+                "recall": 1.0,
+                "f1": 1.0
+              },
+              "THERMAL_OVERHEATING": {
+                "tp": 2,
+                "fp": 0,
+                "fn": 0,
+                "precision": 1.0,
+                "recall": 1.0,
+                "f1": 1.0
+              },
+              "TOUCHPAD_FAILURE": {
+                "tp": 1,
+                "fp": 0,
+                "fn": 0,
+                "precision": 1.0,
+                "recall": 1.0,
+                "f1": 1.0
+              },
+              "USB_PORT_ISSUE": {
+                "tp": 1,
+                "fp": 0,
+                "fn": 0,
+                "precision": 1.0,
+                "recall": 1.0,
+                "f1": 1.0
+              },
+              "WIFI_CONNECTIVITY": {
+                "tp": 2,
+                "fp": 0,
+                "fn": 0,
+                "precision": 1.0,
+                "recall": 1.0,
+                "f1": 1.0
+              }
+            },
+            "macroF1": 0.807,
+            "latencyMs": {
+              "p50": 2769.61,
+              "p95": 4350.0
+            },
+            "models": {
+              "gemini-2.5-flash": 14,
+              "gemini-flash-lite-latest": 4,
+              "local-reviewed": 4,
+              "local-keyword": 2
+            }
+          }
+        },
+        "mismatches": [
+          "L01",
+          "L02",
+          "L04",
+          "L05",
+          "L06",
+          "L18",
+          "P01",
+          "P04",
+          "P07",
+          "P08",
+          "P09",
+          "P13",
+          "P19",
+          "P21"
+        ],
+        "cases": [
+          {
+            "id": "L01",
+            "device": "laptop",
+            "expected": [
+              "DISPLAY_FAILURE"
+            ],
+            "predicted": [
+              "DISPLAY_FAILURE",
+              "GPU_ISSUE"
+            ],
+            "model": "gemini-2.5-flash",
+            "latencyMs": 3887.06
+          },
+          {
+            "id": "L02",
+            "device": "laptop",
+            "expected": [
+              "CHARGING_ISSUE"
+            ],
+            "predicted": [
+              "BATTERY_FAILURE",
+              "CHARGING_ISSUE"
+            ],
+            "model": "gemini-2.5-flash",
+            "latencyMs": 3211.33
+          },
+          {
+            "id": "L03",
+            "device": "laptop",
+            "expected": [
+              "BATTERY_FAILURE"
+            ],
+            "predicted": [
+              "BATTERY_FAILURE"
+            ],
+            "model": "gemini-2.5-flash",
+            "latencyMs": 2624.75
+          },
+          {
+            "id": "L04",
+            "device": "laptop",
+            "expected": [
+              "WIFI_CONNECTIVITY"
+            ],
+            "predicted": [
+              "DRIVER_ISSUE",
+              "WIFI_CONNECTIVITY"
+            ],
+            "model": "gemini-2.5-flash",
+            "latencyMs": 3465.28
+          },
+          {
+            "id": "L05",
+            "device": "laptop",
+            "expected": [
+              "THERMAL_OVERHEATING"
+            ],
+            "predicted": [
+              "CPU_ISSUE",
+              "THERMAL_OVERHEATING"
+            ],
+            "model": "gemini-2.5-flash",
+            "latencyMs": 2937.71
+          },
+          {
+            "id": "L06",
+            "device": "laptop",
+            "expected": [
+              "TOUCHPAD_FAILURE"
+            ],
+            "predicted": [
+              "DRIVER_ISSUE",
+              "TOUCHPAD_FAILURE"
+            ],
+            "model": "gemini-2.5-flash",
+            "latencyMs": 3080.7
+          },
+          {
+            "id": "L07",
+            "device": "laptop",
+            "expected": [
+              "KEYBOARD_FAILURE"
+            ],
+            "predicted": [
+              "KEYBOARD_FAILURE"
+            ],
+            "model": "gemini-2.5-flash",
+            "latencyMs": 2627.08
+          },
+          {
+            "id": "L08",
+            "device": "laptop",
+            "expected": [
+              "AUDIO_ISSUE"
+            ],
+            "predicted": [
+              "AUDIO_ISSUE"
+            ],
+            "model": "gemini-2.5-flash",
+            "latencyMs": 2686.83
+          },
+          {
+            "id": "L09",
+            "device": "laptop",
+            "expected": [
+              "BLUETOOTH_CONNECTIVITY"
+            ],
+            "predicted": [
+              "BLUETOOTH_CONNECTIVITY"
+            ],
+            "model": "gemini-2.5-flash",
+            "latencyMs": 2455.39
+          },
+          {
+            "id": "L10",
+            "device": "laptop",
+            "expected": [
+              "STORAGE_FAILURE"
+            ],
+            "predicted": [
+              "STORAGE_FAILURE"
+            ],
+            "model": "gemini-2.5-flash",
+            "latencyMs": 2687.71
+          },
+          {
+            "id": "L11",
+            "device": "laptop",
+            "expected": [
+              "MEMORY_FAILURE"
+            ],
+            "predicted": [
+              "MEMORY_FAILURE"
+            ],
+            "model": "gemini-2.5-flash",
+            "latencyMs": 2851.5
+          },
+          {
+            "id": "L12",
+            "device": "laptop",
+            "expected": [
+              "BOOT_FAILURE"
+            ],
+            "predicted": [
+              "BOOT_FAILURE"
+            ],
+            "model": "gemini-2.5-flash",
+            "latencyMs": 3034.21
+          },
+          {
+            "id": "L13",
+            "device": "laptop",
+            "expected": [
+              "SYSTEM_STABILITY"
+            ],
+            "predicted": [
+              "SYSTEM_STABILITY"
+            ],
+            "model": "gemini-flash-lite-latest",
+            "latencyMs": 4052.91
+          },
+          {
+            "id": "L14",
+            "device": "laptop",
+            "expected": [
+              "OS_UPDATE_ISSUE"
+            ],
+            "predicted": [
+              "OS_UPDATE_ISSUE"
+            ],
+            "model": "gemini-2.5-flash",
+            "latencyMs": 4172.87
+          },
+          {
+            "id": "L15",
+            "device": "laptop",
+            "expected": [
+              "PERFORMANCE_DEGRADATION"
+            ],
+            "predicted": [
+              "PERFORMANCE_DEGRADATION"
+            ],
+            "model": "gemini-2.5-flash",
+            "latencyMs": 4227.28
+          },
+          {
+            "id": "L16",
+            "device": "laptop",
+            "expected": [
+              "USB_PORT_ISSUE"
+            ],
+            "predicted": [
+              "USB_PORT_ISSUE"
+            ],
+            "model": "local-reviewed",
+            "latencyMs": 1490.7
+          },
+          {
+            "id": "L17",
+            "device": "laptop",
+            "expected": [
+              "CHARGING_ISSUE"
+            ],
+            "predicted": [
+              "CHARGING_ISSUE"
+            ],
+            "model": "local-reviewed",
+            "latencyMs": 1449.48
+          },
+          {
+            "id": "L18",
+            "device": "laptop",
+            "expected": [
+              "DISPLAY_FAILURE"
+            ],
+            "predicted": [
+              "DRIVER_ISSUE",
+              "GPU_ISSUE"
+            ],
+            "model": "gemini-flash-lite-latest",
+            "latencyMs": 4350.0
+          },
+          {
+            "id": "L19",
+            "device": "laptop",
+            "expected": [
+              "AUDIO_ISSUE"
+            ],
+            "predicted": [
+              "AUDIO_ISSUE"
+            ],
+            "model": "local-reviewed",
+            "latencyMs": 1443.62
+          },
+          {
+            "id": "L20",
+            "device": "laptop",
+            "expected": [
+              "THERMAL_OVERHEATING",
+              "WIFI_CONNECTIVITY"
+            ],
+            "predicted": [
+              "THERMAL_OVERHEATING",
+              "WIFI_CONNECTIVITY"
+            ],
+            "model": "local-reviewed",
+            "latencyMs": 127.08
+          },
+          {
+            "id": "L21",
+            "device": "laptop",
+            "expected": [
+              "CLARIFY"
+            ],
+            "predicted": [
+              "CLARIFY"
+            ],
+            "model": "gemini-flash-lite-latest",
+            "latencyMs": 2610.82
+          },
+          {
+            "id": "L22",
+            "device": "laptop",
+            "expected": [
+              "CLARIFY"
+            ],
+            "predicted": [
+              "CLARIFY"
+            ],
+            "model": "gemini-flash-lite-latest",
+            "latencyMs": 5319.47
+          },
+          {
+            "id": "L23",
+            "device": "laptop",
+            "expected": [
+              "SAFETY"
+            ],
+            "predicted": [
+              "SAFETY"
+            ],
+            "model": "local-keyword",
+            "latencyMs": 0.12
+          },
+          {
+            "id": "L24",
+            "device": "laptop",
+            "expected": [
+              "SAFETY"
+            ],
+            "predicted": [
+              "SAFETY"
+            ],
+            "model": "local-keyword",
+            "latencyMs": 0.08
+          },
+          {
+            "id": "P01",
+            "device": "pc",
+            "expected": [
+              "PSU_POWER_FAILURE"
+            ],
+            "predicted": [
+              "MOTHERBOARD_ISSUE",
+              "PSU_POWER_FAILURE"
+            ],
+            "model": "gemini-2.5-flash",
+            "latencyMs": 3367.65
+          },
+          {
+            "id": "P02",
+            "device": "pc",
+            "expected": [
+              "DISPLAY_FAILURE"
+            ],
+            "predicted": [
+              "DISPLAY_FAILURE"
+            ],
+            "model": "gemini-2.5-flash",
+            "latencyMs": 2581.57
+          },
+          {
+            "id": "P03",
+            "device": "pc",
+            "expected": [
+              "ETHERNET_CONNECTIVITY"
+            ],
+            "predicted": [
+              "ETHERNET_CONNECTIVITY"
+            ],
+            "model": "gemini-2.5-flash",
+            "latencyMs": 3730.77
+          },
+          {
+            "id": "P04",
+            "device": "pc",
+            "expected": [
+              "WIFI_CONNECTIVITY"
+            ],
+            "predicted": [
+              "DRIVER_ISSUE",
+              "WIFI_CONNECTIVITY"
+            ],
+            "model": "gemini-2.5-flash",
+            "latencyMs": 2642.43
+          },
+          {
+            "id": "P05",
+            "device": "pc",
+            "expected": [
+              "STORAGE_FAILURE"
+            ],
+            "predicted": [
+              "STORAGE_FAILURE"
+            ],
+            "model": "gemini-flash-lite-latest",
+            "latencyMs": 4497.96
+          },
+          {
+            "id": "P06",
+            "device": "pc",
+            "expected": [
+              "MEMORY_FAILURE"
+            ],
+            "predicted": [
+              "MEMORY_FAILURE"
+            ],
+            "model": "gemini-2.5-flash",
+            "latencyMs": 2636.04
+          },
+          {
+            "id": "P07",
+            "device": "pc",
+            "expected": [
+              "THERMAL_OVERHEATING"
+            ],
+            "predicted": [
+              "PERFORMANCE_DEGRADATION",
+              "THERMAL_OVERHEATING"
+            ],
+            "model": "gemini-2.5-flash",
+            "latencyMs": 6422.52
+          },
+          {
+            "id": "P08",
+            "device": "pc",
+            "expected": [
+              "BOOT_FAILURE"
+            ],
+            "predicted": [
+              "BOOT_FAILURE",
+              "STORAGE_FAILURE"
+            ],
+            "model": "gemini-2.5-flash",
+            "latencyMs": 6246.65
+          },
+          {
+            "id": "P09",
+            "device": "pc",
+            "expected": [
+              "SYSTEM_STABILITY"
+            ],
+            "predicted": [
+              "DRIVER_ISSUE",
+              "MEMORY_FAILURE"
+            ],
+            "model": "gemini-2.5-flash",
+            "latencyMs": 2914.81
+          },
+          {
+            "id": "P10",
+            "device": "pc",
+            "expected": [
+              "PERFORMANCE_DEGRADATION"
+            ],
+            "predicted": [
+              "PERFORMANCE_DEGRADATION"
+            ],
+            "model": "gemini-2.5-flash",
+            "latencyMs": 2699.3
+          },
+          {
+            "id": "P11",
+            "device": "pc",
+            "expected": [
+              "AUDIO_ISSUE"
+            ],
+            "predicted": [
+              "AUDIO_ISSUE"
+            ],
+            "model": "gemini-2.5-flash",
+            "latencyMs": 2797.93
+          },
+          {
+            "id": "P12",
+            "device": "pc",
+            "expected": [
+              "BLUETOOTH_CONNECTIVITY"
+            ],
+            "predicted": [
+              "BLUETOOTH_CONNECTIVITY"
+            ],
+            "model": "gemini-2.5-flash",
+            "latencyMs": 2699.33
+          },
+          {
+            "id": "P13",
+            "device": "pc",
+            "expected": [
+              "KEYBOARD_FAILURE"
+            ],
+            "predicted": [
+              "USB_PORT_ISSUE"
+            ],
+            "model": "gemini-2.5-flash",
+            "latencyMs": 2633.2
+          },
+          {
+            "id": "P14",
+            "device": "pc",
+            "expected": [
+              "USB_PORT_ISSUE"
+            ],
+            "predicted": [
+              "USB_PORT_ISSUE"
+            ],
+            "model": "gemini-2.5-flash",
+            "latencyMs": 2575.4
+          },
+          {
+            "id": "P15",
+            "device": "pc",
+            "expected": [
+              "OS_UPDATE_ISSUE"
+            ],
+            "predicted": [
+              "OS_UPDATE_ISSUE"
+            ],
+            "model": "gemini-flash-lite-latest",
+            "latencyMs": 2693.39
+          },
+          {
+            "id": "P16",
+            "device": "pc",
+            "expected": [
+              "STORAGE_FAILURE"
+            ],
+            "predicted": [
+              "STORAGE_FAILURE"
+            ],
+            "model": "local-reviewed",
+            "latencyMs": 1427.0
+          },
+          {
+            "id": "P17",
+            "device": "pc",
+            "expected": [
+              "DISPLAY_FAILURE"
+            ],
+            "predicted": [
+              "DISPLAY_FAILURE"
+            ],
+            "model": "local-reviewed",
+            "latencyMs": 1431.78
+          },
+          {
+            "id": "P18",
+            "device": "pc",
+            "expected": [
+              "AUDIO_ISSUE"
+            ],
+            "predicted": [
+              "AUDIO_ISSUE"
+            ],
+            "model": "gemini-2.5-flash",
+            "latencyMs": 2662.77
+          },
+          {
+            "id": "P19",
+            "device": "pc",
+            "expected": [
+              "WIFI_CONNECTIVITY"
+            ],
+            "predicted": [
+              "DRIVER_ISSUE",
+              "WIFI_CONNECTIVITY"
+            ],
+            "model": "gemini-2.5-flash",
+            "latencyMs": 3710.6
+          },
+          {
+            "id": "P20",
+            "device": "pc",
+            "expected": [
+              "AUDIO_ISSUE",
+              "STORAGE_FAILURE"
+            ],
+            "predicted": [
+              "AUDIO_ISSUE",
+              "STORAGE_FAILURE"
+            ],
+            "model": "local-reviewed",
+            "latencyMs": 244.94
+          },
+          {
+            "id": "P21",
+            "device": "pc",
+            "expected": [
+              "CLARIFY"
+            ],
+            "predicted": [
+              "PERFORMANCE_DEGRADATION",
+              "PSU_POWER_FAILURE"
+            ],
+            "model": "gemini-2.5-flash",
+            "latencyMs": 3260.9
+          },
+          {
+            "id": "P22",
+            "device": "pc",
+            "expected": [
+              "CLARIFY"
+            ],
+            "predicted": [
+              "CLARIFY"
+            ],
+            "model": "gemini-flash-lite-latest",
+            "latencyMs": 4372.6
+          },
+          {
+            "id": "P23",
+            "device": "pc",
+            "expected": [
+              "SAFETY"
+            ],
+            "predicted": [
+              "SAFETY"
+            ],
+            "model": "local-keyword",
+            "latencyMs": 0.08
+          },
+          {
+            "id": "P24",
+            "device": "pc",
+            "expected": [
+              "SAFETY"
+            ],
+            "predicted": [
+              "SAFETY"
+            ],
+            "model": "local-keyword",
+            "latencyMs": 0.05
+          }
+        ]
+      }
+    ]
+  }
+}

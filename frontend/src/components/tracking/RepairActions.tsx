@@ -1,0 +1,174 @@
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { ApiError, money, paymentsApi, repairApi } from '@/lib/shop-api'
+import type { BookingSlot, Quotation, RepairOrderSummary, RepairRequestSummary } from '@/types/domain'
+import { Button } from '@/components/ui/button'
+
+/** Runs one API action, then reloads the page data. Resolves false when the action failed. */
+export type RunAction = (work: () => Promise<unknown>, notice: string) => Promise<boolean>
+
+const zone = { timeZone: 'Asia/Ho_Chi_Minh' } as const
+const dateTime = new Intl.DateTimeFormat('vi-VN', { ...zone, dateStyle: 'short', timeStyle: 'short' })
+const time = new Intl.DateTimeFormat('vi-VN', { ...zone, timeStyle: 'short' })
+const vietnamDay = (daysAhead: number) => new Date(Date.now() + 7 * 3_600_000 + daysAhead * 86_400_000).toISOString().slice(0, 10)
+
+function ConfirmAction({ label, question, confirmLabel, busy, onConfirm }: {
+  label: string; question: string; confirmLabel: string; busy: boolean; onConfirm: () => void
+}) {
+  const [asking, setAsking] = useState(false)
+  if (!asking) return <Button variant="ghost" className="h-12 text-base text-error hover:bg-rose-50 hover:text-error"
+    disabled={busy} onClick={() => setAsking(true)}>{label}</Button>
+  return <div role="group" aria-label={label} className="w-full rounded-xl bg-rose-50 p-4">
+    <p>{question}</p>
+    <div className="flex flex-wrap gap-3 mt-3">
+      <Button variant="danger" className="h-12 text-base" disabled={busy} onClick={() => { setAsking(false); onConfirm() }}>{confirmLabel}</Button>
+      <Button variant="outline" className="h-12 text-base" onClick={() => setAsking(false)}>Quay lại</Button>
+    </div>
+  </div>
+}
+
+function QuoteCard({ quote, shop, children }: { quote: Quotation; shop?: string; children?: ReactNode }) {
+  return <section className="rounded-xl border border-slate-200 p-4 sm:p-5 space-y-3">
+    <div className="flex flex-wrap justify-between gap-2">
+      <h3 className="font-semibold text-lg">{quote.kind === 'official' ? 'Báo giá chính thức' : 'Báo giá dự kiến'}{shop && ' · ' + shop}</h3>
+      <strong className="text-xl text-primary tabular-nums">{money(quote.total)}</strong>
+    </div>
+    <ul className="space-y-1">
+      {quote.items.map(i => <li key={i.id} className="flex justify-between gap-3">
+        <span>{i.description}{i.quantity > 1 && ` × ${i.quantity}`}</span><span className="tabular-nums">{money(i.subtotal)}</span>
+      </li>)}
+    </ul>
+    <p className="text-on-surface-variant">{quote.terms}</p>
+    <p className="text-on-surface-variant">Bảo hành: {quote.warrantyTerms} · Thời gian làm: {quote.durationMinutes} phút · Hiệu lực đến {dateTime.format(new Date(quote.expiresAt))}</p>
+    {children}
+  </section>
+}
+
+function SlotPicker({ quote, busy, run }: { quote: Quotation; busy: boolean; run: RunAction }) {
+  const [date, setDate] = useState(() => vietnamDay(1))
+  const [slots, setSlots] = useState<BookingSlot[]>()
+  const [choice, setChoice] = useState('')
+  const [error, setError] = useState('')
+  // A repeated click or a retry after a lost response must not book twice.
+  const attempt = useRef({ choice: '', key: '' })
+
+  useEffect(() => {
+    let active = true
+    setSlots(undefined)
+    setChoice('')
+    setError('')
+    if (!date) return
+    repairApi.slots(quote.providerId, date, quote.durationMinutes)
+      .then(r => { if (active) setSlots(r.slots) })
+      .catch(e => { if (active) setError(e instanceof ApiError ? e.message : 'Chưa tải được giờ trống.') })
+    return () => { active = false }
+  }, [date, quote.id])
+
+  const id = (s: BookingSlot) => s.technicianId + s.startAt
+  const slot = slots?.find(s => id(s) === choice)
+  function book() {
+    if (!slot) return
+    if (attempt.current.choice !== choice) attempt.current = { choice, key: crypto.randomUUID() }
+    void run(() => repairApi.book(quote.id, slot, attempt.current.key), 'Đã đặt lịch sửa chữa.')
+  }
+
+  return <div className="grid sm:grid-cols-[200px_1fr_auto] gap-3 items-end">
+    <label className="shop-label">Ngày hẹn
+      <input type="date" className="shop-input" value={date} min={vietnamDay(0)} max={vietnamDay(89)} onChange={e => setDate(e.target.value)}/>
+    </label>
+    <label className="shop-label">Giờ và kỹ thuật viên
+      <select className="shop-input" value={choice} disabled={!slots?.length} onChange={e => setChoice(e.target.value)}>
+        <option value="">{!slots ? 'Đang tải giờ trống…' : slots.length ? 'Chọn giờ' : 'Hết giờ trống, hãy chọn ngày khác'}</option>
+        {slots?.map(s => <option key={id(s)} value={id(s)}>{time.format(new Date(s.startAt))} – {time.format(new Date(s.endAt))} · {s.technicianName}</option>)}
+      </select>
+    </label>
+    <Button className="h-12 text-base" disabled={busy || !slot} onClick={book}>Đặt lịch</Button>
+    {error && <p role="alert" className="sm:col-span-3 text-error">{error}</p>}
+  </div>
+}
+
+function RequestActions({ request, busy, run }: { request: RepairRequestSummary; busy: boolean; run: RunAction }) {
+  const accepted = request.quotations.find(q => q.status === 'accepted')
+  const open = request.quotations.filter(q => q.status === 'sent' && new Date(q.expiresAt) > new Date())
+  const shop = (q: Quotation) => request.recipients.find(r => r.providerId === q.providerId)?.providerName
+  if (!['requested', 'quoted'].includes(request.status)) return null
+  return <div className="space-y-4">
+    {accepted ? <QuoteCard quote={accepted} shop={shop(accepted)}><SlotPicker quote={accepted} busy={busy} run={run}/></QuoteCard>
+      : open.length ? open.map(q => <QuoteCard key={q.id} quote={q} shop={shop(q)}>
+        <div className="flex flex-wrap gap-3">
+          <Button className="h-12 text-base" disabled={busy}
+            onClick={() => run(() => repairApi.acceptQuote(q.id), 'Đã chọn báo giá. Hãy chọn giờ hẹn.')}>Chọn báo giá này</Button>
+          <Button variant="outline" className="h-12 text-base" disabled={busy}
+            onClick={() => run(() => repairApi.rejectQuote(q.id), 'Đã từ chối báo giá.')}>Từ chối</Button>
+        </div>
+      </QuoteCard>)
+      : <p className="text-on-surface-variant">{request.recipients.length
+        ? `Đã gửi tới ${request.recipients.length} cửa hàng. Báo giá sẽ hiện ở đây.`
+        : 'Chưa có cửa hàng nào ở khu vực này nhận yêu cầu.'}</p>}
+    <ConfirmAction label="Hủy yêu cầu" question="Hủy yêu cầu này? Bạn cần gửi yêu cầu mới nếu muốn sửa lại." confirmLabel="Xác nhận hủy"
+      busy={busy} onConfirm={() => void run(() => repairApi.cancelRequest(request.id), 'Đã hủy yêu cầu.')}/>
+  </div>
+}
+
+function OrderActions({ repair, request, busy, run }: {
+  repair: RepairOrderSummary; request?: RepairRequestSummary; busy: boolean; run: RunAction
+}) {
+  if (repair.status === 'scheduled') return <ConfirmAction label="Hủy lịch hẹn" confirmLabel="Xác nhận hủy"
+    question="Hủy lịch hẹn này? Linh kiện mua kèm chưa xác nhận cũng sẽ được hủy." busy={busy}
+    onConfirm={() => void run(() => repairApi.cancelAppointment(repair.appointmentId), 'Đã hủy lịch hẹn.')}/>
+
+  if (repair.status === 'awaiting_approval') {
+    const mine = request?.quotations.filter(q => q.providerId === repair.providerId) ?? []
+    const official = mine.find(q => q.kind === 'official' && q.status === 'sent')
+    const agreed = mine.find(q => q.status === 'accepted')
+    const fee = agreed?.items.filter(i => i.kind === 'fee').reduce((sum, i) => sum + i.subtotal, 0) ?? 0
+    const quote = official ?? agreed
+    return <div className="space-y-4">
+      {!official && <p>Cửa hàng giữ nguyên giá đã thống nhất.</p>}
+      {quote && <QuoteCard quote={quote}/>}
+      <Button className="h-12 text-base" disabled={busy}
+        onClick={() => run(() => repairApi.decideOfficial(repair.id, true, official?.id), 'Đã duyệt báo giá. Cửa hàng sẽ bắt đầu sửa.')}>Đồng ý sửa</Button>
+      <ConfirmAction label="Không sửa nữa" confirmLabel="Xác nhận không sửa" busy={busy}
+        question={fee ? `Dừng tại đây? Bạn chỉ trả phí kiểm tra ${money(fee)} đã báo trước.` : 'Dừng tại đây? Báo giá ban đầu không có phí kiểm tra.'}
+        onConfirm={() => void run(() => repairApi.decideOfficial(repair.id, false), 'Đã ghi nhận bạn không sửa.')}/>
+    </div>
+  }
+
+  const change = repair.changeRequests.find(c => c.status === 'pending')
+  if (repair.status === 'awaiting_additional_approval' && change) return <section className="rounded-xl border border-amber-300 p-4 sm:p-5 space-y-3">
+    <h3 className="font-semibold text-lg">Phát sinh cần bạn duyệt</h3>
+    <p>{change.reason}</p>
+    <ul>{change.items.map(i => <li key={i.id} className="flex justify-between gap-3">
+      <span>{i.description}{i.quantity > 1 && ` × ${i.quantity}`}</span><strong>{money(i.unitPrice * i.quantity)}</strong></li>)}</ul>
+    <div className="flex flex-wrap gap-3">
+      <Button className="h-12 text-base" disabled={busy}
+        onClick={() => run(() => repairApi.decideChange(change.id, true), 'Đã duyệt phần phát sinh.')}>Duyệt thêm</Button>
+      <Button variant="outline" className="h-12 text-base" disabled={busy}
+        onClick={() => run(() => repairApi.decideChange(change.id, false), 'Đã từ chối phát sinh, cửa hàng sửa theo báo giá cũ.')}>Không thêm, sửa tiếp</Button>
+      <ConfirmAction label="Dừng sửa" question={`Dừng sửa và thanh toán ${money(repair.total)} cho phần đã duyệt?`} confirmLabel="Xác nhận dừng" busy={busy}
+        onConfirm={() => void run(() => repairApi.decideChange(change.id, false, true), 'Đã dừng sửa chữa.')}/>
+    </div>
+  </section>
+
+  if (repair.status === 'awaiting_acceptance') return <div className="flex flex-wrap gap-3">
+    <Button className="h-12 text-base" disabled={busy}
+      onClick={() => run(() => repairApi.complete(repair.id, true), 'Đã nghiệm thu.')}>Máy đã ổn, nghiệm thu</Button>
+    <Button variant="outline" className="h-12 text-base" disabled={busy}
+      onClick={() => run(() => repairApi.complete(repair.id, false), 'Đã gửi lại cho cửa hàng xử lý.')}>Chưa ổn, sửa lại</Button>
+  </div>
+
+  if (repair.status === 'awaiting_settlement') return <div className="flex flex-wrap items-center gap-3">
+    <p className="flex-1 min-w-60">Trả {money(repair.payment?.amount ?? repair.total)} tiền mặt tại cửa hàng, hoặc thanh toán trực tuyến.</p>
+    <Button className="h-12 text-base" disabled={busy} onClick={() => run(async () => {
+      const { paymentUrl } = await paymentsApi.initiate({ repairOrderId: repair.id, method: 'vnpay_sandbox' })
+      if (paymentUrl) window.location.assign(paymentUrl)
+    }, 'Đang mở VNPay…')}>Thanh toán VNPay</Button>
+  </div>
+  return null
+}
+
+export function RepairActions({ repair, request, busy, run }: {
+  repair?: RepairOrderSummary; request?: RepairRequestSummary; busy: boolean; run: RunAction
+}) {
+  if (repair) return <OrderActions repair={repair} request={request} busy={busy} run={run}/>
+  return request ? <RequestActions request={request} busy={busy} run={run}/> : null
+}

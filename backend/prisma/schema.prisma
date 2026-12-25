@@ -1,0 +1,920 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model addresses {
+  id           String  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  user_id      String  @db.Uuid
+  recipient    String
+  phone        String
+  address_line String
+  city         String
+  is_default   Boolean @default(false)
+  users        users   @relation(fields: [user_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([user_id])
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model ai_analyses {
+  id                                                                             String               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  conversation_id                                                                String               @db.Uuid
+  user_id                                                                        String               @db.Uuid
+  device_model_id                                                                String?              @db.Uuid
+  model_version                                                                  String
+  prompt_version                                                                 String
+  latency_ms                                                                     Int?
+  result                                                                         Json
+  disclaimer                                                                     String
+  created_at                                                                     DateTime             @default(now()) @db.Timestamptz(6)
+  ai_conversations                                                               ai_conversations     @relation(fields: [conversation_id, user_id], references: [id, user_id], onDelete: NoAction, onUpdate: NoAction)
+  device_models                                                                  device_models?       @relation(fields: [device_model_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  ai_recommendations_ai_recommendations_analysis_id_device_model_idToai_analyses ai_recommendations[] @relation("ai_recommendations_analysis_id_device_model_idToai_analyses")
+  ai_recommendations_ai_recommendations_analysis_idToai_analyses                 ai_recommendations[] @relation("ai_recommendations_analysis_idToai_analyses")
+  analysis_sources                                                               analysis_sources[]
+  repair_requests                                                                repair_requests[]
+
+  @@unique([id, device_model_id])
+  @@unique([id, user_id])
+  @@index([conversation_id])
+  @@index([device_model_id])
+}
+
+model ai_conversations {
+  id                 String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  user_id            String         @db.Uuid
+  device_model_id    String?        @db.Uuid
+  device_description String?
+  created_at         DateTime       @default(now()) @db.Timestamptz(6)
+  archived_at        DateTime?      @db.Timestamptz(6)
+  ai_analyses        ai_analyses[]
+  device_models      device_models? @relation(fields: [device_model_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  users              users          @relation(fields: [user_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  ai_messages        ai_messages[]
+
+  @@unique([id, user_id])
+  @@index([device_model_id])
+  @@index([user_id])
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model ai_messages {
+  id               String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  conversation_id  String           @db.Uuid
+  sender           String
+  content          String
+  created_at       DateTime         @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+  ai_conversations ai_conversations @relation(fields: [conversation_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([conversation_id, created_at], map: "messages_thread")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model ai_recommendations {
+  id                                                                      String                 @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  analysis_id                                                             String                 @db.Uuid
+  option_no                                                               Int
+  fault_id                                                                String?                @db.Uuid
+  priority                                                                String?
+  category_id                                                             String?                @db.Uuid
+  product_id                                                              String?                @db.Uuid
+  device_model_id                                                         String?                @db.Uuid
+  compatibility_status                                                    String                 @default("unknown")
+  quantity                                                                Int                    @default(1)
+  unit_price                                                              BigInt?
+  price_as_of                                                             DateTime?              @db.Timestamptz(6)
+  available_stock                                                         Int?
+  labor_min                                                               BigInt?
+  labor_max                                                               BigInt?
+  fees                                                                    BigInt?
+  advice                                                                  String
+  ai_analyses_ai_recommendations_analysis_id_device_model_idToai_analyses ai_analyses?           @relation("ai_recommendations_analysis_id_device_model_idToai_analyses", fields: [analysis_id, device_model_id], references: [id, device_model_id], onDelete: NoAction, onUpdate: NoAction)
+  ai_analyses_ai_recommendations_analysis_idToai_analyses                 ai_analyses            @relation("ai_recommendations_analysis_idToai_analyses", fields: [analysis_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  categories                                                              categories?            @relation(fields: [category_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  device_models                                                           device_models?         @relation(fields: [device_model_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  faults                                                                  faults?                @relation(fields: [fault_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  product_compatibility                                                   product_compatibility? @relation(fields: [product_id, device_model_id], references: [product_id, device_model_id], onDelete: NoAction, onUpdate: NoAction)
+  products                                                                products?              @relation(fields: [product_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([analysis_id])
+  @@index([category_id])
+  @@index([device_model_id])
+  @@index([fault_id])
+  @@index([product_id])
+}
+
+model analysis_sources {
+  analysis_id      String           @db.Uuid
+  chunk_id         String           @db.Uuid
+  relevance        Float?           @db.Real
+  ai_analyses      ai_analyses      @relation(fields: [analysis_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  knowledge_chunks knowledge_chunks @relation(fields: [chunk_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@id([analysis_id, chunk_id])
+  @@index([chunk_id])
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+/// This table contains exclusion constraints and requires additional setup for migrations. Visit https://pris.ly/d/exclusion-constraints for more info.
+model appointments {
+  id                 String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  quotation_id       String         @db.Uuid
+  request_id         String         @db.Uuid
+  provider_id        String         @db.Uuid
+  technician_id      String         @db.Uuid
+  technician_user_id String         @db.Uuid
+  start_at           DateTime       @db.Timestamptz(6)
+  end_at             DateTime       @db.Timestamptz(6)
+  status             String         @default("scheduled")
+  quotations         quotations     @relation(fields: [quotation_id, request_id, provider_id], references: [id, request_id, provider_id], onDelete: NoAction, onUpdate: NoAction)
+  technicians        technicians    @relation(fields: [technician_id, provider_id, technician_user_id], references: [id, provider_id, user_id], onDelete: NoAction, onUpdate: NoAction)
+  repair_orders      repair_orders?
+
+  @@unique([id, request_id, provider_id])
+  @@index([quotation_id])
+  @@index([technician_id])
+}
+
+model audit_logs {
+  id            String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  actor_id      String?  @db.Uuid
+  entity        String
+  action        String
+  before_values Json?
+  after_values  Json?
+  created_at    DateTime @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+  users         users?   @relation(fields: [actor_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([entity, created_at(sort: Desc)], map: "audit_history")
+  @@index([actor_id])
+}
+
+model brands {
+  id            String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name          String          @unique
+  device_models device_models[]
+  products      products[]
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model cart_items {
+  id         String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  cart_id    String   @db.Uuid
+  product_id String   @db.Uuid
+  quantity   Int
+  seen_price BigInt
+  carts      carts    @relation(fields: [cart_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  products   products @relation(fields: [product_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@unique([cart_id, product_id])
+  @@index([product_id])
+}
+
+model carts {
+  id          String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  customer_id String       @unique @db.Uuid
+  created_at  DateTime     @default(now()) @db.Timestamptz(6)
+  cart_items  cart_items[]
+  users       users        @relation(fields: [customer_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+}
+
+model categories {
+  id                  String                @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  code                String                @unique
+  name                String
+  ai_recommendations  ai_recommendations[]
+  fault_part_mappings fault_part_mappings[]
+  products            products[]
+  service_prices      service_prices[]
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model checkout_groups {
+  id               String     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  customer_id      String     @db.Uuid
+  shipping_address Json
+  created_at       DateTime   @default(now()) @db.Timestamptz(6)
+  users            users      @relation(fields: [customer_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  orders           orders[]
+  payments         payments[]
+
+  @@unique([id, customer_id])
+  @@index([customer_id])
+}
+
+/// This model contains an expression index which requires additional setup for migrations. Visit https://pris.ly/d/expression-indexes for more info.
+model device_models {
+  id                    String                  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  device_type_id        String                  @db.Uuid
+  brand_id              String                  @db.Uuid
+  model                 String
+  specifications        Json                    @default("{}")
+  source_ref            String
+  ai_analyses           ai_analyses[]
+  ai_conversations      ai_conversations[]
+  ai_recommendations    ai_recommendations[]
+  brands                brands                  @relation(fields: [brand_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  device_types          device_types            @relation(fields: [device_type_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  product_compatibility product_compatibility[]
+  repair_requests       repair_requests[]
+
+  @@unique([brand_id, device_type_id, model])
+  @@index([device_type_id])
+}
+
+model device_types {
+  id            String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  code          String          @unique
+  device_models device_models[]
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model disputes {
+  id              String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  customer_id     String         @db.Uuid
+  order_id        String?        @db.Uuid
+  repair_order_id String?        @db.Uuid
+  description     String
+  status          String         @default("open")
+  resolution      String?
+  created_at      DateTime       @default(now()) @db.Timestamptz(6)
+  users           users          @relation(fields: [customer_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  orders          orders?        @relation(fields: [order_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  repair_orders   repair_orders? @relation(fields: [repair_order_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([customer_id])
+  @@index([order_id])
+  @@index([repair_order_id])
+}
+
+model fault_categories {
+  id     String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name   String   @unique
+  faults faults[]
+}
+
+model fault_part_mappings {
+  fault_id    String     @db.Uuid
+  category_id String     @db.Uuid
+  source_ref  String
+  categories  categories @relation(fields: [category_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  faults      faults     @relation(fields: [fault_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@id([fault_id, category_id])
+  @@index([category_id])
+}
+
+model faults {
+  id                  String                @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  fault_category_id   String                @db.Uuid
+  code                String                @unique
+  name                String
+  ai_recommendations  ai_recommendations[]
+  fault_part_mappings fault_part_mappings[]
+  fault_categories    fault_categories      @relation(fields: [fault_category_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([fault_category_id])
+}
+
+model idempotency_keys {
+  user_id         String   @db.Uuid
+  operation       String
+  request_key     String   @db.VarChar(255)
+  request_hash    String
+  response_status Int?
+  resource_id     String?  @db.Uuid
+  created_at      DateTime @default(now()) @db.Timestamptz(6)
+  users           users    @relation(fields: [user_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@id([user_id, operation, request_key])
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model inventories {
+  product_id         String               @id @db.Uuid
+  on_hand            Int                  @default(0)
+  reserved           Int                  @default(0)
+  available          Int?                 @default(dbgenerated("(on_hand - reserved)"))
+  products           products             @relation(fields: [product_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  stock_movements    stock_movements[]
+  stock_reservations stock_reservations[]
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model knowledge_chunks {
+  id                  String                 @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  doc_id              String                 @db.Uuid
+  chunk_no            Int
+  content             String
+  embedding_model     String?
+  embedding           Unsupported("vector")?
+  analysis_sources    analysis_sources[]
+  knowledge_documents knowledge_documents    @relation(fields: [doc_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@unique([doc_id, chunk_no])
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model knowledge_documents {
+  id               String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  code             String
+  title            String
+  version          String
+  source_url       String
+  metadata         Json               @default("{}")
+  is_demo          Boolean            @default(false)
+  reviewed_at      DateTime?          @db.Timestamptz(6)
+  reviewed_by      String?            @db.Uuid
+  status           String             @default("draft")
+  knowledge_chunks knowledge_chunks[]
+  users            users?             @relation(fields: [reviewed_by], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@unique([code, version])
+  @@index([reviewed_by])
+}
+
+model notifications {
+  id          String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  user_id     String    @db.Uuid
+  kind        String
+  body        String
+  resource_id String?   @db.Uuid
+  created_at  DateTime  @default(now()) @db.Timestamptz(6)
+  read_at     DateTime? @db.Timestamptz(6)
+  users       users     @relation(fields: [user_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([user_id, created_at(sort: Desc)], map: "inbox")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model order_items {
+  id                 String              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  order_id           String              @db.Uuid
+  provider_id        String              @db.Uuid
+  product_id         String              @db.Uuid
+  sku                String
+  product_name       String
+  unit_price         BigInt
+  quantity           Int
+  warranty_months    Int
+  subtotal           BigInt?             @default(dbgenerated("(unit_price * quantity)"))
+  orders             orders              @relation(fields: [order_id, provider_id], references: [id, provider_id], onDelete: NoAction, onUpdate: NoAction)
+  products           products            @relation(fields: [product_id, provider_id], references: [id, provider_id], onDelete: NoAction, onUpdate: NoAction)
+  product_reviews    product_reviews?
+  repair_order_items repair_order_items?
+  stock_reservations stock_reservations?
+  warranties         warranties[]
+
+  @@unique([id, product_id, quantity])
+  @@unique([order_id, product_id])
+  @@index([product_id])
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model orders {
+  id                String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  checkout_group_id String          @db.Uuid
+  customer_id       String          @db.Uuid
+  provider_id       String          @db.Uuid
+  repair_order_id   String?         @db.Uuid
+  status            String          @default("pending")
+  shipping_fee      BigInt          @default(0)
+  discount          BigInt          @default(0)
+  created_at        DateTime        @default(now()) @db.Timestamptz(6)
+  disputes          disputes[]
+  order_items       order_items[]
+  checkout_groups   checkout_groups @relation(fields: [checkout_group_id, customer_id], references: [id, customer_id], onDelete: NoAction, onUpdate: NoAction)
+  seller_profiles   seller_profiles @relation(fields: [provider_id], references: [provider_id], onDelete: NoAction, onUpdate: NoAction)
+  repair_orders     repair_orders?  @relation(fields: [repair_order_id, provider_id, customer_id], references: [id, provider_id, customer_id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@unique([checkout_group_id, provider_id])
+  @@unique([id, provider_id])
+  @@index([provider_id])
+  @@index([repair_order_id])
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model payment_transactions {
+  id                      String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  payment_id              String   @db.Uuid
+  gateway                 String
+  provider_transaction_id String
+  status                  String
+  amount                  BigInt
+  received_at             DateTime @default(now()) @db.Timestamptz(6)
+  payments                payments @relation(fields: [payment_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@unique([gateway, provider_transaction_id])
+  @@index([payment_id])
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model payments {
+  id                   String                 @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  checkout_group_id    String?                @db.Uuid
+  repair_order_id      String?                @db.Uuid
+  method               String
+  amount               BigInt
+  currency             String                 @default("VND")
+  status               String                 @default("unpaid")
+  refund_allocated     BigInt                 @default(0)
+  refunded             BigInt                 @default(0)
+  created_at           DateTime               @default(now()) @db.Timestamptz(6)
+  payment_transactions payment_transactions[]
+  checkout_groups      checkout_groups?       @relation(fields: [checkout_group_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  repair_orders        repair_orders?         @relation(fields: [repair_order_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  refunds              refunds[]
+
+  @@index([checkout_group_id])
+  @@index([repair_order_id])
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model product_compatibility {
+  product_id         String               @db.Uuid
+  device_model_id    String               @db.Uuid
+  status             String               @default("unknown")
+  requirements       Json                 @default("{}")
+  source_ref         String?
+  reviewed_by        String?              @db.Uuid
+  reviewed_at        DateTime?            @db.Timestamptz(6)
+  ai_recommendations ai_recommendations[]
+  device_models      device_models        @relation(fields: [device_model_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  products           products             @relation(fields: [product_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  users              users?               @relation(fields: [reviewed_by], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@id([product_id, device_model_id])
+  @@index([device_model_id, status], map: "compatibility_model")
+  @@index([reviewed_by])
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model product_reviews {
+  id            String      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  customer_id   String      @db.Uuid
+  order_item_id String      @unique @db.Uuid
+  rating        Int         @db.SmallInt
+  comment       String?
+  created_at    DateTime    @default(now()) @db.Timestamptz(6)
+  users         users       @relation(fields: [customer_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  order_items   order_items @relation(fields: [order_item_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([customer_id])
+}
+
+model product_specifications {
+  product_id String   @db.Uuid
+  name       String
+  value      String
+  products   products @relation(fields: [product_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@id([product_id, name])
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+/// This model contains an expression index which requires additional setup for migrations. Visit https://pris.ly/d/expression-indexes for more info.
+model products {
+  id                     String                   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  provider_id            String                   @db.Uuid
+  category_id            String                   @db.Uuid
+  brand_id               String                   @db.Uuid
+  sku                    String
+  name                   String
+  description            String?
+  image_url              String?
+  price                  BigInt?
+  price_as_of            DateTime                 @default(now()) @db.Timestamptz(6)
+  warranty_months        Int                      @default(0)
+  status                 String                   @default("draft")
+  reviewed_by            String?                  @db.Uuid
+  reviewed_at            DateTime?                @db.Timestamptz(6)
+  created_at             DateTime                 @default(now()) @db.Timestamptz(6)
+  ai_recommendations     ai_recommendations[]
+  cart_items             cart_items[]
+  inventories            inventories?
+  order_items            order_items[]
+  product_compatibility  product_compatibility[]
+  product_specifications product_specifications[]
+  brands                 brands                   @relation(fields: [brand_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  categories             categories               @relation(fields: [category_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  seller_profiles        seller_profiles          @relation(fields: [provider_id], references: [provider_id], onDelete: NoAction, onUpdate: NoAction)
+  users                  users?                   @relation(fields: [reviewed_by], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  quotation_items        quotation_items[]
+  repair_change_items    repair_change_items[]
+  repair_order_items     repair_order_items[]
+
+  @@unique([id, provider_id])
+  @@unique([provider_id, sku])
+  @@index([brand_id])
+  @@index([category_id])
+  @@index([price], map: "products_price")
+  @@index([reviewed_by])
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model provider_members {
+  provider_id String       @db.Uuid
+  user_id     String       @db.Uuid
+  member_role String
+  active      Boolean      @default(true)
+  providers   providers    @relation(fields: [provider_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  users       users        @relation(fields: [user_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  technicians technicians?
+
+  @@id([provider_id, user_id])
+  @@index([user_id])
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model providers {
+  id               String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name             String
+  city             String
+  address_line     String
+  status           String             @default("pending")
+  verified_at      DateTime?          @db.Timestamptz(6)
+  verified_by      String?            @db.Uuid
+  is_demo          Boolean            @default(false)
+  created_at       DateTime           @default(now()) @db.Timestamptz(6)
+  provider_members provider_members[]
+  users            users?             @relation(fields: [verified_by], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  seller_profiles  seller_profiles?
+  service_profiles service_profiles?
+
+  @@index([city, status], map: "providers_area")
+  @@index([verified_by])
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model quotation_items {
+  id           String     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  quotation_id String     @db.Uuid
+  kind         String
+  description  String
+  product_id   String?    @db.Uuid
+  unit_price   BigInt
+  quantity     Int
+  subtotal     BigInt?    @default(dbgenerated("(unit_price * quantity)"))
+  products     products?  @relation(fields: [product_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  quotations   quotations @relation(fields: [quotation_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([product_id])
+  @@index([quotation_id])
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model quotations {
+  id                 String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  request_id         String             @db.Uuid
+  provider_id        String             @db.Uuid
+  version            Int
+  kind               String
+  status             String             @default("draft")
+  terms              String
+  warranty_terms     String
+  duration_minutes   Int
+  created_at         DateTime           @default(now()) @db.Timestamptz(6)
+  expires_at         DateTime           @db.Timestamptz(6)
+  accepted_at        DateTime?          @db.Timestamptz(6)
+  appointments       appointments[]
+  quotation_items    quotation_items[]
+  request_recipients request_recipients @relation(fields: [request_id, provider_id], references: [request_id, provider_id], onDelete: NoAction, onUpdate: NoAction)
+  repair_orders      repair_orders[]
+
+  @@unique([id, request_id, provider_id])
+  @@unique([request_id, provider_id, version])
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model refunds {
+  id         String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  payment_id String   @db.Uuid
+  reference  String   @unique
+  amount     BigInt
+  reason     String
+  status     String   @default("pending")
+  created_at DateTime @default(now()) @db.Timestamptz(6)
+  payments   payments @relation(fields: [payment_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([payment_id])
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model repair_change_items {
+  id                     String                 @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  change_request_id      String                 @db.Uuid
+  description            String
+  product_id             String?                @db.Uuid
+  unit_price             BigInt
+  quantity               Int
+  repair_change_requests repair_change_requests @relation(fields: [change_request_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  products               products?              @relation(fields: [product_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([change_request_id])
+  @@index([product_id])
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model repair_change_requests {
+  id                  String                @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  repair_order_id     String                @db.Uuid
+  reason              String
+  status              String                @default("pending")
+  created_at          DateTime              @default(now()) @db.Timestamptz(6)
+  decided_at          DateTime?             @db.Timestamptz(6)
+  repair_change_items repair_change_items[]
+  repair_orders       repair_orders         @relation(fields: [repair_order_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  repair_order_items  repair_order_items[]
+
+  @@unique([id, repair_order_id])
+  @@index([repair_order_id])
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model repair_order_items {
+  id                     String                  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  repair_order_id        String                  @db.Uuid
+  change_request_id      String?                 @db.Uuid
+  product_id             String?                 @db.Uuid
+  purchased_item_id      String?                 @unique @db.Uuid
+  description            String
+  quantity               Int
+  unit_price             BigInt
+  subtotal               BigInt?                 @default(dbgenerated("(unit_price * quantity)"))
+  repair_change_requests repair_change_requests? @relation(fields: [change_request_id, repair_order_id], references: [id, repair_order_id], onDelete: NoAction, onUpdate: NoAction)
+  products               products?               @relation(fields: [product_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  order_items            order_items?            @relation(fields: [purchased_item_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  repair_orders          repair_orders           @relation(fields: [repair_order_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([change_request_id])
+  @@index([product_id])
+  @@index([repair_order_id])
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model repair_orders {
+  id                     String                   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  appointment_id         String                   @unique @db.Uuid
+  request_id             String                   @db.Uuid
+  provider_id            String                   @db.Uuid
+  customer_id            String                   @db.Uuid
+  official_quotation_id  String?                  @db.Uuid
+  inspection_result      String?
+  test_result            String?
+  accepted_at            DateTime?                @db.Timestamptz(6)
+  status                 String                   @default("scheduled")
+  created_at             DateTime                 @default(now()) @db.Timestamptz(6)
+  disputes               disputes[]
+  orders                 orders[]
+  payments               payments[]
+  repair_change_requests repair_change_requests[]
+  repair_order_items     repair_order_items[]
+  appointments           appointments             @relation(fields: [appointment_id, request_id, provider_id], references: [id, request_id, provider_id], onDelete: NoAction, onUpdate: NoAction)
+  quotations             quotations?              @relation(fields: [official_quotation_id, request_id, provider_id], references: [id, request_id, provider_id], onDelete: NoAction, onUpdate: NoAction)
+  repair_requests        repair_requests          @relation(fields: [request_id, customer_id], references: [id, customer_id], onDelete: NoAction, onUpdate: NoAction)
+  service_reviews        service_reviews?
+  warranties             warranties[]
+
+  @@unique([appointment_id, request_id, provider_id], map: "repair_visit_unique")
+  @@unique([id, customer_id])
+  @@unique([id, provider_id, customer_id])
+  @@index([official_quotation_id])
+  @@index([request_id])
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model repair_requests {
+  id                 String               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  customer_id        String               @db.Uuid
+  device_model_id    String?              @db.Uuid
+  device_description String
+  symptoms           String
+  city               String
+  analysis_id        String?              @db.Uuid
+  status             String               @default("requested")
+  created_at         DateTime             @default(now()) @db.Timestamptz(6)
+  repair_orders      repair_orders[]
+  ai_analyses        ai_analyses?         @relation(fields: [analysis_id, customer_id], references: [id, user_id], onDelete: NoAction, onUpdate: NoAction)
+  users              users                @relation(fields: [customer_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  device_models      device_models?       @relation(fields: [device_model_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  request_recipients request_recipients[]
+
+  @@unique([id, customer_id])
+  @@index([analysis_id])
+  @@index([customer_id])
+  @@index([device_model_id])
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model request_recipients {
+  request_id       String           @db.Uuid
+  provider_id      String           @db.Uuid
+  status           String           @default("sent")
+  quotations       quotations[]
+  service_profiles service_profiles @relation(fields: [provider_id], references: [provider_id], onDelete: NoAction, onUpdate: NoAction)
+  repair_requests  repair_requests  @relation(fields: [request_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@id([request_id, provider_id])
+  @@index([provider_id])
+}
+
+model roles {
+  id         String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  code       String       @unique
+  user_roles user_roles[]
+}
+
+model seller_profiles {
+  provider_id   String     @id @db.Uuid
+  return_policy String?
+  orders        orders[]
+  products      products[]
+  providers     providers  @relation(fields: [provider_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model service_prices {
+  id               String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  provider_id      String           @db.Uuid
+  category_id      String?          @db.Uuid
+  service_name     String
+  labor_min        BigInt
+  labor_max        BigInt
+  inspection_fee   BigInt           @default(0)
+  source_ref       String
+  updated_at       DateTime         @default(now()) @db.Timestamptz(6)
+  approved_at      DateTime?        @db.Timestamptz(6)
+  categories       categories?      @relation(fields: [category_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  service_profiles service_profiles @relation(fields: [provider_id], references: [provider_id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([category_id])
+  @@index([provider_id])
+}
+
+model service_profiles {
+  provider_id        String               @id @db.Uuid
+  specialties        String[]             @default([])
+  opening_hours      Json                 @default("{}")
+  request_recipients request_recipients[]
+  service_prices     service_prices[]
+  providers          providers            @relation(fields: [provider_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  technicians        technicians[]
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model service_reviews {
+  id              String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  customer_id     String        @db.Uuid
+  repair_order_id String        @unique @db.Uuid
+  rating          Int           @db.SmallInt
+  comment         String?
+  created_at      DateTime      @default(now()) @db.Timestamptz(6)
+  users           users         @relation(fields: [customer_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  repair_orders   repair_orders @relation(fields: [repair_order_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([customer_id])
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model stock_movements {
+  id                 String              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  product_id         String              @db.Uuid
+  reservation_id     String?             @db.Uuid
+  delta_on_hand      Int
+  delta_reserved     Int
+  reason             String
+  created_at         DateTime            @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+  inventories        inventories         @relation(fields: [product_id], references: [product_id], onDelete: NoAction, onUpdate: NoAction)
+  stock_reservations stock_reservations? @relation(fields: [reservation_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([product_id])
+  @@index([reservation_id])
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model stock_reservations {
+  id              String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  order_item_id   String            @unique @db.Uuid
+  product_id      String            @db.Uuid
+  quantity        Int
+  status          String            @default("held")
+  created_at      DateTime          @default(now()) @db.Timestamptz(6)
+  expires_at      DateTime          @db.Timestamptz(6)
+  stock_movements stock_movements[]
+  order_items     order_items       @relation(fields: [order_item_id, product_id, quantity], references: [id, product_id, quantity], onDelete: NoAction, onUpdate: NoAction)
+  inventories     inventories       @relation(fields: [product_id], references: [product_id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@unique([order_item_id, product_id, quantity], map: "held_line_unique")
+  @@index([product_id])
+}
+
+model technicians {
+  id               String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  provider_id      String           @db.Uuid
+  user_id          String           @db.Uuid
+  active           Boolean          @default(true)
+  skills           String[]         @default([])
+  appointments     appointments[]
+  service_profiles service_profiles @relation(fields: [provider_id], references: [provider_id], onDelete: NoAction, onUpdate: NoAction)
+  provider_members provider_members @relation(fields: [provider_id, user_id], references: [provider_id, user_id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@unique([id, provider_id, user_id])
+  @@unique([provider_id, user_id])
+}
+
+model user_roles {
+  user_id String @db.Uuid
+  role_id String @db.Uuid
+  roles   roles  @relation(fields: [role_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  users   users  @relation(fields: [user_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@id([user_id, role_id])
+  @@index([role_id])
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model user_tokens {
+  id         String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  user_id    String    @db.Uuid
+  purpose    String
+  token_hash String    @unique
+  family_id  String    @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  created_at DateTime  @default(now()) @db.Timestamptz(6)
+  expires_at DateTime  @db.Timestamptz(6)
+  revoked_at DateTime? @db.Timestamptz(6)
+  users      users     @relation(fields: [user_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([family_id], map: "tokens_family")
+  @@index([user_id])
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+/// This model contains an expression index which requires additional setup for migrations. Visit https://pris.ly/d/expression-indexes for more info.
+model users {
+  id                    String                  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  email                 String
+  password_hash         String?
+  full_name             String
+  phone                 String?
+  email_verified_at     DateTime?               @db.Timestamptz(6)
+  status                String                  @default("pending")
+  created_at            DateTime                @default(now()) @db.Timestamptz(6)
+  addresses             addresses[]
+  ai_conversations      ai_conversations[]
+  audit_logs            audit_logs[]
+  carts                 carts?
+  checkout_groups       checkout_groups[]
+  disputes              disputes[]
+  idempotency_keys      idempotency_keys[]
+  knowledge_documents   knowledge_documents[]
+  notifications         notifications[]
+  product_compatibility product_compatibility[]
+  product_reviews       product_reviews[]
+  products              products[]
+  provider_members      provider_members[]
+  providers             providers[]
+  repair_requests       repair_requests[]
+  service_reviews       service_reviews[]
+  user_roles            user_roles[]
+  user_tokens           user_tokens[]
+  warranties            warranties[]
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model warranties {
+  id                String              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  customer_id       String              @db.Uuid
+  order_item_id     String?             @db.Uuid
+  repair_order_id   String?             @db.Uuid
+  terms             String
+  starts_at         DateTime            @db.Timestamptz(6)
+  ends_at           DateTime            @db.Timestamptz(6)
+  users             users               @relation(fields: [customer_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  order_items       order_items?        @relation(fields: [order_item_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  repair_orders     repair_orders?      @relation(fields: [repair_order_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  warranty_requests warranty_requests[]
+
+  @@unique([id, customer_id])
+  @@index([customer_id])
+  @@index([order_item_id])
+  @@index([repair_order_id])
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model warranty_requests {
+  id          String     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  warranty_id String     @db.Uuid
+  customer_id String     @db.Uuid
+  description String
+  status      String     @default("pending")
+  resolution  String?
+  created_at  DateTime   @default(now()) @db.Timestamptz(6)
+  warranties  warranties @relation(fields: [warranty_id, customer_id], references: [id, customer_id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([warranty_id])
+}

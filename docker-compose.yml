@@ -1,0 +1,104 @@
+name: repairtech-thesis
+services:
+  db:
+    image: pgvector/pgvector:pg17
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-repairtech_ai}
+      POSTGRES_USER: ${POSTGRES_USER:-repairtech_owner}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Run node infra/setup-env.mjs}
+      API_DB_PASSWORD: ${API_DB_PASSWORD:?Set API_DB_PASSWORD}
+      AI_DB_PASSWORD: ${AI_DB_PASSWORD:?Set AI_DB_PASSWORD}
+      TZ: UTC
+    ports: ["127.0.0.1:5433:5432"]
+    volumes:
+      - db_data:/var/lib/postgresql/data
+      - ./database/repairtech_ai.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+      - ./infra/postgres-roles.sql:/docker-entrypoint-initdb.d/02-roles.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 5s
+      timeout: 4s
+      retries: 15
+
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory-policy", "noeviction"]
+    volumes: ["redis_data:/data"]
+    ports: ["127.0.0.1:6379:6379"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 15
+
+  api:
+    build: ./backend
+    environment:
+      HOST: 0.0.0.0
+      PORT: 5180
+      NODE_ENV: development
+      REPAIRTECH_CONTAINER: "1"
+      DATABASE_URL: postgresql://repairtech_api:${API_DB_PASSWORD}@db:5432/${POSTGRES_DB:-repairtech_ai}
+      REDIS_URL: redis://redis:6379
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET}
+      DEV_AUTO_ACTIVATE: ${DEV_AUTO_ACTIVATE:-false}
+      AI_SERVICE_URL: http://ai:8000
+      AI_INTERNAL_TOKEN: ${AI_INTERNAL_TOKEN:?Set AI_INTERNAL_TOKEN}
+      VNPAY_TMN_CODE: ${VNPAY_TMN_CODE:-}
+      VNPAY_HASH_SECRET: ${VNPAY_HASH_SECRET:-}
+      VNPAY_RETURN_URL: ${VNPAY_RETURN_URL:-}
+    ports: ["127.0.0.1:5180:5180"]
+    volumes:
+      - product_images:/app/images
+      - ./backend/images/products:/app/catalog-photos:ro
+    depends_on:
+      db: { condition: service_healthy }
+      redis: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:5180/health').then(r=>process.exit(r.ok?0:1))"]
+      interval: 5s
+      timeout: 4s
+      retries: 15
+
+  web:
+    build: ./frontend
+    ports: ["127.0.0.1:5173:80"]
+    depends_on:
+      api: { condition: service_healthy }
+
+  ai:
+    build: ./ai-service
+    ports: ["127.0.0.1:8000:8000"]
+    environment:
+      AI_DATABASE_URL: postgresql://repairtech_ai_reader:${AI_DB_PASSWORD}@db:5432/${POSTGRES_DB:-repairtech_ai}
+      REPAIRTECH_CONTAINER: "1"
+      AI_INTERNAL_TOKEN: ${AI_INTERNAL_TOKEN:?Set AI_INTERNAL_TOKEN}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_MODEL: ${GEMINI_MODEL:-}
+      GEMINI_EMBEDDING_MODEL: ${GEMINI_EMBEDDING_MODEL:-}
+    depends_on:
+      db: { condition: service_healthy }
+
+  prometheus:
+    image: prom/prometheus:v3.5.0
+    profiles: ["monitoring"]
+    ports: ["127.0.0.1:9090:9090"]
+    volumes: ["./infra/prometheus.yml:/etc/prometheus/prometheus.yml:ro"]
+  grafana:
+    image: grafana/grafana:12.1.0
+    profiles: ["monitoring"]
+    ports: ["127.0.0.1:3000:3000"]
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:-}
+    volumes:
+      - ./infra/datasources.yml:/etc/grafana/provisioning/datasources/prometheus.yml:ro
+      - grafana_data:/var/lib/grafana
+  rabbitmq:
+    image: rabbitmq:4-alpine
+    profiles: ["messaging"]
+
+volumes:
+  product_images:
+  db_data:
+  redis_data:
+  grafana_data:

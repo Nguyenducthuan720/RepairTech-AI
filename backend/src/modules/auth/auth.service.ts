@@ -13,6 +13,9 @@ import { ForgotPasswordDto, LoginDto, RegisterDto, ResetPasswordDto, UpdateProfi
 
 const digest = (value: string) => createHash('sha256').update(value).digest('hex');
 
+/** How long a just-replaced refresh token still works. */
+const REFRESH_GRACE_MS = 10_000;
+
 @Injectable()
 export class AuthService {
   private readonly logger = new Logger(AuthService.name);
@@ -168,15 +171,31 @@ export class AuthService {
         where: { token_hash, purpose: 'refresh', revoked_at: null, expires_at: { gt: now }, users: { status: 'active' } },
         data: { revoked_at: now },
       });
-      if (consumed.count !== 1) throw new UnauthorizedException();
-      const old = await tx.user_tokens.findUniqueOrThrow({ where: { token_hash } });
+      const old = await tx.user_tokens.findFirst({
+        where: { token_hash, purpose: 'refresh', expires_at: { gt: now }, users: { status: 'active' } },
+      });
+      if (!old) throw new UnauthorizedException();
+      if (consumed.count !== 1) {
+        // A page reloaded mid-refresh never received the new cookie. Accept the old one briefly,
+        // but only while its session is alive: logout and password reset leave no active token.
+        const recent = old.revoked_at && old.revoked_at.getTime() > now.getTime() - REFRESH_GRACE_MS;
+        const alive = recent && await tx.user_tokens.findFirst({
+          where: { family_id: old.family_id, purpose: 'refresh', revoked_at: null, expires_at: { gt: now } },
+          select: { id: true },
+        });
+        if (!alive) throw new UnauthorizedException();
+      }
       return this.issue(tx, old.user_id, old.family_id);
     });
   }
 
   async logout(token: string) {
-    await this.db.user_tokens.updateMany({
-      where: { token_hash: digest(token), purpose: 'refresh', revoked_at: null },
+    const session = await this.db.user_tokens.findFirst({
+      where: { token_hash: digest(token), purpose: 'refresh' }, select: { family_id: true },
+    });
+    // The grace period can leave several live tokens in one session, so end them together.
+    if (session) await this.db.user_tokens.updateMany({
+      where: { family_id: session.family_id, purpose: 'refresh', revoked_at: null },
       data: { revoked_at: new Date() },
     });
   }

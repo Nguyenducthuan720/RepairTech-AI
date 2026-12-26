@@ -69,6 +69,8 @@ React SPA (`frontend`) → NestJS API (`backend`) → PostgreSQL, with NestJS ca
 - `AuthGuard` + `@Roles` checks the role only; services must still check ownership. Customer commerce routes use `CustomerGuard`/`@CustomerId`.
 - Code touching orders, payments or stock holds must first call `lockSubject` (`modules/commerce/settlement.ts`), so all writers lock in the same order. Process multiple SKUs in `product_id` order.
 - Checkout, payment and confirmation writes use an `Idempotency-Key` header backed by the `idempotency_keys` table.
+- Only the customer, or `ExpiryService` after 7 days when paid, completes a delivered order; revenue counts orders that are both completed and paid. Bookable slots follow each shop's `opening_hours` (`modules/repair/booking-window.ts`).
+- Customer actions a shop must act on go through `NotificationsService.notifyShop`; admin work goes through `notifyAdmins`.
 - There is no mail service. Email codes are returned by the API only with `DEV_AUTO_ACTIVATE=true`, logged to the console otherwise, and never exposed in production. Sign-in limits (`modules/auth/attempt-limiter.ts`) are per process.
 - Redis is optional. With `REDIS_URL`, reservation expiry runs through BullMQ and reads are cached; without it, `ExpiryService` uses an in-process timer and the cache is a pass-through.
 - The Socket.IO gateway is public and only emits `catalog:changed` as an invalidation signal. Never send data on it.

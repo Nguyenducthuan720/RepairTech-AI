@@ -236,7 +236,11 @@ export class PaymentsService {
 
       if (payment.status !== 'pending') return { RspCode: '02', Message: 'Order already closed' };
       if (verify.isSuccess) {
-        for (const order of orders!) await confirmHeld(tx, order.id);
+        for (const order of orders!) {
+          await confirmHeld(tx, order.id);
+          await this.notifications.notifyShop(order.provider_id, 'order_new',
+            `Đơn #${order.id.slice(0, 8).toUpperCase()} đã thanh toán trực tuyến. Hãy chuẩn bị hàng.`, order.id, tx);
+        }
         await tx.payment_transactions.create({
           data: {
             payment_id: payment.id, gateway: 'vnpay_sandbox',
@@ -246,10 +250,7 @@ export class PaymentsService {
         await tx.payments.update({ where: { id: payment.id }, data: { status: 'paid' } });
         if (payment.repair_orders && payment.repair_orders.status === 'awaiting_settlement') {
           await tx.repair_orders.update({ where: { id: payment.repair_orders.id }, data: { status: 'completed' } });
-          await issueRepairWarranty(
-            tx, payment.repair_orders.id, payment.repair_orders.customer_id,
-            `Bảo hành dịch vụ sửa chữa đơn ${payment.repair_orders.id.slice(0, 8)} trong 3 tháng.`, 3,
-          );
+          await issueRepairWarranty(tx, payment.repair_orders.id, payment.repair_orders.customer_id);
         }
         if (customerId) {
           await this.notifications.notify(customerId, 'payment_succeeded', 'Thanh toán VNPay Sandbox thành công.', payment.id, tx);
@@ -310,10 +311,7 @@ export class PaymentsService {
       await tx.payments.update({ where: { id: payment.id }, data: { status: 'paid' } });
       if (payment.repair_orders && payment.repair_orders.status === 'awaiting_settlement') {
         await tx.repair_orders.update({ where: { id: payment.repair_orders.id }, data: { status: 'completed' } });
-        await issueRepairWarranty(
-          tx, payment.repair_orders.id, payment.repair_orders.customer_id,
-          `Bảo hành dịch vụ sửa chữa đơn ${payment.repair_orders.id.slice(0, 8)} trong 3 tháng.`, 3,
-        );
+        await issueRepairWarranty(tx, payment.repair_orders.id, payment.repair_orders.customer_id);
       }
       return { id: payment.id, status: 'paid' };
     }).catch(e => mapDbError(e, 'Không thể xác nhận thanh toán tiền mặt'));

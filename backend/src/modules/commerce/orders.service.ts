@@ -1,7 +1,9 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.module';
+import { assertNotOwnShop } from '../../middleware/transaction.helper';
 import { InventoryGateway } from '../platform/inventory.gateway';
+import { NotificationsService } from '../notifications/notifications.module';
 import { CartService, digest, money, Tx } from './cart.service';
 import { checkoutSummary, lockSubject, settled } from './settlement';
 import { CheckoutDto } from './commerce.dto';
@@ -12,6 +14,7 @@ export class OrdersService {
     private readonly db: PrismaService,
     private readonly cart: CartService,
     private readonly gateway: InventoryGateway,
+    private readonly notifications: NotificationsService,
   ) {}
 
   async checkout(customer: string, key: string, dto: CheckoutDto) {
@@ -33,6 +36,7 @@ export class OrdersService {
       const cart = await this.cart.read(customer, tx);
       if (cart.version !== dto.version || !cart.canCheckout)
         throw new ConflictException('Giỏ hàng, giá hoặc tồn kho đã thay đổi. Vui lòng kiểm tra lại.');
+      await assertNotOwnShop(tx, cart.items.map(i => i.providerId), customer);
       const group = await tx.checkout_groups.create({
         data: { customer_id: customer, shipping_address: address },
       });
@@ -55,6 +59,10 @@ export class OrdersService {
         await tx.stock_reservations.create({ data: {
           order_item_id: line.id, product_id: item.productId, quantity: item.quantity, expires_at: expires,
         } });
+      }
+      for (const [providerId, orderId] of orders) {
+        await this.notifications.notifyShop(providerId, 'order_new',
+          `Có đơn linh kiện mới #${orderId.slice(0, 8).toUpperCase()} chờ xác nhận trong 24 giờ.`, orderId, tx);
       }
       await tx.payments.create({ data: { checkout_group_id: group.id, method: 'cod', amount: cart.total } });
       await tx.idempotency_keys.create({ data: {
@@ -129,6 +137,8 @@ export class OrdersService {
       if (!order) throw new NotFoundException('Không tìm thấy đơn hàng');
       if (order.status === 'cancelled') return;
       await cancelPending(tx, id, order.checkout_group_id);
+      await this.notifications.notifyShop(order.provider_id, 'order_cancelled',
+        `Khách đã hủy đơn #${id.slice(0, 8).toUpperCase()}. Hàng đang giữ đã trở lại kho.`, id, tx);
     });
     this.gateway.inventoryChanged();
     return this.detail(customer, id);
@@ -145,15 +155,13 @@ export async function cancelPending(tx: Tx, id: string, group: string, expected 
   }
   const order = await tx.orders.findUniqueOrThrow({ where: { id } });
   if (order.repair_order_id) {
-    if (expected !== 'pending' && !payments.some(p => p.status === 'refunded')) {
-      throw new ConflictException('Gói lắp đặt đã được xác nhận');
-    }
     const repair = await tx.repair_orders.findUniqueOrThrow({ where: { id: order.repair_order_id } });
     const appt = await tx.appointments.updateMany({
       where: { id: repair.appointment_id, status: 'scheduled' }, data: { status: 'cancelled' },
     });
-    if (!appt.count) throw new ConflictException('Lịch lắp đặt đã được xử lý');
+    if (!appt.count) throw new ConflictException('Cửa hàng đã nhận máy để lắp đặt nên không hủy đơn được');
     await tx.repair_orders.update({ where: { id: repair.id }, data: { status: 'cancelled' } });
+    await tx.repair_requests.update({ where: { id: repair.request_id }, data: { status: 'cancelled' } });
   }
   const updated = await tx.orders.updateMany({
     where: { id, checkout_group_id: group, status: expected },

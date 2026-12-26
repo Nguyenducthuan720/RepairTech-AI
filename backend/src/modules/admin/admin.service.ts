@@ -444,7 +444,8 @@ export class AdminService {
     const docs = await this.db.knowledge_documents.findMany({
       where: status ? { status } : {},
       include: { _count: { select: { knowledge_chunks: true } } },
-      orderBy: [{ code: 'asc' }, { version: 'desc' }],
+      // Drafts written for review (VI-…) come before the raw KAGGLE-… imports.
+      orderBy: [{ code: status === 'draft' ? 'desc' : 'asc' }, { version: 'desc' }],
       skip: (page - 1) * 200, take: 200,
     });
     return docs.map(d => ({
@@ -562,7 +563,9 @@ export class AdminService {
         parts AS (
           SELECT d.day, sum(o.shipping_fee - o.discount + (
             SELECT coalesce(sum(i.unit_price * i.quantity), 0) FROM order_items i WHERE i.order_id=o.id))::bigint AS total
-          FROM done d JOIN orders o ON o.id=d.id WHERE d.entity='orders' GROUP BY 1
+          FROM done d JOIN orders o ON o.id=d.id WHERE d.entity='orders'
+            AND EXISTS (SELECT FROM payments p WHERE p.checkout_group_id=o.checkout_group_id AND p.status IN ('paid','refund_pending'))
+          GROUP BY 1
         ),
         work AS (
           SELECT d.day, sum(i.unit_price * i.quantity)::bigint AS total

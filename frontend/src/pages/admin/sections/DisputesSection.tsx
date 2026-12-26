@@ -74,6 +74,7 @@ export function DisputesSection({ refreshKey, onGlobalRefresh }: { refreshKey: n
               { value: 'open', label: 'Mới mở', count: disputes.filter(d => d.status === 'open').length },
               { value: 'investigating', label: 'Đang xác minh', count: disputes.filter(d => d.status === 'investigating').length },
               { value: 'resolved', label: 'Đã giải quyết', count: disputes.filter(d => d.status === 'resolved').length },
+              { value: 'closed', label: 'Đã đóng', count: disputes.filter(d => d.status === 'closed').length },
             ]}
           />
         }
@@ -109,17 +110,17 @@ export function DisputesSection({ refreshKey, onGlobalRefresh }: { refreshKey: n
                         </p>
                       )}
                     </div>
-                    <Button
+                    {['open', 'investigating'].includes(d.status) && <Button
                       size="sm"
                       variant="outline"
                       onClick={() => {
                         setActiveId(editing ? '' : d.id)
-                        setResolution(d.resolution ?? '')
+                        setResolution('')
                         setNextStatus(d.status === 'open' ? 'investigating' : 'resolved')
                       }}
                     >
                       {editing ? 'Đóng' : 'Xử lý'}
-                    </Button>
+                    </Button>}
                   </div>
 
                   {editing && (
@@ -132,15 +133,17 @@ export function DisputesSection({ refreshKey, onGlobalRefresh }: { refreshKey: n
                             onChange={e => setNextStatus(e.target.value as 'investigating' | 'resolved' | 'closed')}
                             className="h-11 rounded-lg border border-outline-variant bg-white px-3 text-sm font-normal"
                           >
-                            <option value="investigating">Đang xác minh</option>
+                            {d.status === 'open' && <option value="investigating">Đang xác minh</option>}
                             <option value="resolved">Đã giải quyết</option>
                             <option value="closed">Đóng hồ sơ</option>
                           </select>
                         </label>
                         <label className="sm:col-span-8 flex flex-col gap-1 text-xs font-semibold">
-                          Ghi chú phương án giải quyết (gửi thông báo cho khách)
+                          Nội dung xử lý (gửi cho khách, kết quả cuối gửi cả cửa hàng)
                           <input
                             required
+                            minLength={5}
+                            maxLength={2000}
                             value={resolution}
                             onChange={e => setResolution(e.target.value)}
                             placeholder="VD: Đã xác nhận đổi linh kiện bảo hành miễn phí tại chi nhánh."

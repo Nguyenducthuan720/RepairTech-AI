@@ -132,15 +132,18 @@ export function TrackingTimelineCard({ order, disputes, expanded, onToggle, busy
         {order.status === 'delivered' && <Button className="h-12 text-base w-full sm:w-auto" disabled={busy}
           onClick={() => onAction('receive')}>Xác nhận đã nhận hàng</Button>}
       </footer>
+      {order.status === 'delivered' && <p className="mt-4 text-on-surface-variant">Kiểm tra hàng rồi xác nhận, hoặc mở chi tiết để trả hàng trong 7 ngày. Sau đó đơn tự hoàn tất.</p>}
       {order.status === 'return_requested' && <p className="mt-4 text-on-surface-variant">Cửa hàng đã nhận yêu cầu và sẽ liên hệ bạn để lấy lại hàng.</p>}
       {expanded && <OrderProblem target={{ orderId: order.id }} disputes={disputes} busy={busy} run={run}
-        canReturn={order.status === 'delivered'} canDispute={['delivered','completed','delivery_failed','return_requested','returned'].includes(order.status)}/>}
+        canReturn={order.status === 'delivered'} canDispute={!['pending','cancelled'].includes(order.status)}/>}
     </article>
   )
 }
 
-export function RepairTimeline({ repair, request, disputes, busy, run }: {
+export function RepairTimeline({ repair, request, latest = true, disputes, busy, run }: {
   disputes: Dispute[]
+  /** False for an earlier cancelled visit of a request that was booked again. */
+  latest?: boolean
   repair?: RepairOrderSummary; request?: RepairRequestSummary; busy: boolean; run: RunAction
 }) {
   const entry = repair || request
@@ -167,7 +170,7 @@ export function RepairTimeline({ repair, request, disputes, busy, run }: {
       {repair?.items.map(i => <p key={i.id} className="flex justify-between gap-3"><span>{i.description} × {i.quantity}</span><strong>{money(i.subtotal)}</strong></p>)}
       {!!repair?.items.length && <p className="text-right text-lg font-semibold">Tổng chi phí <span className="text-primary ml-2">{money(repair.total)}</span></p>}
       {repair?.status === 'completed' && <ReviewForm target={{ repairOrderId: repair.id }} reviewed={repair.reviewed} label="Đánh giá dịch vụ"/>}
-      <RepairActions repair={repair} request={request} busy={busy} run={run}/>
+      <RepairActions repair={repair} request={request} latest={latest} busy={busy} run={run}/>
       {repair && <OrderProblem target={{ repairOrderId: repair.id }} disputes={disputes} busy={busy} run={run}
         canDispute={!['scheduled','cancelled'].includes(repair.status)}/>}
     </div>

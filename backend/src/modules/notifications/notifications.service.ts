@@ -13,6 +13,35 @@ export class NotificationsService {
     });
   }
 
+  /** Tells the shop something needs its attention. Repair jobs concern only managers and the assigned technician. */
+  async notifyShop(
+    providerId: string, kind: string, body: string, resourceId: string, tx: Tx,
+    options: { technicianId?: string; actorId?: string } = {},
+  ) {
+    const members = await tx.provider_members.findMany({
+      where: {
+        provider_id: providerId, active: true,
+        ...(options.actorId ? { user_id: { not: options.actorId } } : {}),
+        ...(options.technicianId ? { OR: [
+          { member_role: { in: ['owner', 'manager'] } }, { user_id: options.technicianId },
+        ] } : {}),
+      },
+      select: { user_id: true },
+    });
+    await tx.notifications.createMany({
+      data: members.map(m => ({ user_id: m.user_id, kind, body, resource_id: resourceId })),
+    });
+  }
+
+  async notifyAdmins(kind: string, body: string, resourceId: string, tx: Tx) {
+    const admins = await tx.user_roles.findMany({
+      where: { roles: { code: 'admin' }, users: { status: 'active' } }, select: { user_id: true },
+    });
+    await tx.notifications.createMany({
+      data: admins.map(a => ({ user_id: a.user_id, kind, body, resource_id: resourceId })),
+    });
+  }
+
   async list(userId: string, query: NotificationsQueryDto) {
     const items = await this.db.notifications.findMany({
       where: { user_id: userId, ...(query.unreadOnly ? { read_at: null } : {}) },

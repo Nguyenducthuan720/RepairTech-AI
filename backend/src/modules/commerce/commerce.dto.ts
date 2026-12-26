@@ -44,4 +44,8 @@ export class SellerOrderStatusDto {
   })
   @IsIn(['confirmed', 'processing', 'shipping', 'delivered', 'delivery_failed', 'completed', 'cancelled', 'returned'])
   status!: OrderStatus;
+
+  @ApiPropertyOptional({ description: 'Bắt buộc khi từ chối yêu cầu trả hàng' })
+  @IsOptional() @IsString() @Length(5, 500) @Matches(/\S/)
+  reason?: string;
 }

@@ -1,12 +1,14 @@
 import { Test } from '@nestjs/testing';
 import { INestApplication } from '@nestjs/common';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import request from 'supertest';
 import { AppModule } from '../src/app.module';
 import { configureApp } from '../src/setup';
+import { PrismaService } from '../src/prisma/prisma.module';
 
 describe('PostgreSQL demo API', () => {
   let app: INestApplication;
+  let db: PrismaService;
   const api = () => request(app.getHttpServer());
 
   beforeAll(async () => {
@@ -17,6 +19,7 @@ describe('PostgreSQL demo API', () => {
     app = module.createNestApplication();
     configureApp(app);
     await app.init();
+    db = app.get(PrismaService);
   }, 15000);
 
   afterAll(async () => { await app?.close(); });
@@ -84,10 +87,15 @@ describe('PostgreSQL demo API', () => {
       .expect(({ body }) => { expect(body.roles).toEqual(['customer']); });
     const refresh = (refreshToken: string) => api().post('/api/v1/auth/refresh').send({ refreshToken });
     const rotations = await Promise.all([refresh(body.refreshToken), refresh(body.refreshToken)]);
-    expect(rotations.map(r => r.status).sort()).toEqual([200, 401]);
-    const fresh = rotations.find(r => r.status === 200)!.body;
-    await api().post('/api/v1/auth/logout').send({ refreshToken: fresh.refreshToken }).expect(204);
-    await refresh(fresh.refreshToken).expect(401);
+    // Two reloads in a row both keep the session, but a replaced token stops working after 10 seconds.
+    expect(rotations.map(r => r.status)).toEqual([200, 200]);
+    const [fresh, sibling] = rotations.map(r => r.body);
+    const token_hash = createHash('sha256').update(body.refreshToken).digest('hex');
+    await db.user_tokens.update({ where: { token_hash }, data: { revoked_at: new Date(Date.now() - 11_000) } });
+    await refresh(body.refreshToken).expect(401);
+    const { body: last } = await refresh(fresh.refreshToken).expect(200);
+    await api().post('/api/v1/auth/logout').send({ refreshToken: last.refreshToken }).expect(204);
+    for (const token of [last, sibling, fresh]) await refresh(token.refreshToken).expect(401);
     const browser = request.agent(app.getHttpServer());
     const web = '/api/v1/auth/browser/';
     await browser.post(web + 'login').send(login).expect(403);

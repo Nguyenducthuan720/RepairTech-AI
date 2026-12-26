@@ -231,7 +231,7 @@ export const repairApi = {
   acceptQuote: (id: string) => call(`quotations/${id}/accept`, 'POST'),
   rejectQuote: (id: string) => call(`quotations/${id}/reject`, 'POST'),
   slots: (providerId: string, date: string, durationMinutes: number) =>
-    call<{ slots: BookingSlot[] }>(`providers/${providerId}/slots?date=${date}&durationMinutes=${durationMinutes}`),
+    call<{ slots: BookingSlot[]; closed: boolean }>(`providers/${providerId}/slots?date=${date}&durationMinutes=${durationMinutes}`),
   book: (quotationId: string, slot: BookingSlot, key: string) => call('appointments', 'POST',
     { quotationId, technicianId: slot.technicianId, startAt: slot.startAt, endAt: slot.endAt }, key),
   bookInstall: (body: {
@@ -243,7 +243,7 @@ export const repairApi = {
     call(`repair-orders/${orderId}/approve-official`, 'POST', { approved, quotationId }),
   decideChange: (id: string, approved: boolean, stopRepair = false) =>
     call(`change-requests/${id}/approve`, 'POST', { approved, stopRepair }),
-  complete: (orderId: string, accepted: boolean) => call(`repair-orders/${orderId}/complete`, 'POST', { accepted }),
+  complete: (orderId: string, accepted: boolean, reason?: string) => call(`repair-orders/${orderId}/complete`, 'POST', { accepted, reason }),
   // Shop and technician side
   sendQuote: (requestId: string, providerId: string, quote: QuoteTerms) =>
     call(`repair-requests/${requestId}/quotations`, 'POST', { providerId, ...quote }),
@@ -295,6 +295,8 @@ export type SellerProduct = {
 }
 type ProductInput = { name: string; description: string; price: number | null; warrantyMonths: number }
 type PriceInput = { serviceName: string; laborMin: number; laborMax: number; inspectionFee: number }
+export type OpeningHours = { start: string; end: string; days?: string }
+export type StaffMember = { userId: string; fullName: string; email: string; memberRole: 'owner' | 'manager' | 'staff'; isTechnician: boolean; skills: string[] }
 export type WarrantyClaim = {
   id: string; providerId: string | null; subject: string; description: string; status: string; resolution: string | null
   customerName: string; customerPhone: string | null; createdAt: string; endsAt: string
@@ -303,8 +305,10 @@ export const sellerApi = {
   warrantyClaims: () => call<WarrantyClaim[]>('warranty-requests'),
   answerClaim: (id: string, status: 'accepted' | 'rejected' | 'resolved', resolution: string) =>
     call(`warranty-requests/${id}`, 'PATCH', { status, resolution }),
-  updateStore: (id: string, body: { name: string; city: string; addressLine: string; returnPolicy?: string; specialties?: string[] }) =>
+  updateStore: (id: string, body: { name: string; city: string; addressLine: string; returnPolicy?: string; specialties?: string[]; openingHours?: OpeningHours }) =>
     call(`providers/${id}`, 'PATCH', body),
+  members: (id: string) => call<StaffMember[]>(`providers/${id}/members`),
+  removeMember: (id: string, userId: string) => call(`providers/${id}/members/${userId}`, 'DELETE'),
   addMember: (id: string, email: string, memberRole: 'manager' | 'staff') =>
     call<{ userId: string }>(`providers/${id}/members`, 'POST', { email, memberRole }),
   addTechnician: (id: string, userId: string, skills: string[]) => call(`providers/${id}/technicians`, 'POST', { userId, skills }),

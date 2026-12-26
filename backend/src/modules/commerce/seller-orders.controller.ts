@@ -28,6 +28,6 @@ export class SellerOrdersController {
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: SellerOrderStatusDto,
   ) {
-    return this.sellerOrders.updateStatus(user.id, id, dto.status);
+    return this.sellerOrders.updateStatus(user.id, id, dto.status, dto.reason);
   }
 }

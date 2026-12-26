@@ -4,6 +4,7 @@ import {
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.module';
 import { asMoney, assertProviderMember, mapDbError, withActor } from '../../middleware/transaction.helper';
+import { isOpenOn, shopHours } from '../repair/booking-window';
 import {
   AddMemberDto, AddTechnicianDto, CreateServicePriceDto, ProviderQueryDto,
   RegisterProviderDto, ServicesCatalogQueryDto, SlotsQueryDto, UpdateProviderDto, UpdateServicePriceDto,
@@ -118,7 +119,7 @@ export class ProvidersService {
           data: {
             provider_id: provider.id,
             specialties: dto.specialties ?? [],
-            opening_hours: (dto.openingHours ?? { start: '08:00', end: '18:00' }) as Prisma.InputJsonValue,
+            opening_hours: { start: '08:00', end: '18:00', ...dto.openingHours } as Prisma.InputJsonValue,
           },
         });
       }
@@ -131,6 +132,9 @@ export class ProvidersService {
   }
 
   async update(userId: string, providerId: string, dto: UpdateProviderDto) {
+    if (dto.openingHours && dto.openingHours.end <= dto.openingHours.start) {
+      throw new BadRequestException('Giờ đóng cửa phải sau giờ mở cửa');
+    }
     return withActor(this.db, userId, async tx => {
       await assertProviderMember(tx, providerId, userId, ['owner', 'manager']);
       const updated = await tx.providers.update({
@@ -152,7 +156,7 @@ export class ProvidersService {
           where: { provider_id: providerId },
           data: {
             ...(dto.specialties !== undefined ? { specialties: dto.specialties } : {}),
-            ...(dto.openingHours !== undefined ? { opening_hours: dto.openingHours as Prisma.InputJsonValue } : {}),
+            ...(dto.openingHours !== undefined ? { opening_hours: { ...dto.openingHours } as Prisma.InputJsonValue } : {}),
           },
         });
       }
@@ -165,12 +169,53 @@ export class ProvidersService {
       await assertProviderMember(tx, providerId, actorId, ['owner']);
       const target = await tx.users.findFirst({ where: { email: dto.email.toLowerCase(), status: 'active' } });
       if (!target) throw new NotFoundException('Không tìm thấy tài khoản hoạt động với email này');
+      const current = await tx.provider_members.findUnique({
+        where: { provider_id_user_id: { provider_id: providerId, user_id: target.id } },
+      });
+      if (current?.member_role === 'owner') throw new ConflictException('Không đổi vai trò của chủ cửa hàng được');
       const member = await tx.provider_members.upsert({
         where: { provider_id_user_id: { provider_id: providerId, user_id: target.id } },
         update: { member_role: dto.memberRole, active: true },
         create: { provider_id: providerId, user_id: target.id, member_role: dto.memberRole, active: true },
       });
       return { providerId: member.provider_id, userId: member.user_id, memberRole: member.member_role, active: member.active };
+    });
+  }
+
+  async listMembers(actorId: string, providerId: string) {
+    await assertProviderMember(this.db, providerId, actorId, ['owner', 'manager']);
+    const rows = await this.db.provider_members.findMany({
+      where: { provider_id: providerId, active: true },
+      include: { users: { select: { full_name: true, email: true } }, technicians: { select: { active: true, skills: true } } },
+    });
+    const order = ['owner', 'manager', 'staff'];
+    return rows.map(m => {
+      const tech = [m.technicians].flat().find(t => t?.active);
+      return {
+        userId: m.user_id, fullName: m.users.full_name, email: m.users.email, memberRole: m.member_role,
+        isTechnician: Boolean(tech), skills: tech?.skills ?? [],
+      };
+    }).sort((a, b) => order.indexOf(a.memberRole) - order.indexOf(b.memberRole) || a.fullName.localeCompare(b.fullName, 'vi'));
+  }
+
+  /** Access ends at once. Visits already booked with a technician must be settled first (BR-052). */
+  async removeMember(actorId: string, providerId: string, userId: string) {
+    return withActor(this.db, actorId, async tx => {
+      await assertProviderMember(tx, providerId, actorId, ['owner']);
+      const [member] = await tx.$queryRaw<{ member_role: string }[]>`
+        SELECT member_role FROM provider_members
+        WHERE provider_id=${providerId}::uuid AND user_id=${userId}::uuid AND active FOR UPDATE`;
+      if (!member) throw new NotFoundException('Không tìm thấy nhân sự đang làm việc');
+      if (member.member_role === 'owner') throw new ConflictException('Không gỡ chủ cửa hàng được');
+      const visits = await tx.appointments.count({
+        where: { provider_id: providerId, technician_user_id: userId, status: { in: ['scheduled', 'in_progress'] } },
+      });
+      if (visits) throw new ConflictException(`Kỹ thuật viên còn ${visits} lịch hẹn chưa xong. Hãy hoàn tất hoặc hủy các lịch này trước.`);
+      await tx.technicians.updateMany({ where: { provider_id: providerId, user_id: userId }, data: { active: false } });
+      await tx.provider_members.update({
+        where: { provider_id_user_id: { provider_id: providerId, user_id: userId } }, data: { active: false },
+      });
+      return { providerId, userId, active: false };
     });
   }
 
@@ -306,7 +351,9 @@ export class ProvidersService {
     const [orders, repairOrders, lowStock, pendingWarranties, serviceReviews] = await Promise.all([
       this.db.orders.findMany({
         where: { provider_id: providerId },
-        include: { order_items: true },
+        include: { order_items: true, checkout_groups: { select: { payments: {
+          where: { status: { in: ['paid', 'refund_pending'] } }, select: { id: true }, take: 1,
+        } } } },
       }),
       this.db.repair_orders.findMany({
         where: { provider_id: providerId },
@@ -336,7 +383,8 @@ export class ProvidersService {
     let completedPartsRevenue = 0n;
     for (const o of orders) {
       ordersByStatus[o.status] = (ordersByStatus[o.status] ?? 0) + 1;
-      if (o.status === 'completed') {
+      // Goods handed over but not yet paid for are not revenue (BR-042).
+      if (o.status === 'completed' && o.checkout_groups.payments.length) {
         completedPartsRevenue += o.order_items.reduce((s, i) => s + i.unit_price * BigInt(i.quantity), o.shipping_fee - o.discount);
       }
     }
@@ -382,12 +430,14 @@ export class ProvidersService {
     });
     if (!provider?.service_profiles) throw new NotFoundException('Không tìm thấy đơn vị sửa chữa đã xác minh');
     const techs = provider.service_profiles.technicians;
-    if (!techs.length) return { date: query.date, durationMinutes: query.durationMinutes, slots: [] };
-
-    // Interpret requested date in Asia/Ho_Chi_Minh (+07:00), working window 08:00 - 18:00.
-    const dayStart = new Date(`${query.date}T08:00:00+07:00`);
-    const dayEnd = new Date(`${query.date}T18:00:00+07:00`);
-    if (Number.isNaN(dayStart.getTime())) throw new BadRequestException('Ngày không hợp lệ');
+    const hours = shopHours(provider.service_profiles.opening_hours);
+    // The shop's own working day in Asia/Ho_Chi_Minh (+07:00).
+    const midnight = new Date(`${query.date}T00:00:00+07:00`);
+    if (Number.isNaN(midnight.getTime())) throw new BadRequestException('Ngày không hợp lệ');
+    const closed = !isOpenOn(hours, query.date);
+    if (closed || !techs.length) return { date: query.date, durationMinutes: query.durationMinutes, closed, slots: [] };
+    const dayStart = new Date(midnight.getTime() + hours.open * 60_000);
+    const dayEnd = new Date(midnight.getTime() + hours.close * 60_000);
 
     const busy = await this.db.appointments.findMany({
       where: {
@@ -421,6 +471,6 @@ export class ProvidersService {
         }
       }
     }
-    return { date: query.date, durationMinutes: query.durationMinutes, slots };
+    return { date: query.date, durationMinutes: query.durationMinutes, closed, slots };
   }
 }

@@ -3,6 +3,7 @@ import { CalendarClock } from 'lucide-react'
 import { ApiError, call, repairApi } from '@/lib/shop-api'
 import { QuoteForm, type QuoteFormValue } from '@/components/repair/QuoteForm'
 import { Button } from '@/components/ui/button'
+import { ConfirmAction } from '@/components/ui/ConfirmAction'
 import { AdminAlert, AdminPanel, EmptyState, SkeletonRows, StatusBadge } from '@/pages/admin/components/AdminPrimitives'
 
 type Schedule = {
@@ -17,6 +18,7 @@ type Schedule = {
     status: string
     repairOrderId?: string
     repairStatus?: string
+    reworkNote?: string | null
   }[]
 }
 
@@ -75,7 +77,6 @@ export function TechnicianWorkspace({
     ['Lịch hẹn chờ tiếp nhận', data.scheduled],
     ['Đang thực hiện', data.inProgress],
     ['Tổng ca phụ trách', data.appointments.length],
-    ['Múi giờ vận hành', 'Asia/Ho_Chi_Minh'],
   ]
 
   return (
@@ -83,7 +84,7 @@ export function TechnicianWorkspace({
       <AdminAlert kind="success" message={notice} />
       <AdminAlert kind="error" message={err} />
 
-      <dl className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-outline-variant bg-surface-container-lowest border border-outline-variant rounded-xl overflow-hidden">
+      <dl className="grid grid-cols-1 sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x divide-outline-variant bg-surface-container-lowest border border-outline-variant rounded-xl overflow-hidden">
         {summaryItems.map(([label, value]) => (
           <div key={label} className="px-5 py-4">
             <dt className="text-xs font-medium text-on-surface-variant">{label}</dt>
@@ -113,9 +114,14 @@ export function TechnicianWorkspace({
                     <span className="font-mono">#{(a.repairOrderId ?? a.id).slice(0, 8).toUpperCase()}</span>
                     <StatusBadge status={a.repairStatus ?? a.status} />
                   </div>
+                  {a.reworkNote && <p className="mt-2 rounded-lg bg-tertiary-container p-3 text-on-tertiary-container">{a.reworkNote}</p>}
                 </div>
                 <div className="flex items-center gap-2">
-                  {a.repairOrderId && a.repairStatus === 'scheduled' && (
+                  {a.repairOrderId && a.repairStatus === 'scheduled' && dateFmt.format(new Date(a.startAt)) !== dateFmt.format(new Date()) && new Date(a.startAt) > new Date() ? (
+                    <ConfirmAction tone="default" label="Nhận máy sớm" confirmLabel="Đã nhận máy" busy={busyId === a.repairOrderId}
+                      question={`Lịch hẹn là ngày ${dateFmt.format(new Date(a.startAt))}. Chỉ tiếp tục khi khách đã giao máy; hệ thống sẽ báo cho khách.`}
+                      onConfirm={() => void advance(a.repairOrderId!, 'start-inspection')} />
+                  ) : a.repairOrderId && a.repairStatus === 'scheduled' && (
                     <Button size="sm" disabled={busyId === a.repairOrderId} onClick={() => advance(a.repairOrderId!, 'start-inspection')}>
                       Bắt đầu kiểm tra
                     </Button>

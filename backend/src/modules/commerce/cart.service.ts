@@ -2,6 +2,7 @@ import { ConflictException, Injectable, NotFoundException } from '@nestjs/common
 import { Prisma } from '@prisma/client';
 import { createHash } from 'node:crypto';
 import { PrismaService } from '../../prisma/prisma.module';
+import { assertNotOwnShop } from '../../middleware/transaction.helper';
 import { AddItemDto, QuantityDto } from './commerce.dto';
 
 export type Tx = Prisma.TransactionClient;
@@ -77,6 +78,8 @@ export class CartService {
     return this.write(customer, async tx => {
       const cart = await tx.carts.findUnique({ where: { customer_id: customer } })
         ?? await tx.carts.create({ data: { customer_id: customer } });
+      const shops = await tx.products.findMany({ where: { id: { in: items.map(i => i.productId) } }, select: { provider_id: true } });
+      await assertNotOwnShop(tx, shops.map(s => s.provider_id), customer);
       for (const dto of items) {
         const key = { cart_id: cart.id, product_id: dto.productId };
         const prior = await tx.cart_items.findUnique({ where: { cart_id_product_id: key } });

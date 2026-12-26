@@ -40,6 +40,14 @@ export async function assertProviderMember(
   return member;
 }
 
+/** A shop's own people cannot trade with it, or they could rate themselves (BR-050). */
+export async function assertNotOwnShop(tx: Tx, providerIds: string[], userId: string) {
+  const member = await tx.provider_members.findFirst({
+    where: { provider_id: { in: providerIds }, user_id: userId, active: true }, select: { user_id: true },
+  });
+  if (member) throw new ConflictException('Bạn là người của cửa hàng này nên không thể tự đặt tại đây');
+}
+
 export function mapDbError(error: unknown, fallbackMessage = 'Xung đột trạng thái dữ liệu'): never {
   if (error instanceof Prisma.PrismaClientKnownRequestError) {
     if (error.code === 'P2002') throw new ConflictException('Dữ liệu đã tồn tại');

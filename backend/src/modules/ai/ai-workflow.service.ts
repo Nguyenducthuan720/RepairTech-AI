@@ -2,7 +2,7 @@ import {
   BadRequestException, ConflictException, Injectable, NotFoundException,
 } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.module';
-import { asMoney, mapDbError, withActor } from '../../middleware/transaction.helper';
+import { asMoney, assertNotOwnShop, mapDbError, withActor } from '../../middleware/transaction.helper';
 import { digest } from '../commerce/cart.service';
 import { InventoryGateway } from '../platform/inventory.gateway';
 import { NotificationsService } from '../notifications/notifications.module';
@@ -227,6 +227,7 @@ export class AiWorkflowService {
       if (!live || live.price === null || live.available < input.quantity) {
         throw new ConflictException('Sản phẩm vừa thay đổi trạng thái hoặc hết hàng');
       }
+      await assertNotOwnShop(tx, [live.provider_id], userId);
       const unitPrice = asMoney(live.price) ?? 0;
       const expectedHash = digest([
         userId, live.id, input.quantity, unitPrice, address, input.paymentMethod,
@@ -279,6 +280,9 @@ export class AiWorkflowService {
         `Đơn hàng ${order.id.slice(0, 8)} (${live.name}) đã được tạo thành công qua trợ lý AI.`,
         order.id, tx,
       );
+
+      await this.notifications.notifyShop(live.provider_id, 'order_new',
+        `Có đơn linh kiện mới #${order.id.slice(0, 8).toUpperCase()} (${live.name}).`, order.id, tx);
 
       return {
         checkoutId: group.id, orderId: order.id, paymentId: payment.id,

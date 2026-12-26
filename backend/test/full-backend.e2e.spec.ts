@@ -258,7 +258,7 @@ describe('Full RepairTech Backend E2E (SRS TC-01..TC-14)', () => {
     await api().post(`/api/v1/repair-orders/${roId}/ready-for-acceptance`).set(techUser.auth)
       .send({ testResult: 'Sạc đầy 100%, nhiệt độ ổn định' }).expect(200);
     const completed = (await api().post(`/api/v1/repair-orders/${roId}/complete`).set(winner.cust.auth)
-      .send({ accepted: true, warrantyMonths: 6 }).expect(200)).body;
+      .send({ accepted: true }).expect(200)).body;
     expect(completed.total).toBe(250000);
     expect(completed.paymentId).toBeTruthy();
 

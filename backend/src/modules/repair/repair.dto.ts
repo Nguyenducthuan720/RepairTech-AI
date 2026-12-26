@@ -169,9 +169,9 @@ export class CompleteRepairDto {
   @IsBoolean()
   accepted!: boolean;
 
-  @ApiPropertyOptional({ default: 3, description: 'Số tháng bảo hành dịch vụ khi hoàn tất' })
-  @IsOptional() @IsInt() @Min(0) @Max(60)
-  warrantyMonths?: number;
+  @ApiPropertyOptional({ description: 'Bắt buộc khi accepted = false: máy còn lỗi gì' })
+  @IsOptional() @IsString() @Length(5, 500) @Matches(/\S/)
+  reason?: string;
 }
 
 export class BundlePurchaseInstallDto {

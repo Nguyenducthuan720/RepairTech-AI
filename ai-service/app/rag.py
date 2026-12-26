@@ -333,6 +333,7 @@ def local_lookup(text: str) -> dict:
     warning = detect_hazard(clean)
     terms = set(re.findall(r"[^\W_]{3,}", clean.casefold()))
     terms -= {"máy", "của", "tôi", "khi", "nào", "cho", "không", "laptop", "đang", "mình", "thì", "với", "thay", "bao", "nhiêu",
+              "kêu", "tiếng", "khởi", "động", "hoạt", "chạy", "bật", "luôn", "rất", "liên", "tục", "sau", "trước", "vào", "lên",
               "tiền", "giá", "bị", "lỗi", "hỏng", "sửa", "được", "này", "giúp", "hình", "máy", "tính", "một", "các"}
     sources = []
     summary = warning or "Chưa có tài liệu đã duyệt khớp với mô tả này. Mình chỉ hỗ trợ lỗi và linh kiện của laptop, PC."
@@ -417,7 +418,7 @@ TOPICS = (
     (r"man (?:hinh )?(?:(?:bi|cu) )?(?:nhap nhay|chop|nhay lien tuc)|flicker(?:ing)?", "VI-SUPPORT-FLICKER", "DISPLAY_FAILURE", None),
     (r"touch ?pad|trackpad|ban (?:di|re) chuot|chuot cam ung", "VI-SUPPORT-TOUCHPAD", "TOUCHPAD_FAILURE", None),
     (r"phim (?:\w+ )?(?:(?:bam|nhan|go) )?khong (?:an|bam duoc|nhan duoc|go duoc|hoat dong)|liet phim|phim (?:bi )?liet|khong go duoc|ban phim (?:bi )?(?:hong|loi|khong|mat|go|liet)|keyboard (?:not working|failure)", "VI-SUPPORT-KEYBOARD", "KEYBOARD_FAILURE", None),
-    (r"(?:chai|tut|hao|het) pin|pin (?:bi )?(?:chai|tut|sut|hao|nhanh het|mau het|xuong nhanh)|pin (?:dung|xai) (?:duoc )?(?:\w+ )?\d+ phut|battery drain", "VI-SUPPORT-BATTERY", "BATTERY_FAILURE", "LAPTOP_BATTERY"),
+    (r"(?:chai|tut|hao|het) pin|pin (?:(?:laptop|may|cua|em|toi|minh|bi|rat|hay) )*(?:chai|tut|sut|hao|nhanh het|mau het|xuong nhanh)|pin (?:dung|xai) (?:duoc )?(?:\w+ )?\d+ phut|battery drain", "VI-SUPPORT-BATTERY", "BATTERY_FAILURE", "LAPTOP_BATTERY"),
     (r"(?:micro(?:phone)?|mic|ghi am) (?:bi )?(?:mat|loi|hong|khong|re|nho)|khong (?:thu|nhan mic|ghi am)|mat mic", "VI-SUPPORT-MIC", "AUDIO_ISSUE", None),
     (r"mat (?:tieng|am thanh)|khong (?:co tieng|nghe|phat tieng|co am thanh)|loa (?:trong |ngoai |tich hop |cua may )?(?:bi )?(?:im|re|hong|tat tieng|khong (?:keu|phat|ra|co|nghe|hoat dong))|no sound", "VI-SUPPORT-AUDIO", "AUDIO_ISSUE", None),
     (r"(?:webcam|camera)(?: may| laptop)? (?:bi )?(?:khong|loi|hong|mat|den)|khong (?:nhan|mo duoc|thay|len) (?:webcam|camera)",
@@ -427,13 +428,52 @@ TOPICS = (
     (r"(?:usb ?c|dock) (?:bi )?(?:loi|hong|khong|mat)|khong (?:nhan|thay) (?:cong )?(?:usb ?c|dock)", "VI-SUPPORT-USB", "USB_PORT_ISSUE", None),
     (r"whea|bsod|man hinh xanh|stop code|blue screen", "VI-SUPPORT-BSOD", "SYSTEM_STABILITY", None),
     (r"man (?:hinh )?(?:bi )?(?:den|khong len)|khong (?:len hinh|hien thi)|black screen|no signal", "VI-SUPPORT-DISPLAY", "DISPLAY_FAILURE", None),
-    (r"khong (?:nhan sac|vao (?:pin|dien)|sac)|sac (?:cham|khong)|rut sac|not charging", "VI-SUPPORT-CHARGING", "CHARGING_ISSUE", "CHARGER"),
+    (r"pin (?:(?:laptop|may|van|cu) )*khong (?:vao|len|tang|nhan)|khong (?:nhan sac|vao (?:pin|dien)|sac)|sac (?:cham|khong)|rut sac|not charging", "VI-SUPPORT-CHARGING", "CHARGING_ISSUE", "CHARGER"),
     (r"nhiet do (?:cpu |gpu |may )?(?:len |rat |qua )?(?:cao|toi |den )?(?:[89]\d|1[01]\d|cao)|qua nhiet|(?:may|cpu|gpu|laptop|pc) (?:rat )?nong|nong may|quat (?:keu|on|hu|khong quay|chay manh)|overheat(?:ing)?|fan noise", "VI-KAGGLE-ISS-000022", "THERMAL_OVERHEATING", "FAN"),
     (r"wi ?fi|wlan|mang khong day|card mang|(?:mat|trong|khong (?:con )?(?:thay|tim thay|hien|quet duoc)) (?:danh sach mang|mang kha dung)|wireless (?:network|adapter)", "VI-SUPPORT-WIFI", "WIFI_CONNECTIVITY", None),
     (r"thieu (?:ram|bo nho)|het ram|day ram|ram (?:bi )?(?:day|qua tai|100|khong du)|out of memory", "VI-KAGGLE-ISS-000070", "PERFORMANCE_DEGRADATION", "RAM"),
-    (r"chay cham|(?:may|laptop|pc) (?:bi |rat |qua |hay )?(?:cham|lag|giat lag|i ach)|do lien tuc|day o|o [cd]:? (?:bi )?day|slow computer", "VI-SUPPORT-SLOW", "PERFORMANCE_DEGRADATION", None),
+    (r"chay (?:rat |qua |hoi |cuc |kha )?cham|(?:may|may tinh|laptop|pc) (?:bi |rat |qua |hay |hoi |cuc )*(?:cham|lag|giat lag|i ach)|do lien tuc|day o|o [cd]:? (?:bi )?day|slow computer", "VI-SUPPORT-SLOW", "PERFORMANCE_DEGRADATION", None),
     (r"ssd|nvme|hdd|o cung|s\.?m\.?a\.?r\.?t", "VI-SUPPORT-STORAGE", "STORAGE_FAILURE", None),
 )
+# Narrow symptoms with their own document, checked before the general topics: pattern, code, fault, part, device.
+SPECIFIC = (
+    (r"usb ?c .{0,45}khong (?:len|xuat|ra|co|hien) (?:duoc )?hinh", "VI-KAGGLE-ISS-010857", "USB_PORT_ISSUE", None, None),
+    (r"pin .{0,25}\b100\W+(?:\w+ ){0,3}0\b|rut sac (?:ra )?(?:la |thi )?(?:may |laptop )?(?:bi )?(?:tat|sap)",
+     "VI-KAGGLE-ISS-003642", "BATTERY_FAILURE", "LAPTOP_BATTERY", "laptop"),
+    (r"(?:o cung|hdd) .{0,25}(?:lach cach|cach cach|coc coc|lac cac|tach tach|click)", "VI-KAGGLE-ISS-004633", "STORAGE_FAILURE", "HDD", None),
+    (r"(?:touch ?pad|trackpad|chuot cam ung|ban (?:di|re) chuot) .{0,40}cam sac|cam sac .{0,40}(?:touch ?pad|trackpad|chuot cam ung|ban (?:di|re) chuot)",
+     "VI-KAGGLE-ISS-000175", "TOUCHPAD_FAILURE", None, "laptop"),
+    (r"khoi dong lai .{0,30}(?:card (?:do hoa|man hinh)|vga|gpu|choi game)|(?:card (?:do hoa|man hinh)|vga|gpu|choi game) .{0,30}khoi dong lai",
+     "VI-KAGGLE-ISS-003103", "PSU_POWER_FAILURE", None, "pc"),
+)
+# Used when the narrower document is not approved.
+BACKUP_CARDS = {"VI-KAGGLE-ISS-010857": "VI-SUPPORT-USB", "VI-KAGGLE-ISS-003642": "VI-SUPPORT-CHARGING",
+                "VI-KAGGLE-ISS-004633": "VI-SUPPORT-STORAGE", "VI-KAGGLE-ISS-000175": "VI-SUPPORT-TOUCHPAD",
+                "VI-SUPPORT-KEYBOARD-LAPTOP": "VI-SUPPORT-KEYBOARD"}
+# Common symptoms without a single likely fault. Ask what separates the causes instead of quoting an unrelated text.
+CLARIFY = (
+    (r"(?:keu |tieng )?(?:bip|beep)(?: bip)*", "tiếng bíp khi khởi động",
+     "Máy kêu mấy tiếng, dài hay ngắn, và tên hãng máy hoặc bo mạch là gì? Màn hình lúc đó có lên hình không?"),
+    (r"(?:man hinh|man)(?: \w+){0,4} (?:soc|ke soc|vet ke|dom|diem chet|am mau|loang)|(?:soc|ke soc) (?:doc|ngang|man)",
+     "sọc hoặc đốm trên màn hình",
+     "Khi nối với màn hình ngoài, hình có bị sọc như vậy không? Máy có bị rơi hoặc bị đè trước đó không?"),
+)
+CLARIFY_CARDS = {"tiếng bíp khi khởi động": "VI-SUPPORT-BEEP", "sọc hoặc đốm trên màn hình": "VI-SUPPORT-SCREEN-LINES"}
+
+
+def clarify(messages):
+    """The question for an uncovered symptom, or the way forward once the customer has answered it."""
+    for index in range(len(messages) - 1, -1, -1):
+        if messages[index]["sender"] != "user":
+            continue
+        text = normalized(re.sub(r'^Trả lời ".*?":\s*', '', messages[index]["content"], count=1, flags=re.S))
+        for pattern, name, question in CLARIFY:
+            if re.search(r"\b(?:" + pattern + r")\b", text) and not RESOLVED.search(text):
+                asked = any(m["sender"] == "assistant" and question in m["content"] for m in messages[index:])
+                return name, None if asked else question
+    return None
+
+
 # Naming a network is not a report that it is broken.
 CONNECT_FAULT = re.compile(r"\b(?:mat|khong|ko|k|loi|chap chon|cham|yeu|rot|ngat|hong|kem|lag|bien mat|tat|treo|do|su co|"
                            r"chua|disconnect\w*|not|no|fail\w*|slow|drops?|missing|issue|error|problem)\b")
@@ -455,6 +495,9 @@ def topic_for(messages, kind=None):
                 continue
             if resolved and re.search(r"\b(?:truoc day|truoc do|hom truoc|lan truoc|truoc kia)\b", clause):
                 continue
+            for pattern, code, fault, category, device in SPECIFIC:
+                if device in (None, kind) and re.search(r"\b(?:" + pattern + r")\b", clause):
+                    return code, fault, category
             for pattern, code, fault, category in TOPICS:
                 if not re.search(r"\b(?:" + pattern + r")\b", clause):
                     continue
@@ -479,6 +522,8 @@ def topic_for(messages, kind=None):
                     return code, "SYSTEM_STABILITY", None
                 if code == "VI-SUPPORT-KEYBOARD" and kind == "laptop":
                     category = "KEYBOARD"
+                    if not re.search(r"\b(?:usb|roi|ngoai|khong day|hub|bluetooth)\b", clause):
+                        code = "VI-SUPPORT-KEYBOARD-LAPTOP"
                 return code, fault, category
         if resolved:
             break
@@ -510,7 +555,8 @@ def approved_card(topic):
     with psycopg.connect(reader_url(), connect_timeout=3,
                          options="-c statement_timeout=3000 -c default_transaction_read_only=on") as db:
         row = db.execute("""SELECT id::text, left(content,2400), source_url FROM approved_knowledge
-            WHERE NOT is_demo AND code=%s AND version='1' AND chunk_no=0""", (topic[0],)).fetchone()
+            WHERE NOT is_demo AND code IN (%s,%s) AND version='1' AND chunk_no=0
+            ORDER BY code=%s DESC LIMIT 1""", (topic[0], BACKUP_CARDS.get(topic[0], topic[0]), topic[0])).fetchone()
     return {"id": row[0], "text": row[1], "url": row[2]} if row else None
 
 
@@ -620,6 +666,23 @@ def diagnose(req: DiagnoseRequest) -> dict:
         if topic and topic[0] == "VI-SUPPORT-DISPLAY-LAPTOP":
             return {**local_lookup(""), "summary": "Chưa đủ tài liệu cho màn hình laptop.",
                     "questions": ["Màn hình có hiện logo khi bật máy không? Màn hình ngoài có lên hình không?"]}
+        unknown = None if topic else clarify(sanitized_messages)
+        if unknown:
+            name, question = unknown
+            try:
+                found = approved_card((CLARIFY_CARDS[name],)) if os.getenv("AI_DATABASE_URL") else None
+            except (psycopg.Error, ValueError):
+                found = None
+            if found:
+                # Quote the document; these symptoms alone do not identify one faulty part.
+                return {**local_lookup(""), "questions": [question] if question else [],
+                        "summary": found["text"] if question else
+                        "Bạn hãy gửi yêu cầu sửa chữa kèm mô tả vừa rồi để thợ kiểm tra trực tiếp.",
+                        "sources": [{"id": found["id"], "url": found["url"]}]}
+            return {**local_lookup(""), "questions": [question] if question else [],
+                    "summary": f"Chưa có tài liệu đã duyệt về {name}, nên mình chưa nêu nguyên nhân. "
+                               + ("Thông tin dưới đây giúp thợ khoanh vùng nhanh hơn." if question else
+                                  "Bạn hãy gửi yêu cầu sửa chữa kèm mô tả vừa rồi để thợ kiểm tra trực tiếp.")}
         return local_lookup(user_text)
 
     if not os.getenv("GEMINI_API_KEY") or not os.getenv("GEMINI_MODEL") or not os.getenv("GEMINI_EMBEDDING_MODEL"):

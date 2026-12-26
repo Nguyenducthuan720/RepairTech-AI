@@ -33,6 +33,7 @@ function QuoteCard({ quote, shop, children }: { quote: Quotation; shop?: string;
 function SlotPicker({ quote, busy, run }: { quote: Quotation; busy: boolean; run: RunAction }) {
   const [date, setDate] = useState(() => vietnamDay(1))
   const [slots, setSlots] = useState<BookingSlot[]>()
+  const [closed, setClosed] = useState(false)
   const [choice, setChoice] = useState('')
   const [error, setError] = useState('')
   // A repeated click or a retry after a lost response must not book twice.
@@ -45,7 +46,7 @@ function SlotPicker({ quote, busy, run }: { quote: Quotation; busy: boolean; run
     setError('')
     if (!date) return
     repairApi.slots(quote.providerId, date, quote.durationMinutes)
-      .then(r => { if (active) setSlots(r.slots) })
+      .then(r => { if (active) { setSlots(r.slots); setClosed(r.closed) } })
       .catch(e => { if (active) setError(e instanceof ApiError ? e.message : 'Chưa tải được giờ trống.') })
     return () => { active = false }
   }, [date, quote.id])
@@ -64,7 +65,7 @@ function SlotPicker({ quote, busy, run }: { quote: Quotation; busy: boolean; run
     </label>
     <label className="shop-label">Giờ và kỹ thuật viên
       <select className="shop-input" value={choice} disabled={!slots?.length} onChange={e => setChoice(e.target.value)}>
-        <option value="">{!slots ? 'Đang tải giờ trống…' : slots.length ? 'Chọn giờ' : 'Hết giờ trống, hãy chọn ngày khác'}</option>
+        <option value="">{!slots ? 'Đang tải giờ trống…' : slots.length ? 'Chọn giờ' : closed ? 'Cửa hàng nghỉ ngày này' : 'Hết giờ trống, hãy chọn ngày khác'}</option>
         {slots?.map(s => <option key={id(s)} value={id(s)}>{time.format(new Date(s.startAt))} – {time.format(new Date(s.endAt))} · {s.technicianName}</option>)}
       </select>
     </label>
@@ -74,7 +75,8 @@ function SlotPicker({ quote, busy, run }: { quote: Quotation; busy: boolean; run
 }
 
 function RequestActions({ request, busy, run }: { request: RepairRequestSummary; busy: boolean; run: RunAction }) {
-  const accepted = request.quotations.find(q => q.status === 'accepted')
+  const chosen = request.quotations.find(q => q.status === 'accepted')
+  const accepted = chosen && new Date(chosen.expiresAt) > new Date() ? chosen : undefined
   const open = request.quotations.filter(q => q.status === 'sent' && new Date(q.expiresAt) > new Date())
   const shop = (q: Quotation) => request.recipients.find(r => r.providerId === q.providerId)?.providerName
   if (!['requested', 'quoted'].includes(request.status)) return null
@@ -88,7 +90,7 @@ function RequestActions({ request, busy, run }: { request: RepairRequestSummary;
             onClick={() => run(() => repairApi.rejectQuote(q.id), 'Đã từ chối báo giá.')}>Từ chối</Button>
         </div>
       </QuoteCard>)}</>
-      : <p className="text-on-surface-variant">{request.recipients.length
+      : <p className="text-on-surface-variant">{chosen ? 'Báo giá bạn chọn đã hết hạn. Cửa hàng cần gửi báo giá mới.' : request.recipients.length
         ? `Đã gửi tới ${request.recipients.length} cửa hàng. Báo giá sẽ hiện ở đây.`
         : 'Chưa có cửa hàng nào ở khu vực này nhận yêu cầu.'}</p>}
     <ConfirmAction label="Hủy yêu cầu" question="Hủy yêu cầu này? Bạn cần gửi yêu cầu mới nếu muốn sửa lại." confirmLabel="Xác nhận hủy"
@@ -96,9 +98,23 @@ function RequestActions({ request, busy, run }: { request: RepairRequestSummary;
   </div>
 }
 
+function Rework({ repair, busy, run, onClose }: { repair: RepairOrderSummary; busy: boolean; run: RunAction; onClose: () => void }) {
+  return <form className="grid gap-4 rounded-xl bg-surface-container-low p-4" onSubmit={e => {
+    e.preventDefault()
+    const reason = String(new FormData(e.currentTarget).get('reason')).trim()
+    void run(() => repairApi.complete(repair.id, false, reason), 'Đã gửi lại cho cửa hàng xử lý.')
+  }}>
+    <label className="shop-label">Máy còn lỗi gì<textarea name="reason" rows={3} required minLength={5} maxLength={500}
+      placeholder="Ví dụ: dùng khoảng 10 phút thì máy vẫn tự tắt" className="shop-input"/></label>
+    <div className="flex flex-wrap gap-3"><Button className="h-12 text-base" disabled={busy}>Gửi cửa hàng sửa lại</Button>
+      <Button type="button" variant="ghost" className="h-12 text-base" onClick={onClose}>Quay lại</Button></div>
+  </form>
+}
+
 function OrderActions({ repair, request, busy, run }: {
   repair: RepairOrderSummary; request?: RepairRequestSummary; busy: boolean; run: RunAction
 }) {
+  const [rework, setRework] = useState(false)
   if (repair.status === 'scheduled') return <ConfirmAction label="Hủy lịch hẹn" confirmLabel="Xác nhận hủy"
     question="Hủy lịch hẹn này? Linh kiện mua kèm chưa xác nhận cũng sẽ được hủy." busy={busy}
     onConfirm={() => void run(() => repairApi.cancelAppointment(repair.appointmentId), 'Đã hủy lịch hẹn.')}/>
@@ -136,11 +152,12 @@ function OrderActions({ repair, request, busy, run }: {
     </div>
   </section>
 
+  if (repair.status === 'awaiting_acceptance' && rework) return <Rework repair={repair} busy={busy} run={run} onClose={() => setRework(false)}/>
   if (repair.status === 'awaiting_acceptance') return <div className="flex flex-wrap gap-3">
     <Button className="h-12 text-base" disabled={busy}
       onClick={() => run(() => repairApi.complete(repair.id, true), 'Đã nghiệm thu.')}>Máy đã ổn, nghiệm thu</Button>
     <Button variant="outline" className="h-12 text-base" disabled={busy}
-      onClick={() => run(() => repairApi.complete(repair.id, false), 'Đã gửi lại cho cửa hàng xử lý.')}>Chưa ổn, sửa lại</Button>
+      onClick={() => setRework(true)}>Chưa ổn, sửa lại</Button>
   </div>
 
   if (repair.status === 'awaiting_settlement') return <div className="flex flex-wrap items-center gap-3">
@@ -153,9 +170,13 @@ function OrderActions({ repair, request, busy, run }: {
   return null
 }
 
-export function RepairActions({ repair, request, busy, run }: {
-  repair?: RepairOrderSummary; request?: RepairRequestSummary; busy: boolean; run: RunAction
+export function RepairActions({ repair, request, latest = true, busy, run }: {
+  latest?: boolean; repair?: RepairOrderSummary; request?: RepairRequestSummary; busy: boolean; run: RunAction
 }) {
+  // Cancelling a visit reopens its request, so the customer can choose another time.
+  if (repair?.status === 'cancelled' && latest && request && ['requested', 'quoted'].includes(request.status))
+    return <><p className="rounded-xl bg-tertiary-container p-4 text-on-tertiary-container">Lịch này đã hủy. Yêu cầu sửa vẫn còn, bạn có thể chọn giờ khác bên dưới.</p>
+      <RequestActions request={request} busy={busy} run={run}/></>
   if (repair) return <OrderActions repair={repair} request={request} busy={busy} run={run}/>
   return request ? <RequestActions request={request} busy={busy} run={run}/> : null
 }

@@ -27,6 +27,7 @@ export function InstallBooking({ product, compatibility, models, shop, onRequest
   const [offerError, setOfferError] = useState('')
   const [date, setDate] = useState(() => day(1))
   const [slots, setSlots] = useState<BookingSlot[]>()
+  const [closed, setClosed] = useState(false)
   const [choice, setChoice] = useState('')
   const [contact, setContact] = useState({ recipient: shop.profile?.fullName ?? '', phone: '', address: '', city: '' })
   const [booked, setBooked] = useState(false)
@@ -64,7 +65,7 @@ export function InstallBooking({ product, compatibility, models, shop, onRequest
     setChoice('')
     if (!providerId || !date) return
     let active = true
-    repairApi.slots(providerId, date, MINUTES).then(r => { if (active) setSlots(r.slots) }).catch(() => { if (active) setSlots([]) })
+    repairApi.slots(providerId, date, MINUTES).then(r => { if (active) { setSlots(r.slots); setClosed(r.closed) } }).catch(() => { if (active) setSlots([]) })
     return () => { active = false }
   }, [providerId, date])
 
@@ -107,7 +108,7 @@ export function InstallBooking({ product, compatibility, models, shop, onRequest
         <Field label="Ngày hẹn" type="date" value={date} min={day(0)} max={day(89)} required onChange={e => setDate(e.target.value)}/>
         <label className="shop-label">Giờ và kỹ thuật viên
           <select className="shop-input" required value={choice} disabled={!slots?.length} onChange={e => setChoice(e.target.value)}>
-            <option value="">{!slots ? 'Đang tải giờ trống…' : slots.length ? 'Chọn giờ' : 'Hết giờ trống, chọn ngày khác'}</option>
+            <option value="">{!slots ? 'Đang tải giờ trống…' : slots.length ? 'Chọn giờ' : closed ? 'Cửa hàng nghỉ ngày này' : 'Hết giờ trống, chọn ngày khác'}</option>
             {slots?.map(s => <option key={id(s)} value={id(s)}>{clock.format(new Date(s.startAt))} – {clock.format(new Date(s.endAt))} · {s.technicianName}</option>)}
           </select></label>
         <Field label="Người liên hệ" value={contact.recipient} minLength={2} maxLength={100} required autoComplete="name" onChange={e => setContact(c => ({ ...c, recipient: e.target.value }))}/>

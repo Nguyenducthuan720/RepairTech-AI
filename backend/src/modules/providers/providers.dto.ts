@@ -1,8 +1,8 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import {
-  ArrayMaxSize, IsArray, IsBoolean, IsEmail, IsIn, IsInt, IsObject, IsOptional,
-  IsString, IsUUID, Length, Matches, Max, Min,
+  ArrayMaxSize, IsArray, IsBoolean, IsEmail, IsIn, IsInt, IsOptional,
+  IsString, IsUUID, Length, Matches, Max, Min, ValidateNested,
 } from 'class-validator';
 
 export class ProviderQueryDto {
@@ -14,6 +14,18 @@ export class ProviderQueryDto {
 
   @ApiPropertyOptional({ enum: ['seller', 'service'] }) @IsOptional() @IsIn(['seller', 'service'])
   type?: 'seller' | 'service';
+}
+
+export class OpeningHoursDto {
+  @ApiProperty({ example: '08:00' }) @Matches(/^([01]\d|2[0-3]):[0-5]\d$/)
+  start!: string;
+
+  @ApiProperty({ example: '18:00' }) @Matches(/^([01]\d|2[0-3]):[0-5]\d$/)
+  end!: string;
+
+  @ApiPropertyOptional({ example: 'T2-T7', description: 'T2 đến T7, CN; dùng khoảng hoặc danh sách cách nhau bằng dấu phẩy' })
+  @IsOptional() @Matches(/^(T[2-7]|CN)(-(T[3-7]|CN))?(,(T[2-7]|CN)(-(T[3-7]|CN))?)*$/)
+  days?: string;
 }
 
 export class RegisterProviderDto {
@@ -38,8 +50,9 @@ export class RegisterProviderDto {
   @ApiPropertyOptional({ type: [String] }) @IsOptional() @IsArray() @ArrayMaxSize(20) @IsString({ each: true })
   specialties?: string[];
 
-  @ApiPropertyOptional() @IsOptional() @IsObject()
-  openingHours?: Record<string, unknown>;
+  @ApiPropertyOptional({ type: () => OpeningHoursDto })
+  @IsOptional() @ValidateNested() @Type(() => OpeningHoursDto)
+  openingHours?: OpeningHoursDto;
 }
 
 export class UpdateProviderDto {
@@ -58,8 +71,9 @@ export class UpdateProviderDto {
   @ApiPropertyOptional({ type: [String] }) @IsOptional() @IsArray() @ArrayMaxSize(20) @IsString({ each: true })
   specialties?: string[];
 
-  @ApiPropertyOptional() @IsOptional() @IsObject()
-  openingHours?: Record<string, unknown>;
+  @ApiPropertyOptional({ type: () => OpeningHoursDto })
+  @IsOptional() @ValidateNested() @Type(() => OpeningHoursDto)
+  openingHours?: OpeningHoursDto;
 }
 
 export class AddMemberDto {

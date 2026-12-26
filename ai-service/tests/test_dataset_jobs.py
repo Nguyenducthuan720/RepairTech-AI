@@ -69,6 +69,7 @@ class DatasetJobTests(unittest.TestCase):
 
     def test_new_knowledge_routes_have_real_cards(self):
         from app.rag import topic_for
+        from draft_vi import MAKERS
         from reviewed_vi import SUPPORT
         from ingest_device_models import COMPATIBILITY
         keys = {"VI-SUPPORT-" + key for key, *_ in SUPPORT}
@@ -80,12 +81,12 @@ class DatasetJobTests(unittest.TestCase):
             ("laptop", "trackpad bị đơ", "TOUCHPAD"), ("pc", "lỗi RAM", "MEMORY"),
             ("pc", "Windows update thất bại", "UPDATE"), ("pc", "boot loop", "BOOT"),
             ("pc", "micro không ghi được", "MIC"), ("pc", "Bluetooth ngắt", "BLUETOOTH"),
-            ("laptop", "liệt phím", "KEYBOARD"), ("pc", "màn nhấp nháy", "FLICKER"),
+            ("laptop", "liệt phím", "KEYBOARD-LAPTOP"), ("pc", "màn nhấp nháy", "FLICKER"),
             ("pc", "không nhận dock", "USB"),
         ):
             topic = topic_for([dict(sender="user", content=content)], kind)
             self.assertEqual(topic[0], "VI-SUPPORT-" + expected)
-            self.assertIn(topic[0], keys)
+            self.assertIn(topic[0], keys | {"VI-SUPPORT-" + key for key, *_ in MAKERS})
 
     def test_only_expected_image_hosts(self):
         for url in ("", "https://static/no-image.png", "https://cdna.pcpartpicker.com.evil.invalid/p.jpg"):

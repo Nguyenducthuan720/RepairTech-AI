@@ -219,6 +219,103 @@ describe('Repair billing, privacy and booking rules', () => {
     expect((await detail(visit.orderId)).total).toBe(150000);
   }, 20000);
 
+  it('replaces a waiting quote and closes the others once one is chosen (BR-046)', async () => {
+    const requestId = await newRequest(shopA, shopB);
+    const old = await quote(shopA, requestId, [labor]);
+    const latest = await quote(shopA, requestId, [{ ...labor, unitPrice: 90000 }]);
+    const rival = await quote(shopB, requestId, [labor]);
+    await accept(old, 409);
+    await accept(latest);
+    expect(await db.quotations.findUniqueOrThrow({ where: { id: rival } })).toMatchObject({ status: 'rejected' });
+    expect(await db.notifications.count({ where: { user_id: shopB.owner.id, kind: 'quotation_rejected', resource_id: requestId } })).toBe(1);
+    await api().post(`/api/v1/repair-requests/${requestId}/quotations`).set(shopB.owner.auth).send({
+      providerId: shopB.id, terms: 'Muộn', warrantyTerms: '3 tháng', durationMinutes: 60, expiresAt: tomorrow(), items: [labor],
+    }).expect(409);
+  }, 20000);
+
+  it('lets the customer rebook after the shop cancels a visit, and tells them (BR-046)', async () => {
+    const visit = await booked([labor]);
+    await api().post(`/api/v1/appointments/${visit.appointmentId}/cancel`).set(shopA.owner.auth).expect(200);
+    expect(await db.notifications.count({ where: { user_id: customer.id, kind: 'appointment_cancelled', resource_id: visit.appointmentId } })).toBe(1);
+    expect(await db.notifications.count({ where: { user_id: shopA.techUser.id, kind: 'appointment_cancelled', resource_id: visit.appointmentId } })).toBe(1);
+    await book(visit.quotationId, slot()).expect(201);
+    // Once booked, the price changes only through the inspection.
+    const { request_id } = await db.quotations.findUniqueOrThrow({ where: { id: visit.quotationId } });
+    await api().post(`/api/v1/repair-requests/${request_id}/quotations`).set(shopA.owner.auth).send({
+      providerId: shopA.id, terms: 'Đổi giá', warrantyTerms: '3 tháng', durationMinutes: 60, expiresAt: tomorrow(), items: [labor],
+    }).expect(409);
+  }, 20000);
+
+  it('asks what is still wrong, then warrants the period the quote promised (BR-048, BR-049)', async () => {
+    const visit = await booked([labor]);
+    await api().post(`/api/v1/repair-orders/${visit.orderId}/inspect`).set(shopA.techUser.auth).send({
+      inspectionResult: 'Hỏng nguồn', officialQuote: {
+        terms: 'Báo giá chính thức', warrantyTerms: '6 tháng cho phần đã sửa', durationMinutes: 60, expiresAt: tomorrow(), items: [labor],
+      },
+    }).expect(200);
+    await decide(visit.orderId, { approved: true }).expect(200);
+    const ready = () => api().post(`/api/v1/repair-orders/${visit.orderId}/ready-for-acceptance`).set(shopA.techUser.auth)
+      .send({ testResult: 'Chạy ổn' }).expect(200);
+    const finish = (body: object) => api().post(`/api/v1/repair-orders/${visit.orderId}/complete`).set(customer.auth).send(body);
+    await ready();
+    await finish({ accepted: false }).expect(400);
+    await finish({ accepted: true, warrantyMonths: 60 }).expect(400);
+    await finish({ accepted: false, reason: 'Máy vẫn tự tắt' }).expect(200);
+    const jobs = (await api().get('/api/v1/technician/dashboard').set(shopA.techUser.auth).expect(200)).body.appointments;
+    expect(jobs.find((a: { repairOrderId: string }) => a.repairOrderId === visit.orderId).reworkNote).toContain('Máy vẫn tự tắt');
+    await ready();
+    const { body } = await finish({ accepted: true }).expect(200);
+    await api().post(`/api/v1/payments/${body.paymentId}/confirm-cash`).set(shopA.owner.auth).send({}).expect(200);
+    const warranty = await db.warranties.findFirstOrThrow({ where: { repair_order_id: visit.orderId } });
+    const ends = new Date(warranty.starts_at);
+    ends.setMonth(ends.getMonth() + 6);
+    expect(warranty.ends_at).toEqual(ends);
+  }, 20000);
+
+  it('offers and accepts only the hours the shop is open (BR-047)', async () => {
+    const save = (openingHours: object) => api().patch(`/api/v1/providers/${shopB.id}`).set(shopB.owner.auth).send({ openingHours });
+    await save({ start: '19:00', end: '08:00' }).expect(400);
+    await save({ start: '08:00', end: '18:00', days: 'mỗi ngày' }).expect(400);
+    const { startAt } = vietnamSlot(5);
+    const date = startAt.toISOString().slice(0, 10);
+    const weekday = startAt.getUTCDay();
+    const name = (d: number) => d === 0 ? 'CN' : `T${d + 1}`;
+    const slots = async () => (await api().get(`/api/v1/providers/${shopB.id}/slots?date=${date}&durationMinutes=60`).expect(200)).body;
+    await save({ start: '10:00', end: '20:00', days: name(weekday) }).expect(200);
+    const open = await slots();
+    expect([open.slots[0].startAt, open.slots.at(-1).endAt]).toEqual([
+      new Date(date + 'T10:00:00+07:00').toISOString(), new Date(date + 'T20:00:00+07:00').toISOString()]);
+    await save({ start: '10:00', end: '20:00', days: name((weekday + 1) % 7) }).expect(200);
+    expect(await slots()).toMatchObject({ closed: true, slots: [] });
+  }, 20000);
+
+  it('ends a colleague\'s access, but not while visits are booked with them (BR-052)', async () => {
+    const team = await shop('Shop C');
+    const members = async () => (await api().get(`/api/v1/providers/${team.id}/members`).set(team.owner.auth).expect(200)).body;
+    expect(await members()).toMatchObject([{ memberRole: 'owner' }, { userId: team.techUser.id, isTechnician: true }]);
+    const remove = (id: string, by = team.owner) => api().delete(`/api/v1/providers/${team.id}/members/${id}`).set(by.auth);
+    await remove(team.owner.id).expect(409);
+    await remove(team.techUser.id, team.techUser).expect(403);
+    await api().post(`/api/v1/providers/${team.id}/members`).set(team.owner.auth)
+      .send({ email: team.owner.email, memberRole: 'staff' }).expect(409);
+    const busy = await quote(team, await newRequest(team), [labor]);
+    await accept(busy);
+    const time = slot();
+    const visit = (await api().post('/api/v1/appointments').set(customer.auth)
+      .send({ quotationId: busy, technicianId: team.technicianId, ...time }).expect(201)).body;
+    await remove(team.techUser.id).expect(409);
+    await api().post(`/api/v1/appointments/${visit.appointmentId}/cancel`).set(customer.auth).expect(200);
+    await remove(team.techUser.id).expect(200);
+    expect(await members()).toHaveLength(1);
+    await api().get(`/api/v1/providers/${team.id}/members`).set(team.techUser.auth).expect(403);
+  }, 20000);
+
+  it('does not send a request to the customer\'s own shop (BR-050)', async () => {
+    await api().post('/api/v1/repair-requests').set(shopA.owner.auth).send({
+      deviceDescription: 'Dell XPS 13', symptoms: 'Không lên nguồn', city: 'Ha Noi', providerIds: [shopA.id],
+    }).expect(409);
+  });
+
   describe('installation bundle', () => {
     let payload: Record<string, unknown>;
 
@@ -238,7 +335,7 @@ describe('Repair billing, privacy and booking rules', () => {
         name: 'SSD NVMe 512GB', price: 1100000, warrantyMonths: 12, status: 'pending',
       });
       await post(`admin/products/${product.id}/approve`, admin, {}, 200);
-      await api().patch(`/api/v1/products/${product.id}/inventory`).set(shopA.owner.auth).send({ onHand: 5 }).expect(200);
+      await api().patch(`/api/v1/products/${product.id}/inventory`).set(shopA.owner.auth).send({ onHand: 20 }).expect(200);
       await post('admin/compatibility', admin, {
         productId: product.id, deviceModelId: model.id, status: 'verified', sourceRef: 'OEM-SPEC',
       });
@@ -328,6 +425,27 @@ describe('Repair billing, privacy and booking rules', () => {
       await confirm(key, body).expect(201);
       expect(await db.ai_messages.count({ where: { conversation_id: conversationId } })).toBe(1);
       expect(await db.payments.findFirstOrThrow({ where: { checkout_group_id: first.checkoutId } })).toMatchObject({ method: 'cod' });
+    }, 20000);
+
+    it('completes the fitted part with the accepted work (BR-051)', async () => {
+      const orderId = await inspected();
+      await decide(orderId, { approved: true }).expect(200);
+      await api().post(`/api/v1/repair-orders/${orderId}/ready-for-acceptance`).set(shopA.techUser.auth).send({ testResult: 'Nhận ổ' }).expect(200);
+      await api().post(`/api/v1/repair-orders/${orderId}/complete`).set(customer.auth).send({ accepted: true }).expect(200);
+      const part = await db.orders.findFirstOrThrow({ where: { repair_order_id: orderId } });
+      expect(part.status).toBe('completed');
+      expect(await db.warranties.count({ where: { order_items: { order_id: part.id } } })).toBe(1);
+    }, 20000);
+
+    it('lets the shop close a confirmed COD bundle when the customer never came', async () => {
+      const before = await stock();
+      const { body } = await api().post('/api/v1/bundles/purchase-and-install').set(customer.auth)
+        .set('Idempotency-Key', randomUUID()).send({ ...payload, ...slot() }).expect(201);
+      await sellerStatus(body.orderId, 'confirmed').expect(200);
+      await api().post(`/api/v1/appointments/${body.appointmentId}/cancel`).set(customer.auth).expect(409);
+      await sellerStatus(body.orderId, 'cancelled').expect(200);
+      expect((await detail(body.repairOrderId)).status).toBe('cancelled');
+      expect(await stock()).toMatchObject({ on_hand: before.on_hand, reserved: before.reserved });
     }, 20000);
 
     it('rejects a slot in the past', async () => {

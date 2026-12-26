@@ -1,9 +1,14 @@
 import {
-  BadRequestException, ForbiddenException, Injectable, NotFoundException,
+  BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException,
 } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.module';
 import { assertProviderMember, mapDbError, withActor } from '../../middleware/transaction.helper';
 import { NotificationsService } from '../notifications/notifications.module';
+
+const CLAIM_STEPS: Record<string, string[]> = { pending: ['accepted', 'rejected'], accepted: ['resolved'] };
+const DISPUTE_STEPS: Record<string, string[]> = {
+  open: ['investigating', 'resolved', 'closed'], investigating: ['resolved', 'closed'],
+};
 
 @Injectable()
 export class AfterSalesService {
@@ -39,11 +44,22 @@ export class AfterSalesService {
 
   async createWarrantyRequest(customerId: string, warrantyId: string, description: string) {
     return withActor(this.db, customerId, async tx => {
-      const warranty = await tx.warranties.findFirst({ where: { id: warrantyId, customer_id: customerId } });
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${warrantyId}, 0))`;
+      const warranty = await tx.warranties.findFirst({
+        where: { id: warrantyId, customer_id: customerId },
+        include: {
+          order_items: { select: { provider_id: true, product_name: true } }, repair_orders: { select: { provider_id: true } },
+          warranty_requests: { where: { status: { in: ['pending', 'accepted'] } }, select: { id: true } },
+        },
+      });
       if (!warranty) throw new NotFoundException('Không tìm thấy phiếu bảo hành');
+      if (warranty.warranty_requests.length) throw new ConflictException('Phiếu này đang có yêu cầu bảo hành chưa xử lý xong');
       const created = await tx.warranty_requests.create({
         data: { warranty_id: warrantyId, customer_id: customerId, description: description.trim() },
       });
+      await this.notifications.notifyShop((warranty.order_items ?? warranty.repair_orders)!.provider_id, 'warranty_requested',
+        `Khách yêu cầu bảo hành ${warranty.order_items?.product_name ?? 'máy đã sửa'}: ${created.description.slice(0, 200)}`,
+        created.id, tx);
       return {
         id: created.id, warrantyId: created.warranty_id,
         description: created.description, status: created.status, createdAt: created.created_at,
@@ -97,6 +113,7 @@ export class AfterSalesService {
     resolution?: string,
   ) {
     return withActor(this.db, actorId, async tx => {
+      await tx.$queryRaw`SELECT id FROM warranty_requests WHERE id=${id}::uuid FOR UPDATE`;
       const req = await tx.warranty_requests.findUnique({
         where: { id },
         include: { warranties: { include: { order_items: true, repair_orders: true } } },
@@ -105,13 +122,16 @@ export class AfterSalesService {
       const providerId = req.warranties.order_items?.provider_id ?? req.warranties.repair_orders?.provider_id;
       if (!providerId) throw new ForbiddenException('Không xác định được đơn vị bảo hành');
       await assertProviderMember(tx, providerId, actorId, ['owner', 'manager', 'staff']);
-      const updated = await tx.warranty_requests.update({
-        where: { id },
-        data: { status, ...(resolution !== undefined ? { resolution: resolution.trim() } : {}) },
-      });
+      if (!CLAIM_STEPS[req.status]?.includes(status)) {
+        throw new ConflictException(req.status === 'pending' ? 'Cần tiếp nhận yêu cầu trước khi ghi đã xử lý xong'
+          : req.status === 'accepted' ? 'Yêu cầu đã được tiếp nhận, chỉ còn bước ghi kết quả xử lý'
+            : 'Yêu cầu bảo hành này đã khép lại');
+      }
+      if (!resolution?.trim()) throw new BadRequestException('Cần ghi nội dung trả lời khách');
+      const updated = await tx.warranty_requests.update({ where: { id }, data: { status, resolution: resolution.trim() } });
       await this.notifications.notify(
         req.customer_id, 'warranty_updated',
-        `Yêu cầu bảo hành của bạn: ${{ accepted: 'đã được tiếp nhận', rejected: 'bị từ chối', resolved: 'đã xử lý xong' }[status]}.`,
+        `Yêu cầu bảo hành của bạn: ${{ accepted: 'đã được tiếp nhận', rejected: 'bị từ chối', resolved: 'đã xử lý xong' }[status]}. ${updated.resolution}`,
         updated.id, tx,
       );
       return { id: updated.id, status: updated.status, resolution: updated.resolution };
@@ -213,13 +233,26 @@ export class AfterSalesService {
       throw new BadRequestException('Phải chọn đúng một trong hai: orderId hoặc repairOrderId');
     }
     return withActor(this.db, customerId, async tx => {
+      const subject = (input.orderId ?? input.repairOrderId)!;
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${subject}, 0))`;
+      let shop = { providerId: '', technicianId: undefined as string | undefined };
       if (input.orderId) {
         const order = await tx.orders.findFirst({ where: { id: input.orderId, customer_id: customerId } });
         if (!order) throw new NotFoundException('Không tìm thấy đơn hàng');
+        if (['pending', 'cancelled'].includes(order.status)) throw new ConflictException('Cửa hàng chưa nhận đơn này nên chưa thể khiếu nại');
+        shop.providerId = order.provider_id;
       } else if (input.repairOrderId) {
-        const ro = await tx.repair_orders.findFirst({ where: { id: input.repairOrderId, customer_id: customerId } });
+        const ro = await tx.repair_orders.findFirst({
+          where: { id: input.repairOrderId, customer_id: customerId }, include: { appointments: { select: { technician_user_id: true } } },
+        });
         if (!ro) throw new NotFoundException('Không tìm thấy đơn sửa chữa');
+        if (['scheduled', 'cancelled'].includes(ro.status)) throw new ConflictException('Cửa hàng chưa nhận máy nên chưa thể khiếu nại');
+        shop = { providerId: ro.provider_id, technicianId: ro.appointments.technician_user_id };
       }
+      const open = await tx.disputes.findFirst({ where: {
+        ...(input.orderId ? { order_id: input.orderId } : { repair_order_id: input.repairOrderId }), status: { in: ['open', 'investigating'] },
+      } });
+      if (open) throw new ConflictException('Đơn này đang có khiếu nại chờ xử lý');
       const created = await tx.disputes.create({
         data: {
           customer_id: customerId,
@@ -229,6 +262,11 @@ export class AfterSalesService {
           status: 'open',
         },
       });
+      const about = `đơn ${input.orderId ? 'linh kiện' : 'sửa'} #${subject.slice(0, 8).toUpperCase()}`;
+      await this.notifications.notifyAdmins('dispute_opened', `Khiếu nại mới về ${about}.`, created.id, tx);
+      await this.notifications.notifyShop(shop.providerId, 'dispute_opened',
+        `Khách khiếu nại ${about}: ${created.description.slice(0, 300)} RepairTech sẽ liên hệ để xác minh.`,
+        created.id, tx, { technicianId: shop.technicianId });
       return {
         id: created.id, orderId: created.order_id, repairOrderId: created.repair_order_id,
         description: created.description, status: created.status, createdAt: created.created_at,
@@ -257,17 +295,25 @@ export class AfterSalesService {
     resolution?: string,
   ) {
     return withActor(this.db, adminId, async tx => {
-      const existing = await tx.disputes.findUnique({ where: { id } });
-      if (!existing) throw new NotFoundException('Không tìm thấy khiếu nại');
-      const updated = await tx.disputes.update({
-        where: { id },
-        data: { status, ...(resolution !== undefined ? { resolution: resolution.trim() } : {}) },
+      await tx.$queryRaw`SELECT id FROM disputes WHERE id=${id}::uuid FOR UPDATE`;
+      const existing = await tx.disputes.findUnique({
+        where: { id }, include: { orders: { select: { provider_id: true } }, repair_orders: { select: { provider_id: true } } },
       });
+      if (!existing) throw new NotFoundException('Không tìm thấy khiếu nại');
+      if (!DISPUTE_STEPS[existing.status]?.includes(status)) {
+        throw new ConflictException(existing.status === 'investigating' ? 'Khiếu nại đang được xác minh, hãy ghi kết quả giải quyết'
+          : 'Khiếu nại này đã khép lại, không sửa kết quả được');
+      }
+      if (!resolution?.trim()) throw new BadRequestException('Cần ghi nội dung xử lý để báo cho khách');
+      const updated = await tx.disputes.update({ where: { id }, data: { status, resolution: resolution.trim() } });
       await this.notifications.notify(
         existing.customer_id, 'dispute_updated',
-        `Khiếu nại của bạn ${{ investigating: 'đang được xác minh', resolved: 'đã được giải quyết', closed: 'đã đóng' }[status]}.`,
+        `Khiếu nại của bạn ${{ investigating: 'đang được xác minh', resolved: 'đã được giải quyết', closed: 'đã đóng' }[status]}. ${updated.resolution}`,
         updated.id, tx,
       );
+      if (status !== 'investigating') await this.notifications.notifyShop(
+        (existing.orders ?? existing.repair_orders)!.provider_id, 'dispute_updated',
+        `RepairTech đã khép lại khiếu nại của khách. Kết quả: ${updated.resolution}`, updated.id, tx);
       return { id: updated.id, status: updated.status, resolution: updated.resolution };
     });
   }

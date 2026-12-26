@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Query, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, ParseUUIDPipe, Patch, Post, Query, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { AuthGuard, AuthUser, CurrentUser } from '../../middleware/auth.guard';
 import {
@@ -44,6 +44,18 @@ export class ProvidersController {
   @Post(':id/members') @ApiBearerAuth() @UseGuards(AuthGuard)
   addMember(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: AddMemberDto) {
     return this.providers.addMember(user.id, id, dto);
+  }
+
+  @Get(':id/members') @ApiBearerAuth() @UseGuards(AuthGuard)
+  members(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
+    return this.providers.listMembers(user.id, id);
+  }
+
+  @Delete(':id/members/:userId') @ApiBearerAuth() @UseGuards(AuthGuard)
+  removeMember(
+    @CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Param('userId', ParseUUIDPipe) member: string,
+  ) {
+    return this.providers.removeMember(user.id, id, member);
   }
 
   @Post(':id/technicians') @ApiBearerAuth() @UseGuards(AuthGuard)

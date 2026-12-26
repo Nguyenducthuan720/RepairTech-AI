@@ -197,7 +197,7 @@ export function OrderTrackingPage({ shop, onNavigate, initialTab, initialOrderId
                   <Button className="h-12 text-base" onClick={() => onNavigate('repair')}>Đặt lịch mới</Button>
                 </div>
               </div>
-              {history.map(({repair,request,entry}) => <RepairTimeline key={entry.id} repair={repair} request={request} disputes={disputes.filter(d => d.repairOrderId === repair?.id)} busy={busy} run={run}/>)}
+              {history.map(({repair,request,entry}) => <RepairTimeline key={entry.id} repair={repair} request={request} latest={repairs.find(r => r.requestId === repair?.requestId)?.id === repair?.id} disputes={disputes.filter(d => d.repairOrderId === repair?.id)} busy={busy} run={run}/>)}
             </> : <ElectronicWarrantyCard warranties={warranties} busy={busy} onSubmitClaim={claim}/>}
         </div>}
       <dialog ref={dialog} onCancel={() => setPending(undefined)} aria-labelledby="order-confirm"

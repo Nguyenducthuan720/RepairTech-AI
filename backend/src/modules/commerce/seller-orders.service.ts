@@ -1,4 +1,4 @@
-import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.module';
 import { asMoney, assertProviderMember, mapDbError, Tx, withActor } from '../../middleware/transaction.helper';
 import { InventoryGateway } from '../platform/inventory.gateway';
@@ -24,9 +24,12 @@ const SELLER_TRANSITIONS: Record<string, OrderStatus[]> = {
   processing: ['shipping'],
   shipping: ['delivered', 'delivery_failed'],
   delivery_failed: ['shipping', 'cancelled'],
-  delivered: ['completed'],
+  // A delivered order closes when the customer confirms it, or by itself after RETURN_DAYS (BR-042).
   return_requested: ['returned', 'completed'],
 };
+
+// Days a customer has to confirm or return a delivered order before it closes by itself.
+export const RETURN_DAYS = 7;
 
 export async function issueOrderWarranties(tx: Tx, orderId: string, customerId: string) {
   const items = await tx.order_items.findMany({
@@ -121,7 +124,7 @@ export class SellerOrdersService {
     };
   }
 
-  async updateStatus(userId: string, orderId: string, nextStatus: OrderStatus) {
+  async updateStatus(userId: string, orderId: string, nextStatus: OrderStatus, reason?: string) {
     let inventoryTouched = false;
     await withActor(this.db, userId, async tx => {
       const target = await tx.orders.findUnique({ where: { id: orderId } });
@@ -135,8 +138,12 @@ export class SellerOrdersService {
       await assertProviderMember(tx, order.provider_id, userId, ['owner', 'manager', 'staff']);
       const allowed = SELLER_TRANSITIONS[order.status] ?? [];
       if (!allowed.includes(nextStatus)) {
-        throw new ConflictException(`Không thể chuyển trạng thái đơn từ ${order.status} sang ${nextStatus}`);
+        throw new ConflictException(order.status === 'delivered'
+          ? `Đơn đã giao chờ khách xác nhận, hoặc tự hoàn tất sau ${RETURN_DAYS} ngày khi đã thu đủ tiền`
+          : `Đơn đang ở trạng thái "${STATUS_TEXT[order.status as OrderStatus]}", không chuyển sang "${STATUS_TEXT[nextStatus]}" được`);
       }
+      const refusing = order.status === 'return_requested' && nextStatus === 'completed';
+      if (refusing && !reason?.trim()) throw new BadRequestException('Cần ghi lý do từ chối trả hàng để báo cho khách');
       if (order.status === 'pending' && nextStatus === 'confirmed') {
         const cod = await tx.payments.findFirst({
           where: { checkout_group_id: order.checkout_group_id, method: 'cod', status: 'unpaid' },
@@ -175,8 +182,9 @@ export class SellerOrdersService {
       await this.notifications.notify(
         order.customer_id,
         'order_status',
-        `Đơn hàng ${orderId.slice(0, 8)} ${order.status === 'return_requested' && nextStatus === 'completed'
-          ? 'không được nhận trả hàng. Bạn có thể gửi khiếu nại nếu chưa đồng ý' : 'đã chuyển sang trạng thái: ' + STATUS_TEXT[nextStatus]}.`,
+        `Đơn hàng ${orderId.slice(0, 8)} ${refusing
+          ? `không được nhận trả hàng. Lý do: ${reason!.trim()} Bạn có thể gửi khiếu nại nếu chưa đồng ý`
+          : 'đã chuyển sang trạng thái: ' + STATUS_TEXT[nextStatus]}.`,
         orderId,
         tx,
       );
@@ -185,11 +193,16 @@ export class SellerOrdersService {
     return this.detail(userId, orderId);
   }
 
+  private async lockOwnOrder(tx: Tx, customerId: string, orderId: string) {
+    const target = await tx.orders.findFirst({ where: { id: orderId, customer_id: customerId } });
+    if (!target) throw new NotFoundException('Không tìm thấy đơn hàng');
+    await lockSubject(tx, target.checkout_group_id);
+    return tx.orders.findUniqueOrThrow({ where: { id: orderId } });
+  }
+
   async customerConfirmDelivery(customerId: string, orderId: string) {
     return withActor(this.db, customerId, async tx => {
-      await tx.$queryRaw`SELECT id FROM orders WHERE id=${orderId}::uuid FOR UPDATE`;
-      const order = await tx.orders.findFirst({ where: { id: orderId, customer_id: customerId } });
-      if (!order) throw new NotFoundException('Không tìm thấy đơn hàng');
+      const order = await this.lockOwnOrder(tx, customerId, orderId);
       if (order.status !== 'delivered') {
         throw new ConflictException('Chỉ có thể xác nhận hoàn tất khi đơn đã giao');
       }
@@ -200,26 +213,21 @@ export class SellerOrdersService {
         `Đơn hàng ${orderId.slice(0, 8)} đã hoàn tất và cấp phiếu bảo hành điện tử (nếu có).`,
         orderId, tx,
       );
+      await this.notifications.notifyShop(order.provider_id, 'order_completed',
+        `Khách đã xác nhận nhận đơn #${orderId.slice(0, 8).toUpperCase()}.`, orderId, tx);
       return { id: orderId, status: 'completed' };
     });
   }
 
   async customerRequestReturn(customerId: string, orderId: string, reason?: string) {
     return withActor(this.db, customerId, async tx => {
-      await tx.$queryRaw`SELECT id FROM orders WHERE id=${orderId}::uuid FOR UPDATE`;
-      const order = await tx.orders.findFirst({ where: { id: orderId, customer_id: customerId } });
-      if (!order) throw new NotFoundException('Không tìm thấy đơn hàng');
+      const order = await this.lockOwnOrder(tx, customerId, orderId);
       if (order.status !== 'delivered') {
         throw new ConflictException('Chỉ có thể yêu cầu đổi trả khi đơn đã giao');
       }
       await tx.orders.update({ where: { id: orderId }, data: { status: 'return_requested' } });
-      const members = await tx.provider_members.findMany({
-        where: { provider_id: order.provider_id, active: true }, select: { user_id: true },
-      });
-      for (const { user_id } of members) {
-        await this.notifications.notify(user_id, 'return_requested',
-          `Khách yêu cầu trả đơn ${orderId.slice(0, 8)}.${reason ? ` Lý do: ${reason.trim()}` : ''}`, orderId, tx);
-      }
+      await this.notifications.notifyShop(order.provider_id, 'return_requested',
+        `Khách yêu cầu trả đơn ${orderId.slice(0, 8)}.${reason ? ` Lý do: ${reason.trim()}` : ''}`, orderId, tx);
       return { id: orderId, status: 'return_requested' };
     });
   }

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { ApiError, call, money, repairApi, trackingApi } from '@/lib/shop-api'
+import { ApiError, call, money, repairApi, trackingApi, type OpeningHours } from '@/lib/shop-api'
 import { QuoteForm } from '@/components/repair/QuoteForm'
 import type { RepairOrderSummary, RepairRequestSummary } from '@/types/domain'
 import { Button } from '@/components/ui/button'
@@ -24,6 +24,7 @@ export type ProviderDetail = {
   isServiceProvider: boolean
   returnPolicy: string | null
   specialties: string[]
+  openingHours: Partial<OpeningHours>
   id: string
   name: string
   city: string
@@ -167,7 +168,7 @@ export function StoreWorkspace({
                   </div>
                   <div className="flex items-center gap-2">
                     <StatusBadge status={r.status} />
-                    {['requested', 'quoted'].includes(r.status) && !r.quotations.some(q => q.status === 'accepted') && quoting !== r.id && (
+                    {['requested', 'quoted'].includes(r.status) && !r.quotations.some(q => q.status === 'accepted' && new Date(q.expiresAt) > new Date()) && quoting !== r.id && (
                       <Button size="sm" variant="outline" onClick={() => setQuoting(r.id)}>{r.quotations.length ? 'Gửi báo giá mới' : 'Báo giá'}</Button>
                     )}
                   </div>

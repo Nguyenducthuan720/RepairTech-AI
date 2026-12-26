@@ -1,8 +1,9 @@
 import { Check, ChevronDown, MapPin, Store, Wallet, Wrench } from 'lucide-react'
-import { money, type Order } from '@/lib/shop-api'
+import { money, type Dispute, type Order } from '@/lib/shop-api'
 import type { RepairOrderSummary, RepairRequestSummary } from '@/types/domain'
 import { Button } from '@/components/ui/button'
 import { PartImage } from '@/components/ui/PartImage'
+import { OrderProblem } from './OrderProblem'
 import { ReviewForm } from './ReviewForm'
 import { RepairActions, type RunAction } from './RepairActions'
 
@@ -22,6 +23,7 @@ const repairLabels: Record<string,string> = {
   submitted: 'Đã gửi yêu cầu', accepted: 'Đã tiếp nhận', rejected: 'Đã từ chối', closed: 'Đã đóng',
 }
 const paymentLabels: Record<string,string> = {
+  unpaid: 'Chưa thu tiền', failed: 'Thanh toán không thành công', expired: 'Hết hạn thanh toán',
   paid: 'Đã thanh toán', pending: 'Chờ thanh toán', refund_pending: 'Đang hoàn tiền', refunded: 'Đã hoàn tiền',
 }
 export const shortId = (id: string) => '#' + id.slice(0,8).toUpperCase()
@@ -60,7 +62,9 @@ function Progress({ steps, current, finished }: { steps: string[]; current: numb
   )
 }
 
-export function TrackingTimelineCard({ order, expanded, onToggle, busy, onAction }: {
+export function TrackingTimelineCard({ order, disputes, expanded, onToggle, busy, onAction, run }: {
+  disputes: Dispute[]
+  run: RunAction
   order: Order
   expanded: boolean
   onToggle: () => void
@@ -128,11 +132,15 @@ export function TrackingTimelineCard({ order, expanded, onToggle, busy, onAction
         {order.status === 'delivered' && <Button className="h-12 text-base w-full sm:w-auto" disabled={busy}
           onClick={() => onAction('receive')}>Xác nhận đã nhận hàng</Button>}
       </footer>
+      {order.status === 'return_requested' && <p className="mt-4 text-on-surface-variant">Cửa hàng đã nhận yêu cầu và sẽ liên hệ bạn để lấy lại hàng.</p>}
+      {expanded && <OrderProblem target={{ orderId: order.id }} disputes={disputes} busy={busy} run={run}
+        canReturn={order.status === 'delivered'} canDispute={['delivered','completed','delivery_failed','return_requested','returned'].includes(order.status)}/>}
     </article>
   )
 }
 
-export function RepairTimeline({ repair, request, busy, run }: {
+export function RepairTimeline({ repair, request, disputes, busy, run }: {
+  disputes: Dispute[]
   repair?: RepairOrderSummary; request?: RepairRequestSummary; busy: boolean; run: RunAction
 }) {
   const entry = repair || request
@@ -160,6 +168,8 @@ export function RepairTimeline({ repair, request, busy, run }: {
       {!!repair?.items.length && <p className="text-right text-lg font-semibold">Tổng chi phí <span className="text-primary ml-2">{money(repair.total)}</span></p>}
       {repair?.status === 'completed' && <ReviewForm target={{ repairOrderId: repair.id }} reviewed={repair.reviewed} label="Đánh giá dịch vụ"/>}
       <RepairActions repair={repair} request={request} busy={busy} run={run}/>
+      {repair && <OrderProblem target={{ repairOrderId: repair.id }} disputes={disputes} busy={busy} run={run}
+        canDispute={!['scheduled','cancelled'].includes(repair.status)}/>}
     </div>
   </article>
 }

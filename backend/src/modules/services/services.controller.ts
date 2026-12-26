@@ -2,7 +2,7 @@ import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Post, Query, Use
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { AuthGuard, AuthUser, CurrentUser, Roles } from '../../middleware/auth.guard';
 import {
-  BookServiceDto, PcBuildAddToCartDto, PcBuildPlanDto, PcBuildSuggestDto,
+  BookServiceDto, InstallOfferQueryDto, PcBuildAddToCartDto, PcBuildPlanDto, PcBuildSuggestDto,
   ServicesCatalogQueryDto, StructuredInspectionReportDto,
 } from './services.dto';
 import { ServicesCatalogService } from './services.service';
@@ -20,6 +20,11 @@ export class ServicesController {
   @Get('services')
   list(@Query() query: ServicesCatalogQueryDto) {
     return this.services.listServices(query);
+  }
+
+  @Get('services/install-offer')
+  installOffer(@Query() query: InstallOfferQueryDto) {
+    return this.services.installOffer(query.productId, query.deviceModelId);
   }
 
   @Post('services/book')

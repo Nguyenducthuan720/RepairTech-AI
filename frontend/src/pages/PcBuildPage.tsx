@@ -1,4 +1,4 @@
-import { useRef, useState, type FormEvent } from 'react'
+import { useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { CheckCircle2, Code2, Gamepad2, GraduationCap, Layers, ShoppingBag, Sparkles } from 'lucide-react'
 import { ApiError, money, servicesApi } from '@/lib/shop-api'
 import type { PcBuildSuggestionResponse, PcBuildTier } from '@/types/domain'
@@ -48,7 +48,8 @@ function tierSummaryLine(tier: PcBuildTier) {
   return bits.join(' · ')
 }
 
-export function PcBuildPage({ shop, preset, onOpenCart }: {
+export function PcBuildPage({ shop, preset, onOpenCart, tabs }: {
+  tabs: ReactNode
   shop: ShopController
   preset?: { purpose: string; budget: number }
   onOpenCart: () => void
@@ -128,6 +129,7 @@ export function PcBuildPage({ shop, preset, onOpenCart }: {
 
   return (
     <section className="max-w-[1280px] mx-auto px-4 sm:px-6 py-6 sm:py-9">
+      {tabs}
       <h1 className="shop-title">Build PC theo ngân sách</h1>
       <p className="mt-2 mb-6 text-on-surface-variant max-w-[70ch]">Chọn việc cần làm và mức chi. Hệ thống ghép tối đa ba bộ từ linh kiện còn hàng, đã đối chiếu socket, RAM, nguồn và tản nhiệt.</p>
       <div className="grid items-start gap-5 lg:grid-cols-[340px_minmax(0,1fr)]">

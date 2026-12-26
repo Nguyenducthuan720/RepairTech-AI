@@ -1,5 +1,5 @@
-import { ApiProperty } from '@nestjs/swagger';
-import { IsIn, IsInt, IsString, IsUUID, Length, Matches, Max, Min } from 'class-validator';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { IsIn, IsInt, IsOptional, IsString, IsUUID, Length, Matches, Max, Min } from 'class-validator';
 import { OrderStatus } from './seller-orders.service';
 
 export class QuantityDto {
@@ -30,6 +30,12 @@ export class CheckoutDto {
   @ApiProperty({ description: 'Giá trị version trả về từ GET /cart' })
   @Matches(/^[a-f0-9]{64}$/)
   version!: string;
+}
+
+export class ReturnRequestDto {
+  @ApiPropertyOptional({ description: 'Lý do trả hàng, gửi tới cửa hàng qua thông báo' })
+  @IsOptional() @IsString() @Length(5, 500) @Matches(/\S/)
+  reason?: string;
 }
 
 export class SellerOrderStatusDto {

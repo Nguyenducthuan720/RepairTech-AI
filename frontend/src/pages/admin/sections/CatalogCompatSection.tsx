@@ -172,7 +172,7 @@ export function CatalogCompatSection({ refreshKey, onGlobalRefresh }: { refreshK
                 aria-label="Lọc trạng thái tương thích"
                 value={compatStatus}
                 onChange={e => { setCompatStatus(e.target.value); setCompatPage(1) }}
-                className="h-9 rounded-lg border border-outline-variant bg-white px-3 text-xs font-medium"
+                className="h-11 rounded-lg border border-outline-variant bg-white px-3 text-sm font-medium"
               >
                 <option value="all">Mọi trạng thái</option>
                 <option value="verified">Đã xác minh</option>
@@ -258,26 +258,26 @@ export function CatalogCompatSection({ refreshKey, onGlobalRefresh }: { refreshK
                 <label className="flex flex-col gap-1 text-xs font-semibold">
                   Loại thiết bị
                   <select value={newModelTypeId} onChange={e => setNewModelTypeId(e.target.value)}
-                    className="h-9 rounded-lg border border-outline-variant bg-white px-3 text-sm font-normal">
+                    className="h-11 rounded-lg border border-outline-variant bg-white px-3 text-sm font-normal">
                     {deviceTypes.map(dt => <option key={dt.id} value={dt.id}>{dt.name} ({dt.code})</option>)}
                   </select>
                 </label>
                 <label className="flex flex-col gap-1 text-xs font-semibold">
                   Thương hiệu
                   <select value={newModelBrandId} onChange={e => setNewModelBrandId(e.target.value)}
-                    className="h-9 rounded-lg border border-outline-variant bg-white px-3 text-sm font-normal">
+                    className="h-11 rounded-lg border border-outline-variant bg-white px-3 text-sm font-normal">
                     {brands.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}
                   </select>
                 </label>
                 <label className="flex flex-col gap-1 text-xs font-semibold">
                   Tên model
                   <input required value={newModelName} onChange={e => setNewModelName(e.target.value)} placeholder="VD: ThinkPad T14 Gen 4"
-                    className="h-9 rounded-lg border border-outline-variant bg-white px-3 text-sm font-normal" />
+                    className="h-11 rounded-lg border border-outline-variant bg-white px-3 text-sm font-normal" />
                 </label>
                 <label className="flex flex-col gap-1 text-xs font-semibold">
                   Tài liệu thông số hãng (sourceRef)
                   <input required value={newModelSource} onChange={e => setNewModelSource(e.target.value)} placeholder="https://psref.lenovo.com/..."
-                    className="h-9 rounded-lg border border-outline-variant bg-white px-3 text-sm font-normal" />
+                    className="h-11 rounded-lg border border-outline-variant bg-white px-3 text-sm font-normal" />
                 </label>
                 <Button type="submit" size="sm" className="w-full" disabled={busy === 'model'}>
                   <Plus size={14} /> Thêm model
@@ -319,19 +319,19 @@ export function CatalogCompatSection({ refreshKey, onGlobalRefresh }: { refreshK
               <label className="flex flex-col gap-1 text-xs font-semibold">
                 Nhóm lỗi
                 <select value={newFaultCatId} onChange={e => setNewFaultCatId(e.target.value)}
-                  className="h-9 rounded-lg border border-outline-variant bg-white px-3 text-sm font-normal">
+                  className="h-11 rounded-lg border border-outline-variant bg-white px-3 text-sm font-normal">
                   {faultCats.map(fc => <option key={fc.id} value={fc.id}>{fc.name}</option>)}
                 </select>
               </label>
               <label className="flex flex-col gap-1 text-xs font-semibold">
                 Mã lỗi (IN_HOA)
                 <input required pattern="^[A-Z0-9_]+$" value={newFaultCode} onChange={e => setNewFaultCode(e.target.value.toUpperCase())} placeholder="VD: HINGE_DAMAGE"
-                  className="h-9 rounded-lg border border-outline-variant bg-white px-3 text-sm font-mono font-normal" />
+                  className="h-11 rounded-lg border border-outline-variant bg-white px-3 text-sm font-mono font-normal" />
               </label>
               <label className="flex flex-col gap-1 text-xs font-semibold">
                 Tên mô tả lỗi
                 <input required value={newFaultName} onChange={e => setNewFaultName(e.target.value)} placeholder="Hỏng bản lề / gãy trục gập màn hình"
-                  className="h-9 rounded-lg border border-outline-variant bg-white px-3 text-sm font-normal" />
+                  className="h-11 rounded-lg border border-outline-variant bg-white px-3 text-sm font-normal" />
               </label>
               <Button type="submit" size="sm" className="w-full" disabled={busy === 'fault'}>
                 <Plus size={14} /> Thêm mã lỗi
@@ -366,7 +366,7 @@ export function CatalogCompatSection({ refreshKey, onGlobalRefresh }: { refreshK
                             <span className="text-xs text-on-surface-variant">Chưa ánh xạ</span>
                           ) : (
                             f.partCategories.map(pc => (
-                              <span key={pc.categoryId} className="px-2 py-0.5 rounded bg-surface-container font-mono text-[11px] font-semibold">
+                              <span key={pc.categoryId} className="px-2 py-0.5 rounded bg-surface-container font-mono text-xs font-semibold">
                                 {pc.code}
                               </span>
                             ))

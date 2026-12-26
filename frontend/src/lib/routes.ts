@@ -6,6 +6,9 @@ const PATHS: Record<Exclude<PageRoute, 'part-detail'>, string> = {
   repair: '/dat-lich', tracking: '/don-hang', dashboard: '/dieu-hanh', account: '/tai-khoan',
 }
 
+/** Administrators see their portal here instead of the storefront. */
+export const ADMIN_PATH = '/quan-tri'
+
 export type Place = {
   route: PageRoute
   productId?: string

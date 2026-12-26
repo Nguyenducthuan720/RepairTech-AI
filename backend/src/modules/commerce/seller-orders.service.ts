@@ -10,6 +10,13 @@ export type OrderStatus =
   | 'pending' | 'confirmed' | 'processing' | 'shipping' | 'delivered'
   | 'delivery_failed' | 'completed' | 'cancelled' | 'return_requested' | 'returned';
 
+// Notifications are read by customers, so they use the words shown on the order page.
+const STATUS_TEXT: Record<OrderStatus, string> = {
+  pending: 'Chờ xác nhận', confirmed: 'Đã xác nhận', processing: 'Đang đóng gói', shipping: 'Đang giao hàng',
+  delivered: 'Đã giao hàng', delivery_failed: 'Giao không thành công', completed: 'Hoàn tất', cancelled: 'Đã hủy',
+  return_requested: 'Đã yêu cầu trả hàng', returned: 'Đã trả hàng',
+};
+
 // SRS Section 5 state machine for seller-driven transitions.
 const SELLER_TRANSITIONS: Record<string, OrderStatus[]> = {
   pending: ['confirmed', 'cancelled'],
@@ -70,7 +77,14 @@ export class SellerOrdersService {
         checkout_groups: { select: checkoutSummary },
       },
     });
+    // The customer's reason lives in the notice sent to each member of the shop.
+    const returning = rows.filter(o => o.status === 'return_requested').map(o => o.id);
+    const notes = new Map((returning.length ? await this.db.notifications.findMany({
+      where: { user_id: userId, kind: 'return_requested', resource_id: { in: returning } },
+      select: { resource_id: true, body: true }, orderBy: { created_at: 'asc' },
+    }) : []).map(n => [n.resource_id, n.body]));
     return rows.map(o => ({
+      returnNote: notes.get(o.id) ?? null,
       id: o.id, checkoutId: o.checkout_group_id, providerId: o.provider_id,
       customerId: o.customer_id, repairOrderId: o.repair_order_id,
       status: o.status, createdAt: o.created_at,
@@ -161,7 +175,8 @@ export class SellerOrdersService {
       await this.notifications.notify(
         order.customer_id,
         'order_status',
-        `Đơn hàng ${orderId.slice(0, 8)} đã chuyển sang trạng thái: ${nextStatus}.`,
+        `Đơn hàng ${orderId.slice(0, 8)} ${order.status === 'return_requested' && nextStatus === 'completed'
+          ? 'không được nhận trả hàng. Bạn có thể gửi khiếu nại nếu chưa đồng ý' : 'đã chuyển sang trạng thái: ' + STATUS_TEXT[nextStatus]}.`,
         orderId,
         tx,
       );
@@ -189,7 +204,7 @@ export class SellerOrdersService {
     });
   }
 
-  async customerRequestReturn(customerId: string, orderId: string) {
+  async customerRequestReturn(customerId: string, orderId: string, reason?: string) {
     return withActor(this.db, customerId, async tx => {
       await tx.$queryRaw`SELECT id FROM orders WHERE id=${orderId}::uuid FOR UPDATE`;
       const order = await tx.orders.findFirst({ where: { id: orderId, customer_id: customerId } });
@@ -198,6 +213,13 @@ export class SellerOrdersService {
         throw new ConflictException('Chỉ có thể yêu cầu đổi trả khi đơn đã giao');
       }
       await tx.orders.update({ where: { id: orderId }, data: { status: 'return_requested' } });
+      const members = await tx.provider_members.findMany({
+        where: { provider_id: order.provider_id, active: true }, select: { user_id: true },
+      });
+      for (const { user_id } of members) {
+        await this.notifications.notify(user_id, 'return_requested',
+          `Khách yêu cầu trả đơn ${orderId.slice(0, 8)}.${reason ? ` Lý do: ${reason.trim()}` : ''}`, orderId, tx);
+      }
       return { id: orderId, status: 'return_requested' };
     });
   }

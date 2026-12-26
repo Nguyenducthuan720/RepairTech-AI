@@ -1,19 +1,24 @@
 import { useEffect, useMemo, useState } from 'react'
 import { adminApi, type AdminOrder, type AdminRepairOrder } from '@/lib/admin-api'
 import { ApiError, money } from '@/lib/shop-api'
+import { RefundForm } from '@/components/shop/RefundForm'
+import { Button } from '@/components/ui/button'
+import { RefundsPanel } from '@/pages/admin/sections/RefundsPanel'
 import {
   AdminAlert, AdminPanel, AdminSectionHeader, EmptyState, FilterChips, formatDateTime, SkeletonRows, StatusBadge,
 } from '@/pages/admin/components/AdminPrimitives'
 
-type Tab = 'orders' | 'repairs'
+type Tab = 'orders' | 'repairs' | 'refunds'
 
-export function OrdersRepairsSection({ refreshKey }: { refreshKey: number }) {
+export function OrdersRepairsSection({ refreshKey, onGlobalRefresh }: { refreshKey: number; onGlobalRefresh: () => void }) {
   const [tab, setTab] = useState<Tab>('orders')
   const [statusFilter, setStatusFilter] = useState<string>('all')
   const [orders, setOrders] = useState<AdminOrder[]>([])
   const [repairs, setRepairs] = useState<AdminRepairOrder[]>([])
   const [loading, setLoading] = useState(true)
   const [err, setErr] = useState('')
+  const [refunding, setRefunding] = useState<AdminOrder>()
+  const [notice, setNotice] = useState('')
 
   useEffect(() => {
     let active = true
@@ -44,39 +49,45 @@ export function OrdersRepairsSection({ refreshKey }: { refreshKey: number }) {
   return (
     <div className="space-y-6">
       <AdminSectionHeader
-        title="Đơn hàng & Tiến độ sửa chữa"
-        description="Giám sát tập trung đơn đặt mua linh kiện và lịch sửa chữa trên toàn bộ 4 chi nhánh."
+        title="Đơn hàng, sửa chữa và hoàn tiền"
+        description="Theo dõi đơn của mọi cửa hàng và xác nhận các phiếu hoàn tiền."
       />
 
       <AdminAlert kind="error" message={err} />
 
-      <AdminPanel
+      <FilterChips value={tab} onChange={v => { setTab(v); setStatusFilter('all'); setRefunding(undefined); setNotice('') }} options={[
+        { value: 'orders', label: 'Đơn linh kiện', count: orders.length },
+        { value: 'repairs', label: 'Đơn sửa chữa', count: repairs.length },
+        { value: 'refunds', label: 'Hoàn tiền' },
+      ]} />
+      <AdminAlert kind="success" message={notice} />
+      {refunding?.payment && <AdminPanel title={`Hoàn tiền đơn #${refunding.id.slice(0, 8).toUpperCase()}`} subtitle="Dùng khi một lần thanh toán gồm nhiều cửa hàng.">
+        <RefundForm key={refunding.id} paymentId={refunding.payment.id} onCancel={() => setRefunding(undefined)}
+          onDone={() => { setRefunding(undefined); setNotice('Đã lập phiếu. Mở mục Hoàn tiền để xác nhận sau khi chuyển.'); onGlobalRefresh() }} />
+      </AdminPanel>}
+
+      {tab === 'refunds' ? <RefundsPanel refreshKey={refreshKey} onChanged={onGlobalRefresh} /> : <AdminPanel
         title={tab === 'orders' ? `Đơn mua linh kiện (${filteredOrders.length})` : `Đơn dịch vụ sửa chữa (${filteredRepairs.length})`}
         toolbar={
           <>
-            <FilterChips
-              value={tab}
-              onChange={v => { setTab(v); setStatusFilter('all') }}
-              options={[
-                { value: 'orders', label: 'Đơn linh kiện', count: orders.length },
-                { value: 'repairs', label: 'Đơn sửa chữa', count: repairs.length },
-              ]}
-            />
             <select
               aria-label="Lọc theo trạng thái"
               value={statusFilter}
               onChange={e => setStatusFilter(e.target.value)}
-              className="h-9 rounded-lg border border-outline-variant bg-white px-3 text-xs font-medium"
+              className="h-11 rounded-lg border border-outline-variant bg-white px-3 text-sm font-medium"
             >
               <option value="all">Tất cả trạng thái</option>
               {tab === 'orders' ? (
                 <>
-                  <option value="pending">Chờ thanh toán</option>
+                  <option value="pending">Chờ xác nhận</option>
                   <option value="confirmed">Đã xác nhận</option>
                   <option value="processing">Đang đóng gói</option>
                   <option value="shipping">Đang giao</option>
                   <option value="delivered">Đã giao</option>
                   <option value="completed">Hoàn tất</option>
+                  <option value="delivery_failed">Giao không thành công</option>
+                  <option value="return_requested">Khách xin trả hàng</option>
+                  <option value="returned">Đã trả hàng</option>
                   <option value="cancelled">Đã hủy</option>
                 </>
               ) : (
@@ -125,7 +136,11 @@ export function OrdersRepairsSection({ refreshKey }: { refreshKey: number }) {
                         <p className="text-on-surface-variant">{o.sellerCity} · {o.itemCount} mặt hàng</p>
                       </td>
                       <td className="py-3 px-4 text-right font-semibold text-primary tabular-nums whitespace-nowrap">{money(o.total)}</td>
-                      <td className="py-3 px-4"><StatusBadge status={o.status} /></td>
+                      <td className="py-3 px-4">
+                        <StatusBadge status={o.status} label={o.status === 'pending' ? 'Chờ xác nhận' : undefined} />
+                        {o.status === 'returned' && ['paid', 'refund_pending'].includes(o.payment?.status ?? '')
+                          && <Button size="sm" variant="link" className="px-1" onClick={() => { setRefunding(o); setNotice('') }}>Hoàn tiền</Button>}
+                      </td>
                       <td className="py-3 px-5 text-right text-xs text-on-surface-variant tabular-nums whitespace-nowrap">
                         {formatDateTime(o.createdAt)}
                       </td>
@@ -176,7 +191,7 @@ export function OrdersRepairsSection({ refreshKey }: { refreshKey: number }) {
             </table>
           </div>
         )}
-      </AdminPanel>
+      </AdminPanel>}
     </div>
   )
 }

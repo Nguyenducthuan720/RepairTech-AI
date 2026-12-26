@@ -3,7 +3,7 @@ import {
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiHeader, ApiTags } from '@nestjs/swagger';
 import { CartService } from './cart.service';
-import { AddItemDto, CheckoutDto, QuantityDto } from './commerce.dto';
+import { AddItemDto, CheckoutDto, QuantityDto, ReturnRequestDto } from './commerce.dto';
 import { CustomerGuard, CustomerId } from './customer.guard';
 import { OrdersService } from './orders.service';
 import { SellerOrdersService } from './seller-orders.service';
@@ -65,7 +65,7 @@ export class CommerceController {
   }
 
   @Post('orders/:id/return-request') @HttpCode(200)
-  returnRequest(@CustomerId() customer: string, @Param('id', ParseUUIDPipe) id: string) {
-    return this.sellerOrders.customerRequestReturn(customer, id);
+  returnRequest(@CustomerId() customer: string, @Param('id', ParseUUIDPipe) id: string, @Body() dto: ReturnRequestDto) {
+    return this.sellerOrders.customerRequestReturn(customer, id, dto?.reason);
   }
 }

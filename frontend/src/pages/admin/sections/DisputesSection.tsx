@@ -101,6 +101,7 @@ export function DisputesSection({ refreshKey, onGlobalRefresh }: { refreshKey: n
                         </span>
                         <span className="text-xs text-on-surface-variant tabular-nums">· {formatDateTime(d.createdAt)}</span>
                       </div>
+                      {d.customerName && <p className="text-sm font-semibold">{d.customerName} <span className="font-normal text-on-surface-variant">{d.customerEmail}</span></p>}
                       <p className="text-sm text-on-surface">{d.description}</p>
                       {d.resolution && (
                         <p className="text-xs text-on-secondary-container bg-secondary-container/60 rounded-lg px-3 py-2">
@@ -129,7 +130,7 @@ export function DisputesSection({ refreshKey, onGlobalRefresh }: { refreshKey: n
                           <select
                             value={nextStatus}
                             onChange={e => setNextStatus(e.target.value as 'investigating' | 'resolved' | 'closed')}
-                            className="h-9 rounded-lg border border-outline-variant bg-white px-3 text-sm font-normal"
+                            className="h-11 rounded-lg border border-outline-variant bg-white px-3 text-sm font-normal"
                           >
                             <option value="investigating">Đang xác minh</option>
                             <option value="resolved">Đã giải quyết</option>
@@ -143,7 +144,7 @@ export function DisputesSection({ refreshKey, onGlobalRefresh }: { refreshKey: n
                             value={resolution}
                             onChange={e => setResolution(e.target.value)}
                             placeholder="VD: Đã xác nhận đổi linh kiện bảo hành miễn phí tại chi nhánh."
-                            className="h-9 rounded-lg border border-outline-variant bg-white px-3 text-sm font-normal"
+                            className="h-11 rounded-lg border border-outline-variant bg-white px-3 text-sm font-normal"
                           />
                         </label>
                       </div>

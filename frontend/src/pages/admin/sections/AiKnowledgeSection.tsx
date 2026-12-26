@@ -136,22 +136,22 @@ export function AiKnowledgeSection({ refreshKey, onGlobalRefresh }: { refreshKey
             <label className="sm:col-span-3 flex flex-col gap-1.5 text-xs font-semibold">
               Mã tài liệu (code)
               <input required pattern="^[A-Za-z0-9._-]+$" value={code} onChange={e => setCode(e.target.value)} placeholder="vd: kb-laptop-charging-01"
-                className="h-9 rounded-lg border border-outline-variant bg-white px-3 text-sm font-mono font-normal" />
+                className="h-11 rounded-lg border border-outline-variant bg-white px-3 text-sm font-mono font-normal" />
             </label>
             <label className="sm:col-span-7 flex flex-col gap-1.5 text-xs font-semibold">
               Tiêu đề tài liệu
               <input required value={title} onChange={e => setTitle(e.target.value)} placeholder="Hướng dẫn kiểm tra lỗi không nhận sạc USB-C trên Laptop"
-                className="h-9 rounded-lg border border-outline-variant bg-white px-3 text-sm font-normal" />
+                className="h-11 rounded-lg border border-outline-variant bg-white px-3 text-sm font-normal" />
             </label>
             <label className="sm:col-span-2 flex flex-col gap-1.5 text-xs font-semibold">
               Phiên bản
               <input required value={version} onChange={e => setVersion(e.target.value)} placeholder="1.0"
-                className="h-9 rounded-lg border border-outline-variant bg-white px-3 text-sm font-mono font-normal" />
+                className="h-11 rounded-lg border border-outline-variant bg-white px-3 text-sm font-mono font-normal" />
             </label>
             <label className="sm:col-span-12 flex flex-col gap-1.5 text-xs font-semibold">
               Đường dẫn nguồn tham chiếu (URL hãng / tài liệu gốc)
               <input required type="url" value={sourceUrl} onChange={e => setSourceUrl(e.target.value)} placeholder="https://support.microsoft.com/..."
-                className="h-9 rounded-lg border border-outline-variant bg-white px-3 text-sm font-normal" />
+                className="h-11 rounded-lg border border-outline-variant bg-white px-3 text-sm font-normal" />
             </label>
             <label className="sm:col-span-12 flex flex-col gap-1.5 text-xs font-semibold">
               Nội dung các đoạn tri thức (ngăn cách mỗi đoạn bằng 1 dòng trống)

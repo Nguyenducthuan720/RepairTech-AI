@@ -10,6 +10,22 @@ export type AdminStats = {
   openDisputes: number
 }
 
+export type TrendTotals = { orders: number; repairs: number; analyses: number; revenue: number }
+export type AdminTrends = {
+  days: number
+  daily: { date: string; orders: number; repairs: number; analyses: number; partsRevenue: number; repairRevenue: number }[]
+  totals: TrendTotals
+  previous: TrendTotals
+  statuses: { orders: { status: string; count: number }[]; repairs: { status: string; count: number }[] }
+  topFaults: { name: string; count: number }[]
+}
+export type TrendRange = 7 | 30 | 90
+
+export type AdminRefund = {
+  id: string; paymentId: string; reference: string; amount: number; reason: string; status: 'pending' | 'succeeded' | 'failed'
+  createdAt: string; method: string; paid: number; refunded: number; orderIds: string[]; repairOrderId: string | null; shops: string[]
+}
+
 export type AiAdminMetrics = {
   conversations: number
   analyses: number
@@ -96,6 +112,7 @@ export type AdminOrder = {
   sellerName: string
   sellerCity: string
   itemCount: number
+  payment: { id: string; method: string; status: string } | null
   createdAt: string
 }
 
@@ -174,6 +191,8 @@ export type AdminKnowledgeDetail = {
 
 export type AdminDispute = {
   id: string
+  customerName?: string
+  customerEmail?: string
   customerId: string
   orderId: string | null
   repairOrderId: string | null
@@ -198,6 +217,10 @@ export type DeviceTypeRef = { id: string; code: string; name: string }
 
 export const adminApi = {
   stats: () => call<AdminStats>('admin/stats'),
+  trends: (days: TrendRange) => call<AdminTrends>('admin/trends?days=' + days),
+  refunds: () => call<AdminRefund[]>('admin/refunds'),
+  resolveRefund: (id: string, status: 'succeeded' | 'failed') =>
+    call<{ id: string; status: string }>(`payments/refunds/${id}/resolve`, 'POST', { status }),
   aiMetrics: () => call<AiAdminMetrics>('ai/admin/metrics'),
 
   providers: (status?: string) =>

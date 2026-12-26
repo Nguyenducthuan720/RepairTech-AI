@@ -8,6 +8,8 @@ import type {
   ProductCompatibility,
   ServiceItem,
 } from '@/types/domain'
+import type { ShopController } from '@/hooks/useShop'
+import { InstallBooking } from '@/components/part-detail/InstallBooking'
 import { PartGalleryAndCompat } from '@/components/part-detail/PartGalleryAndCompat'
 import { ProductReviews } from '@/components/part-detail/ProductReviews'
 import { PartPurchasePanel, type BuyMode } from '@/components/part-detail/PartPurchasePanel'
@@ -16,7 +18,8 @@ interface PartDetailPageProps {
   product: Product
   models: DeviceModel[]
   ready: boolean
-  onNavigate: (route: PageRoute) => void
+  shop: ShopController
+  onNavigate: (route: PageRoute, tab?: string) => void
   onAddToCart: (product: Product) => void
 }
 
@@ -26,6 +29,7 @@ export function PartDetailPage({
   ready,
   onNavigate,
   onAddToCart,
+  shop,
 }: PartDetailPageProps) {
   const [specs, setSpecs] = useState<{ name: string; value: string }[]>([])
   const [compatibility, setCompatibility] = useState<ProductCompatibility[]>([])
@@ -43,8 +47,7 @@ export function PartDetailPage({
       catalogApi.productCompatibility(product.id).catch(() => []),
       servicesApi
         .list(new URLSearchParams({ categoryCode: product.categoryCode, productId: product.id }))
-        .then(res => res.items.sort((a, b) => Number(a.provider.isDemo) - Number(b.provider.isDemo)
-          || a.laborMax + a.inspectionFee - b.laborMax - b.inspectionFee)[0] ?? null)
+        .then(res => res.items.sort((a, b) => a.laborMax + a.inspectionFee - b.laborMax - b.inspectionFee)[0] ?? null)
         .catch(() => null),
     ]).then(([specRows, compatRows, svc]) => {
       if (!active) return
@@ -84,6 +87,8 @@ export function PartDetailPage({
           ready={ready}
           onAddToCart={() => onAddToCart(product)}
           onBookInstall={() => onNavigate('repair')}
+          install={<InstallBooking key={product.id} product={product} compatibility={compatibility} models={models} shop={shop}
+            onRequestQuote={() => onNavigate('repair')} onTrack={() => onNavigate('tracking', 'repairs')} />}
         />
       </section>
       <ProductReviews productId={product.id} />

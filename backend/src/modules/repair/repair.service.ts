@@ -16,6 +16,10 @@ import {
   InspectRepairOrderDto, RespondRecipientDto, SubmitTestResultDto,
 } from './repair.dto';
 
+const vietnamTime = (at: Date) => at.toLocaleString('vi-VN', {
+  timeZone: 'Asia/Ho_Chi_Minh', hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit', year: 'numeric',
+});
+
 export async function issueRepairWarranty(tx: Tx, repairOrderId: string, customerId: string, terms: string, months: number) {
   if (months <= 0) return;
   const existing = await tx.warranties.findFirst({ where: { repair_order_id: repairOrderId } });
@@ -417,12 +421,12 @@ export class RepairService {
       }
       await this.notifications.notify(
         customerId, 'appointment_scheduled',
-        `Đã xác nhận lịch hẹn sửa chữa vào ${startAt.toISOString()}.`,
+        `Đã xác nhận lịch hẹn sửa chữa vào ${vietnamTime(startAt)}.`,
         appt.id, tx,
       );
       await this.notifications.notify(
         tech.user_id, 'technician_assigned',
-        `Bạn được phân công lịch sửa chữa mới vào ${startAt.toISOString()}.`,
+        `Bạn được phân công lịch sửa chữa mới vào ${vietnamTime(startAt)}.`,
         repairOrder.id, tx,
       );
       return {

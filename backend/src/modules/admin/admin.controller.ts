@@ -4,7 +4,7 @@ import { AuthGuard, AuthUser, CurrentUser, Roles } from '../../middleware/auth.g
 import {
   AuditQueryDto, CreateBrandDto, CreateDeviceModelDto, CreateFaultCategoryDto,
   CreateFaultDto, CreateFaultPartMappingDto, CreateKnowledgeDocumentDto,
-  UpdateUserStatusDto, UpsertCompatibilityDto,
+  TrendsQueryDto, UpdateUserStatusDto, UpsertCompatibilityDto,
 } from './admin.dto';
 import { AdminService } from './admin.service';
 
@@ -18,6 +18,12 @@ export class AdminController {
 
   @Get('stats')
   stats() { return this.admin.stats(); }
+
+  @Get('trends')
+  trends(@Query() query: TrendsQueryDto) { return this.admin.trends(query.days); }
+
+  @Get('refunds')
+  refunds() { return this.admin.listRefunds(); }
 
   @Get('providers')
   providers(@Query('status') status?: string) { return this.admin.listProviders(status); }

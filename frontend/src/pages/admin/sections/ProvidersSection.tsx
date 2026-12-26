@@ -150,7 +150,7 @@ export function ProvidersSection({ refreshKey, onGlobalRefresh }: { refreshKey: 
                       </td>
                       <td className="py-3 px-4 whitespace-nowrap font-medium text-on-surface">{p.city}</td>
                       <td className="py-3 px-4">
-                        <div className="flex flex-wrap gap-1 text-[11px] font-medium">
+                        <div className="flex flex-wrap gap-1 text-xs font-medium">
                           {p.isSeller && <span className="px-2 py-0.5 rounded bg-surface-container text-on-surface">Bán linh kiện</span>}
                           {p.isServiceProvider && (
                             <span className="px-2 py-0.5 rounded bg-surface-container text-primary">

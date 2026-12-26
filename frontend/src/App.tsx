@@ -2,7 +2,7 @@ import { lazy, Suspense, useCallback, useEffect, useState } from 'react'
 import type { DiagnosticDraft, PageRoute, Product } from '@/types/domain'
 import type { TrackingTab } from '@/components/tracking/TrackingTimelineCard'
 import { catalogApi } from '@/lib/shop-api'
-import { fromLocation, toPath, type Place } from '@/lib/routes'
+import { ADMIN_PATH, fromLocation, toPath, type Place } from '@/lib/routes'
 import { useShop } from '@/hooks/useShop'
 import { useCatalogBootstrap } from '@/hooks/useCatalog'
 import { Header } from '@/components/layout/Header'
@@ -15,6 +15,7 @@ import { PartDetailPage } from '@/pages/PartDetailPage'
 import { CartCheckoutPage } from '@/pages/CartCheckoutPage'
 import { AiDiagnosticPage } from '@/pages/AiDiagnosticPage'
 import { PcBuildPage } from '@/pages/PcBuildPage'
+import { BuildTabs, UPGRADE_TAB, UpgradeAdvisor } from '@/pages/UpgradeAdvisor'
 import { RepairBookingPage } from '@/pages/RepairBookingPage'
 import { OrderTrackingPage } from '@/pages/OrderTrackingPage'
 import { AccountPage } from '@/pages/AccountPage'
@@ -86,6 +87,11 @@ export function App() {
   }, [])
 
   const isAdminSession = Boolean(shop.profile?.roles?.includes('admin'))
+
+  // Do not flash the storefront while an administrator's session is being restored.
+  if (!shop.ready && window.location.pathname === ADMIN_PATH) {
+    return <p role="status" className="min-h-screen grid place-items-center text-on-surface-variant">Đang tải trang quản trị…</p>
+  }
 
   if (isAdminSession && shop.profile) {
     return (
@@ -164,6 +170,7 @@ export function App() {
             product={selectedProduct}
             models={catalog.models}
             ready={shop.ready && !shop.busy}
+            shop={shop}
             onNavigate={navigate}
             onAddToCart={p => shop.add({ id: p.id, price: p.price })}
           />
@@ -186,7 +193,11 @@ export function App() {
           </div>
         )}
 
-        {route === 'pc-build' && <PcBuildPage key={visit} shop={shop} preset={buildPreset} onOpenCart={() => navigate('cart')} />}
+        {route === 'pc-build' && (place.tab === UPGRADE_TAB
+          ? <UpgradeAdvisor models={catalog.models} tabs={<BuildTabs upgrade onChange={tab => navigate('pc-build', tab)} />}
+            onSelectProduct={openProductDetail} onNavigateRepair={() => navigate('repair')} />
+          : <PcBuildPage key={visit} shop={shop} preset={buildPreset} onOpenCart={() => navigate('cart')}
+            tabs={<BuildTabs onChange={tab => navigate('pc-build', tab)} />} />)}
 
         {route === 'repair' && <RepairBookingPage models={catalog.models} shop={shop} />}
 

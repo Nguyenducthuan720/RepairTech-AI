@@ -100,7 +100,7 @@ export function UsersSection({ refreshKey, onGlobalRefresh }: { refreshKey: numb
               aria-label="Lọc theo vai trò"
               value={roleFilter}
               onChange={e => setRoleFilter(e.target.value)}
-              className="h-9 rounded-lg border border-outline-variant bg-white px-3 text-xs font-medium"
+              className="h-11 rounded-lg border border-outline-variant bg-white px-3 text-sm font-medium"
             >
               <option value="all">Mọi vai trò</option>
               <option value="admin">Quản trị viên</option>
@@ -153,7 +153,7 @@ export function UsersSection({ refreshKey, onGlobalRefresh }: { refreshKey: numb
                           u.roles.map(r => (
                             <span
                               key={r}
-                              className={`px-2 py-0.5 rounded text-[11px] font-semibold ${
+                              className={`px-2 py-0.5 rounded text-xs font-semibold ${
                                 r === 'admin'
                                   ? 'bg-primary text-on-primary'
                                   : 'bg-surface-container text-on-surface'

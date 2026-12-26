@@ -98,7 +98,14 @@ export const catalogApi = {
   deviceModels: () => call<DeviceModel[]>('device-models'),
 }
 
+export type InstallOffer = { available: false; reason: string } | {
+  available: true; providerId: string; providerName: string; city: string; addressLine: string
+  serviceName: string; laborFee: number; inspectionFee: number
+}
+
 export const servicesApi = {
+  installOffer: (productId: string, deviceModelId: string) =>
+    call<InstallOffer>(`services/install-offer?productId=${productId}&deviceModelId=${deviceModelId}`),
   types: () => call<ServiceTypeDef[]>('services/types'),
   list: (params?: URLSearchParams) =>
     call<{ total: number; items: ServiceItem[] }>('services' + (params ? '?' + params.toString() : '')),
@@ -133,7 +140,29 @@ export type ConversationDetail = {
   messages: { id: string; sender: 'user' | 'assistant'; content: string }[]
 }
 
+export type QuoteComparison = {
+  referenceLaborRange: { min: number | null; max: number | null } | null
+  evaluations: { quotationId: string; providerName: string; totalVnd: number; durationMinutes: number; warrantyTerms: string; highlights: string[] }[]
+  disclaimer: string
+}
+export type UpgradeAdvice = {
+  device: { brand: string; model: string }
+  summary: string
+  upgradeOptions: {
+    categoryCode: string; categoryName: string; compatibilityNote: string | null
+    product: { id: string; name: string; unitPrice: number }
+    installationLaborRange: { min: number; max: number; fee: number } | null
+  }[]
+  partsSubtotal: number
+  estimatedPackageTotalMin: number | null
+  estimatedPackageTotalMax: number | null
+  recommendedMaintenanceServices: string[]
+  disclaimer: string
+}
+
 export const aiApi = {
+  compareQuotes: (requestId: string) => call<QuoteComparison>(`ai/repair-requests/${requestId}/compare-quotations`, 'POST'),
+  upgradeAdvice: (body: { deviceModelId: string; goal: string; budgetVnd?: number }) => call<UpgradeAdvice>('ai/upgrade-advisor', 'POST', body),
   createConversation: (payload: { deviceModelId?: string; deviceDescription?: string }) =>
     call<{ id: string }>('ai/conversations', 'POST', payload),
   sendMessage: (conversationId: string, content: string, deviceModelId?: string, city?: string) =>
@@ -162,14 +191,29 @@ export type PaymentInitResponse = {
   replay?: boolean
 }
 
+export type PaymentDetail = {
+  id: string; method: string; amount: number; status: string; refundAllocated: number; refunded: number
+  refunds: { id: string; reference: string; amount: number; reason: string; status: string; createdAt: string }[]
+}
+
 export const paymentsApi = {
   initiate: (
     payload: { checkoutGroupId?: string; repairOrderId?: string; method: PaymentMethod },
     idempotencyKey?: string,
   ) => call<PaymentInitResponse>('payments', 'POST', payload, idempotencyKey),
+  detail: (id: string) => call<PaymentDetail>(`payments/${id}`),
+  refund: (id: string, body: { amount: number; reason: string; reference: string }) =>
+    call<{ id: string; status: string }>(`payments/${id}/refunds`, 'POST', body),
+}
+
+export type Dispute = {
+  id: string; orderId: string | null; repairOrderId: string | null; description: string; status: string; resolution: string | null; createdAt: string
 }
 
 export const trackingApi = {
+  requestReturn: (id: string, reason: string) => call(`orders/${id}/return-request`, 'POST', { reason }),
+  disputes: () => call<Dispute[]>('disputes'),
+  openDispute: (body: { orderId?: string; repairOrderId?: string; description: string }) => call('disputes', 'POST', body),
   orders: () => call<Order[]>('orders'),
   cancelOrder: (id: string) => call<Order>(`orders/${id}/cancel`, 'POST'),
   confirmDelivery: (id: string) => call<Order>(`orders/${id}/confirm-delivery`, 'POST'),
@@ -190,6 +234,10 @@ export const repairApi = {
     call<{ slots: BookingSlot[] }>(`providers/${providerId}/slots?date=${date}&durationMinutes=${durationMinutes}`),
   book: (quotationId: string, slot: BookingSlot, key: string) => call('appointments', 'POST',
     { quotationId, technicianId: slot.technicianId, startAt: slot.startAt, endAt: slot.endAt }, key),
+  bookInstall: (body: {
+    productId: string; deviceModelId: string; quantity: number; seenPrice: number; technicianId: string; startAt: string; endAt: string
+    recipient: string; phone: string; address: string; city: string; laborFee: number; inspectionFee: number
+  }, key: string) => call<{ repairOrderId: string }>('bundles/purchase-and-install', 'POST', body, key),
   cancelAppointment: (id: string) => call(`appointments/${id}/cancel`, 'POST'),
   decideOfficial: (orderId: string, approved: boolean, quotationId?: string) =>
     call(`repair-orders/${orderId}/approve-official`, 'POST', { approved, quotationId }),
@@ -246,7 +294,22 @@ export type SellerProduct = {
   onHand: number; reserved: number; available: number
 }
 type ProductInput = { name: string; description: string; price: number | null; warrantyMonths: number }
+type PriceInput = { serviceName: string; laborMin: number; laborMax: number; inspectionFee: number }
+export type WarrantyClaim = {
+  id: string; providerId: string | null; subject: string; description: string; status: string; resolution: string | null
+  customerName: string; customerPhone: string | null; createdAt: string; endsAt: string
+}
 export const sellerApi = {
+  warrantyClaims: () => call<WarrantyClaim[]>('warranty-requests'),
+  answerClaim: (id: string, status: 'accepted' | 'rejected' | 'resolved', resolution: string) =>
+    call(`warranty-requests/${id}`, 'PATCH', { status, resolution }),
+  updateStore: (id: string, body: { name: string; city: string; addressLine: string; returnPolicy?: string; specialties?: string[] }) =>
+    call(`providers/${id}`, 'PATCH', body),
+  addMember: (id: string, email: string, memberRole: 'manager' | 'staff') =>
+    call<{ userId: string }>(`providers/${id}/members`, 'POST', { email, memberRole }),
+  addTechnician: (id: string, userId: string, skills: string[]) => call(`providers/${id}/technicians`, 'POST', { userId, skills }),
+  addPrice: (id: string, body: PriceInput & { categoryId?: string; sourceRef: string }) => call(`providers/${id}/service-prices`, 'POST', body),
+  updatePrice: (id: string, priceId: string, body: PriceInput) => call(`providers/${id}/service-prices/${priceId}`, 'PATCH', body),
   products: (providerId: string) => call<SellerProduct[]>(`seller/products?providerId=${providerId}`),
   create: (body: ProductInput & { providerId: string; categoryId: string; brandId: string; sku: string; status: 'pending' }) =>
     call<{ id: string }>('products', 'POST', body),

@@ -14,13 +14,14 @@ export function DashboardPage({
 }) {
   const operatorViews = [
     ...(profile.roles?.includes('technician')
-      ? [{ id: 'technician', label: 'Kỹ thuật viên', icon: CalendarClock, providerId: '' }]
+      ? [{ id: 'technician', label: 'Kỹ thuật viên', icon: CalendarClock, providerId: '', owner: false }]
       : []),
     ...(profile.stores ?? []).map(store => ({
       id: 'store:' + store.providerId,
       label: store.name,
       icon: Store,
       providerId: store.providerId,
+      owner: store.memberRole === 'owner',
     })),
   ]
 
@@ -81,7 +82,9 @@ export function DashboardPage({
       )}
       {current.id.startsWith('store:') && (
         <StoreWorkspace
+          key={current.providerId}
           providerId={current.providerId}
+          owner={current.owner}
           refreshKey={refresh}
           onRefresh={() => setRefresh(r => r + 1)}
         />

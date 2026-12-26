@@ -3,22 +3,10 @@ import { ChevronDown, ChevronRight } from 'lucide-react'
 import { adminApi, type AdminAuditLog } from '@/lib/admin-api'
 import { ApiError } from '@/lib/shop-api'
 import {
-  AdminAlert, AdminPanel, AdminSectionHeader, EmptyState, formatDateTime, SkeletonRows,
+  AdminAlert, AdminPanel, AdminSectionHeader, describeLog, EmptyState, ENTITIES, entityLabel, formatDateTime, SkeletonRows,
 } from '@/pages/admin/components/AdminPrimitives'
 
-const ENTITY_OPTIONS = [
-  { value: '', label: 'Tất cả đối tượng' },
-  { value: 'users', label: 'Tài khoản (users)' },
-  { value: 'providers', label: 'Cửa hàng (providers)' },
-  { value: 'products', label: 'Sản phẩm (products)' },
-  { value: 'knowledge_documents', label: 'Tri thức AI (knowledge_documents)' },
-  { value: 'product_compatibility', label: 'Tương thích (product_compatibility)' },
-  { value: 'service_prices', label: 'Bảng giá công (service_prices)' },
-  { value: 'orders', label: 'Đơn hàng (orders)' },
-  { value: 'repair_orders', label: 'Đơn sửa chữa (repair_orders)' },
-  { value: 'disputes', label: 'Khiếu nại (disputes)' },
-  { value: 'ai_feedback', label: 'Phản hồi AI (ai_feedback)' },
-]
+const ENTITY_OPTIONS = [{ value: '', label: 'Tất cả đối tượng' }, ...Object.entries(ENTITIES).map(([value, label]) => ({ value, label }))]
 
 export function AuditLogsSection({ refreshKey }: { refreshKey: number }) {
   const [entity, setEntity] = useState('')
@@ -42,8 +30,8 @@ export function AuditLogsSection({ refreshKey }: { refreshKey: number }) {
   return (
     <div className="space-y-6">
       <AdminSectionHeader
-        title="Nhật ký kiểm toán (Audit Logs)"
-        description="Truy vết đầy đủ các thay đổi dữ liệu quan trọng kèm ảnh chụp trước/sau (before/after) trên PostgreSQL."
+        title="Nhật ký kiểm toán"
+        description="Mỗi thay đổi quan trọng đều được cơ sở dữ liệu tự ghi lại, gồm dữ liệu trước và sau."
       />
 
       <AdminAlert kind="error" message={err} />
@@ -56,7 +44,7 @@ export function AuditLogsSection({ refreshKey }: { refreshKey: number }) {
               aria-label="Lọc theo bảng đối tượng"
               value={entity}
               onChange={e => setEntity(e.target.value)}
-              className="h-9 rounded-lg border border-outline-variant bg-white px-3 text-xs font-medium"
+              className="h-11 rounded-lg border border-outline-variant bg-white px-3 text-sm font-medium"
             >
               {ENTITY_OPTIONS.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
             </select>
@@ -64,7 +52,7 @@ export function AuditLogsSection({ refreshKey }: { refreshKey: number }) {
               aria-label="Số dòng hiển thị"
               value={limit}
               onChange={e => setLimit(Number(e.target.value))}
-              className="h-9 rounded-lg border border-outline-variant bg-white px-3 text-xs font-medium"
+              className="h-11 rounded-lg border border-outline-variant bg-white px-3 text-sm font-medium"
             >
               <option value={25}>25 dòng</option>
               <option value={50}>50 dòng</option>
@@ -95,13 +83,13 @@ export function AuditLogsSection({ refreshKey }: { refreshKey: number }) {
                       <span className="text-outline w-4 shrink-0">
                         {hasDiff ? (isOpen ? <ChevronDown size={15} /> : <ChevronRight size={15} />) : null}
                       </span>
-                      <span className="font-mono text-xs font-semibold text-on-surface">{log.entity}</span>
-                      <span className="px-2 py-0.5 rounded bg-surface-container text-[11px] font-mono font-semibold text-primary">
-                        {log.action}
+                      <span className="font-semibold text-on-surface">{entityLabel(log.entity)}</span>
+                      <span className="text-on-surface-variant">
+                        {describeLog(log)}
                       </span>
                       {log.actorId && (
-                        <span className="font-mono text-[11px] text-on-surface-variant hidden sm:inline">
-                          actor:{log.actorId.slice(0, 8)}
+                        <span className="font-mono text-xs text-on-surface-variant hidden sm:inline">
+                          Người làm {log.actorId.slice(0, 8)}
                         </span>
                       )}
                     </div>
@@ -113,15 +101,15 @@ export function AuditLogsSection({ refreshKey }: { refreshKey: number }) {
                   {isOpen && hasDiff && (
                     <div className="px-5 pb-4 pt-2 bg-surface-container-low border-t border-outline-variant/60 grid grid-cols-1 md:grid-cols-2 gap-3">
                       <div className="rounded-lg bg-white border border-outline-variant p-3">
-                        <p className="text-[11px] font-semibold text-on-surface-variant mb-1.5">Trước thay đổi (before)</p>
-                        <pre className="text-[11px] font-mono text-on-surface overflow-x-auto max-h-48">
-                          {log.before ? JSON.stringify(log.before, null, 2) : 'null'}
+                        <p className="text-xs font-semibold text-on-surface-variant mb-1.5">Trước thay đổi</p>
+                        <pre className="text-xs font-mono text-on-surface overflow-x-auto max-h-48">
+                          {log.before ? JSON.stringify(log.before, null, 2) : 'Không có'}
                         </pre>
                       </div>
                       <div className="rounded-lg bg-white border border-outline-variant p-3">
-                        <p className="text-[11px] font-semibold text-primary mb-1.5">Sau thay đổi (after)</p>
-                        <pre className="text-[11px] font-mono text-on-surface overflow-x-auto max-h-48">
-                          {log.after ? JSON.stringify(log.after, null, 2) : 'null'}
+                        <p className="text-xs font-semibold text-primary mb-1.5">Sau thay đổi</p>
+                        <pre className="text-xs font-mono text-on-surface overflow-x-auto max-h-48">
+                          {log.after ? JSON.stringify(log.after, null, 2) : 'Không có'}
                         </pre>
                       </div>
                     </div>

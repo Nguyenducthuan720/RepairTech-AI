@@ -293,6 +293,9 @@ export class AdminService {
       include: {
         order_items: { select: { unit_price: true, quantity: true } },
         seller_profiles: { include: { providers: { select: { name: true, city: true } } } },
+        checkout_groups: { select: { payments: {
+          where: { status: { notIn: ['expired', 'failed'] } }, select: { id: true, method: true, status: true }, take: 1,
+        } } },
       },
       orderBy: { created_at: 'desc' },
       take,
@@ -319,6 +322,7 @@ export class AdminService {
         sellerName: o.seller_profiles.providers.name,
         sellerCity: o.seller_profiles.providers.city,
         itemCount: o.order_items.length,
+        payment: o.checkout_groups.payments[0] ?? null,
         createdAt: o.created_at,
       };
     });
@@ -532,6 +536,107 @@ export class AdminService {
       id: l.id, actorId: l.actor_id, entity: l.entity, action: l.action,
       before: l.before_values, after: l.after_values, createdAt: l.created_at,
     }));
+  }
+
+  /**
+   * Activity per Vietnam calendar day. Revenue counts a job on the day it was completed, which only
+   * the audit log records. Totals cover the period and the one before it, for comparison.
+   */
+  async trends(days: number) {
+    const [rows, statuses, faults] = await Promise.all([
+      this.db.$queryRaw<{
+        date: string; orders: number; repairs: number; analyses: number;
+        parts_revenue: bigint; repair_revenue: bigint;
+      }[]>`
+        WITH span AS (SELECT (now() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date AS today),
+        days AS (SELECT generate_series(today - ${days * 2 - 1}::int, today, interval '1 day')::date AS day FROM span),
+        since AS (SELECT min(day)::timestamp AT TIME ZONE 'Asia/Ho_Chi_Minh' AS at FROM days),
+        done AS (
+          SELECT DISTINCT ON (l.entity, l.after_values->>'id') l.entity, (l.after_values->>'id')::uuid AS id,
+                 (l.created_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date AS day
+          FROM audit_logs l, since
+          WHERE l.entity IN ('orders','repair_orders') AND l.created_at >= since.at
+            AND l.after_values->>'status'='completed' AND l.before_values->>'status' IS DISTINCT FROM 'completed'
+          ORDER BY l.entity, l.after_values->>'id', l.created_at
+        ),
+        parts AS (
+          SELECT d.day, sum(o.shipping_fee - o.discount + (
+            SELECT coalesce(sum(i.unit_price * i.quantity), 0) FROM order_items i WHERE i.order_id=o.id))::bigint AS total
+          FROM done d JOIN orders o ON o.id=d.id WHERE d.entity='orders' GROUP BY 1
+        ),
+        work AS (
+          SELECT d.day, sum(i.unit_price * i.quantity)::bigint AS total
+          FROM done d JOIN repair_order_items i ON i.repair_order_id=d.id WHERE d.entity='repair_orders' GROUP BY 1
+        ),
+        made AS (
+          SELECT 'orders' AS kind, (created_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date AS day, count(*)::int AS n
+            FROM orders, since WHERE created_at >= since.at GROUP BY 2
+          UNION ALL SELECT 'repairs', (created_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date, count(*)::int
+            FROM repair_orders, since WHERE created_at >= since.at GROUP BY 2
+          UNION ALL SELECT 'analyses', (created_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date, count(*)::int
+            FROM ai_analyses, since WHERE created_at >= since.at GROUP BY 2
+        )
+        SELECT to_char(d.day, 'YYYY-MM-DD') AS date,
+          coalesce((SELECT n FROM made m WHERE m.day=d.day AND kind='orders'), 0) AS orders,
+          coalesce((SELECT n FROM made m WHERE m.day=d.day AND kind='repairs'), 0) AS repairs,
+          coalesce((SELECT n FROM made m WHERE m.day=d.day AND kind='analyses'), 0) AS analyses,
+          coalesce(p.total, 0) AS parts_revenue, coalesce(w.total, 0) AS repair_revenue
+        FROM days d LEFT JOIN parts p USING (day) LEFT JOIN work w USING (day) ORDER BY d.day`,
+      this.db.$queryRaw<{ kind: string; status: string; count: number }[]>`
+        WITH since AS (SELECT ((now() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date - ${days - 1}::int)::timestamp
+          AT TIME ZONE 'Asia/Ho_Chi_Minh' AS at)
+        SELECT 'orders' AS kind, status, count(*)::int AS count FROM orders, since WHERE created_at >= since.at GROUP BY 2
+        UNION ALL
+        SELECT 'repairs', status, count(*)::int FROM repair_orders, since WHERE created_at >= since.at GROUP BY 2
+        ORDER BY 3 DESC, 2`,
+      this.db.$queryRaw<{ name: string; count: number }[]>`
+        SELECT f.name, count(DISTINCT r.analysis_id)::int AS count
+        FROM ai_recommendations r JOIN faults f ON f.id=r.fault_id JOIN ai_analyses a ON a.id=r.analysis_id
+        WHERE a.created_at >= ((now() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date - ${days - 1}::int)::timestamp
+          AT TIME ZONE 'Asia/Ho_Chi_Minh'
+        GROUP BY f.id, f.name ORDER BY 2 DESC, 1 LIMIT 6`,
+    ]);
+    const daily = rows.map(r => ({
+      date: r.date, orders: r.orders, repairs: r.repairs, analyses: r.analyses,
+      partsRevenue: asMoney(r.parts_revenue) ?? 0, repairRevenue: asMoney(r.repair_revenue) ?? 0,
+    }));
+    const sum = (part: typeof daily) => part.reduce((t, d) => ({
+      orders: t.orders + d.orders, repairs: t.repairs + d.repairs, analyses: t.analyses + d.analyses,
+      revenue: t.revenue + d.partsRevenue + d.repairRevenue,
+    }), { orders: 0, repairs: 0, analyses: 0, revenue: 0 });
+    return {
+      days, daily: daily.slice(-days), totals: sum(daily.slice(-days)), previous: sum(daily.slice(0, -days)),
+      statuses: {
+        orders: statuses.filter(s => s.kind === 'orders').map(({ status, count }) => ({ status, count })),
+        repairs: statuses.filter(s => s.kind === 'repairs').map(({ status, count }) => ({ status, count })),
+      },
+      topFaults: faults,
+    };
+  }
+
+  async listRefunds() {
+    const rows = await this.db.refunds.findMany({
+      include: { payments: { include: {
+        checkout_groups: { include: { orders: { include: { seller_profiles: { include: { providers: { select: { name: true } } } } } } } },
+        repair_orders: true,
+      } } },
+      orderBy: { created_at: 'desc' },
+      take: 200,
+    });
+    const providerIds = rows.map(r => r.payments.repair_orders?.provider_id).filter((id): id is string => Boolean(id));
+    const shops = new Map((await this.db.providers.findMany({
+      where: { id: { in: providerIds } }, select: { id: true, name: true },
+    })).map(p => [p.id, p.name]));
+    return rows.map(r => {
+      const repair = r.payments.repair_orders;
+      const orders = r.payments.checkout_groups?.orders ?? [];
+      return {
+        id: r.id, paymentId: r.payment_id, reference: r.reference, amount: asMoney(r.amount), reason: r.reason,
+        status: r.status, createdAt: r.created_at, method: r.payments.method, paid: asMoney(r.payments.amount),
+        refunded: asMoney(r.payments.refunded), orderIds: orders.map(o => o.id), repairOrderId: repair?.id ?? null,
+        shops: repair ? [shops.get(repair.provider_id) ?? ''] : orders.map(o => o.seller_profiles.providers.name),
+      };
+    });
   }
 
   async stats() {

@@ -94,6 +94,8 @@ Invariants: the AI never produces SKUs, prices or stock and never writes transac
 ### Frontend
 
 - There is no router or state library. `App.tsx` switches on a `Place` value (`src/lib/routes.ts` maps each page to a Vietnamese path such as `/linh-kien` or `/chan-doan`) and passes the `useShop` controller (session, cart, checkout) down as props. Move between pages with `go`/`navigate` so the address, refresh and Back stay correct. Admin accounts get `AdminPortal` in place of the storefront.
+- Admin sections have addresses too: `/quan-tri?muc=<section>`. The overview reads `GET admin/trends?days=7|30|90`, which counts revenue on the Vietnam-calendar day a job became `completed` (from `audit_logs`).
+- Charts are hand-built in `components/ui/Charts.tsx` with the `chart-1`/`chart-2` tokens, a pair checked for colour blindness; do not add a chart library or other series colours.
 - Model selectors use `components/ui/ModelPicker.tsx`; `device_models` holds about 1,900 rows, so do not render them in a `<select>`.
 - All requests go through `call()` in `src/lib/shop-api.ts`. The access token stays in memory; the refresh token is an httpOnly cookie handled by `/auth/browser/*`, which requires the `X-RepairTech: web` header.
 - Colours come only from the tokens: board green is the brand surface, `primary` the action colour on white, and `tag` yellow is reserved for the main action on green. Do not add raw `red-*`/`blue-*` classes.

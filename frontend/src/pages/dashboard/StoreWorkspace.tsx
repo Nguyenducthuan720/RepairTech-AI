@@ -1,11 +1,14 @@
-import { useEffect, useState, type FormEvent } from 'react'
-import { Wrench } from 'lucide-react'
+import { useEffect, useState } from 'react'
 import { ApiError, call, money, repairApi, trackingApi } from '@/lib/shop-api'
 import { QuoteForm } from '@/components/repair/QuoteForm'
 import type { RepairOrderSummary, RepairRequestSummary } from '@/types/domain'
 import { Button } from '@/components/ui/button'
 import { SellerProducts } from '@/pages/dashboard/SellerProducts'
-import { AdminAlert, AdminPanel, EmptyState, formatDate, SkeletonRows, StatusBadge } from '@/pages/admin/components/AdminPrimitives'
+import { ServicePrices } from '@/pages/dashboard/ServicePrices'
+import { ShopOrders, type SellerOrder } from '@/pages/dashboard/ShopOrders'
+import { StoreProfile } from '@/pages/dashboard/StoreProfile'
+import { WarrantyClaims } from '@/pages/dashboard/WarrantyClaims'
+import { AdminAlert, AdminPanel, EmptyState, SkeletonRows, StatusBadge } from '@/pages/admin/components/AdminPrimitives'
 
 type StoreStats = {
   providerId: string
@@ -16,7 +19,11 @@ type StoreStats = {
   lowStockAlerts: { id: string; name: string; sku: string; available: number }[]
 }
 
-type ProviderDetail = {
+export type ProviderDetail = {
+  isSeller: boolean
+  isServiceProvider: boolean
+  returnPolicy: string | null
+  specialties: string[]
   id: string
   name: string
   city: string
@@ -33,28 +40,14 @@ type ProviderDetail = {
   }[]
 }
 
-type SellerOrder = {
-  id: string
-  providerId: string
-  status: string
-  total?: number
-  createdAt: string
-  payment: { method: string; status: string } | null
-}
-
-const NEXT_ORDER_STATUS: Record<string, { next: string; label: string }> = {
-  pending: { next: 'confirmed', label: 'Xác nhận đơn' },
-  confirmed: { next: 'processing', label: 'Đóng gói' },
-  processing: { next: 'shipping', label: 'Giao vận chuyển' },
-  shipping: { next: 'delivered', label: 'Xác nhận đã giao' },
-}
-
 export function StoreWorkspace({
   providerId,
+  owner,
   refreshKey,
   onRefresh,
 }: {
   providerId: string
+  owner: boolean
   refreshKey: number
   onRefresh: () => void
 }) {
@@ -63,15 +56,11 @@ export function StoreWorkspace({
   const [orders, setOrders] = useState<SellerOrder[]>([])
   const [requests, setRequests] = useState<RepairRequestSummary[]>([])
   const [repairs, setRepairs] = useState<RepairOrderSummary[]>([])
-  const [tab, setTab] = useState<'work' | 'products' | 'prices'>('work')
+  const [tab, setTab] = useState<'work' | 'products' | 'warranty' | 'prices' | 'store'>('work')
   const [quoting, setQuoting] = useState('')
   const [busyId, setBusyId] = useState('')
   const [notice, setNotice] = useState('')
   const [err, setErr] = useState('')
-  const [newName, setNewName] = useState('')
-  const [newMin, setNewMin] = useState('200000')
-  const [newMax, setNewMax] = useState('350000')
-  const [newInsp, setNewInsp] = useState('0')
 
   useEffect(() => {
     let active = true
@@ -98,21 +87,6 @@ export function StoreWorkspace({
     return () => { active = false }
   }, [providerId, refreshKey])
 
-  async function advanceOrder(orderId: string, nextStatus: string) {
-    setBusyId(orderId)
-    setNotice('')
-    setErr('')
-    try {
-      await call(`seller/orders/${orderId}/status`, 'POST', { status: nextStatus })
-      setNotice(`Đã cập nhật đơn #${orderId.slice(0, 8).toUpperCase()}.`)
-      onRefresh()
-    } catch (e) {
-      setErr(e instanceof ApiError ? e.message : 'Không cập nhật được trạng thái đơn hàng.')
-    } finally {
-      setBusyId('')
-    }
-  }
-
   async function act(id: string, work: () => Promise<unknown>, message: string) {
     setBusyId(id)
     setNotice('')
@@ -131,30 +105,6 @@ export function StoreWorkspace({
 
   const dueInCash = repairs.filter(r => r.status === 'awaiting_settlement' && r.payment?.method === 'cash' && r.payment.status === 'unpaid')
 
-  async function handleAddTariff(e: FormEvent) {
-    e.preventDefault()
-    if (!newName.trim()) return
-    setBusyId('add-tariff')
-    setNotice('')
-    setErr('')
-    try {
-      await call(`providers/${providerId}/service-prices`, 'POST', {
-        serviceName: newName.trim(),
-        laborMin: Number(newMin),
-        laborMax: Number(newMax),
-        inspectionFee: Number(newInsp),
-        sourceRef: 'Bảng giá do cửa hàng nhập',
-      })
-      setNewName('')
-      setNotice('Đã thêm hạng mục bảng giá công sửa chữa cho cửa hàng.')
-      onRefresh()
-    } catch (e) {
-      setErr(e instanceof ApiError ? e.message : 'Không thêm được bảng giá.')
-    } finally {
-      setBusyId('')
-    }
-  }
-
   if (err && !stats) return <AdminAlert kind="error" message={err} />
   if (!stats) return <AdminPanel><SkeletonRows rows={5} /></AdminPanel>
 
@@ -171,7 +121,7 @@ export function StoreWorkspace({
       <AdminAlert kind="error" message={err} />
 
       <div role="group" aria-label="Khu vực quản lý" className="flex overflow-x-auto border-b border-outline-variant">
-        {([['work', 'Đơn và yêu cầu'], ['products', 'Sản phẩm'], ['prices', 'Bảng giá công']] as const).map(([id, label]) =>
+        {([['work', 'Đơn và yêu cầu'], ['products', 'Sản phẩm'], ['warranty', 'Bảo hành' + (stats.pendingWarrantyClaims ? ` (${stats.pendingWarrantyClaims})` : '')], ['prices', 'Bảng giá công'], ['store', 'Cửa hàng']] as const).map(([id, label]) =>
           <button key={id} type="button" aria-pressed={tab === id} onClick={() => setTab(id)}
             className="px-4 h-12 whitespace-nowrap font-medium text-on-surface-variant border-b-[3px] border-transparent hover:text-primary aria-pressed:text-primary aria-pressed:font-semibold aria-pressed:border-primary">{label}</button>)}
       </div>
@@ -197,95 +147,12 @@ export function StoreWorkspace({
 
       </>}
 
-      {tab === 'prices' && <AdminPanel
-        title={`Bảng giá công sửa chữa (${detail?.servicePrices.length ?? 0} hạng mục)`}
-        subtitle={detail?.addressLine}
-        toolbar={<span className="inline-flex items-center gap-1.5 text-xs font-medium text-primary"><Wrench size={14} /> Giá công áp dụng trực tiếp</span>}
-      >
-        <div className="overflow-x-auto">
-          <table className="w-full text-sm border-collapse">
-            <thead>
-              <tr className="bg-surface-container-low text-left text-xs text-on-surface-variant border-b border-outline-variant">
-                <th className="py-2.5 px-4 font-semibold">Hạng mục dịch vụ</th>
-                <th className="py-2.5 px-4 font-semibold">Nhóm</th>
-                <th className="py-2.5 px-4 font-semibold">Khung tiền công</th>
-                <th className="py-2.5 px-4 font-semibold">Phí kiểm tra</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-outline-variant/60">
-              {(detail?.servicePrices ?? []).map(sp => (
-                <tr key={sp.id} className="hover:bg-surface-container-low/50">
-                  <td className="py-2.5 px-4 font-medium">{sp.serviceName}</td>
-                  <td className="py-2.5 px-4 font-mono text-xs text-on-surface-variant">{sp.categoryCode ?? 'DICH_VU_LE'}</td>
-                  <td className="py-2.5 px-4 tabular-nums font-semibold text-primary whitespace-nowrap">
-                    {money(sp.laborMin)} – {money(sp.laborMax)}
-                  </td>
-                  <td className="py-2.5 px-4 tabular-nums text-on-surface-variant">
-                    {sp.inspectionFee ? money(sp.inspectionFee) : 'Miễn phí'}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-        <form onSubmit={handleAddTariff} className="p-4 border-t border-outline-variant bg-surface-container-low grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end">
-          <label className="sm:col-span-5 text-xs font-semibold flex flex-col gap-1">
-            Thêm hạng mục mới
-            <input required value={newName} onChange={e => setNewName(e.target.value)} placeholder="VD: Thay bản lề laptop gaming"
-              className="h-11 rounded-lg border border-slate-300 bg-white px-3 text-sm font-normal" />
-          </label>
-          <label className="sm:col-span-2 text-xs font-semibold flex flex-col gap-1">
-            Công tối thiểu
-            <input type="number" min={0} step={10000} value={newMin} onChange={e => setNewMin(e.target.value)}
-              className="h-11 rounded-lg border border-slate-300 bg-white px-2.5 text-sm tabular-nums font-normal" />
-          </label>
-          <label className="sm:col-span-2 text-xs font-semibold flex flex-col gap-1">
-            Công tối đa
-            <input type="number" min={0} step={10000} value={newMax} onChange={e => setNewMax(e.target.value)}
-              className="h-11 rounded-lg border border-slate-300 bg-white px-2.5 text-sm tabular-nums font-normal" />
-          </label>
-          <label className="sm:col-span-1 text-xs font-semibold flex flex-col gap-1">
-            Kiểm tra
-            <input type="number" min={0} step={10000} value={newInsp} onChange={e => setNewInsp(e.target.value)}
-              className="h-11 rounded-lg border border-slate-300 bg-white px-2 text-sm tabular-nums font-normal" />
-          </label>
-          <div className="sm:col-span-2">
-            <Button type="submit" size="sm" className="w-full h-11" disabled={busyId === 'add-tariff'}>Thêm giá</Button>
-          </div>
-        </form>
-      </AdminPanel>}
+      {tab === 'warranty' && <WarrantyClaims providerId={providerId} onChanged={onRefresh} />}
+      {tab === 'prices' && detail && <ServicePrices detail={detail} onChanged={onRefresh} />}
+      {tab === 'store' && detail && <StoreProfile key={providerId} detail={detail} owner={owner} onChanged={onRefresh} />}
 
-      {tab === 'work' && <><div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-        <AdminPanel title={`Đơn linh kiện cửa hàng (${orders.length})`}>
-          {orders.length === 0 ? (
-            <EmptyState title="Chưa có đơn linh kiện" hint="Đơn đặt mua linh kiện thuộc cửa hàng sẽ xuất hiện tại đây." />
-          ) : (
-            <ul className="divide-y divide-outline-variant/60">
-              {orders.slice(0, 12).map(o => {
-                // An online order is confirmed by the payment gateway, not by the shop.
-                const step = o.status === 'pending' && o.payment?.method !== 'cod' ? undefined : NEXT_ORDER_STATUS[o.status]
-                return (
-                  <li key={o.id} className="flex flex-wrap gap-3 justify-between items-center px-5 py-3.5 text-sm">
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <span className="font-mono font-semibold text-xs">#{o.id.slice(0, 8).toUpperCase()}</span>
-                        <StatusBadge status={o.status} />
-                      </div>
-                      <p className="text-xs text-on-surface-variant mt-1">
-                        {formatDate(o.createdAt)}{o.total != null ? ` · ${money(o.total)}` : ''}
-                      </p>
-                    </div>
-                    {step && (
-                      <Button size="sm" variant="outline" disabled={busyId === o.id} onClick={() => advanceOrder(o.id, step.next)}>
-                        {step.label}
-                      </Button>
-                    )}
-                  </li>
-                )
-              })}
-            </ul>
-          )}
-        </AdminPanel>
+      {tab === 'work' && <><div className="grid gap-5">
+        <ShopOrders orders={orders} onChanged={onRefresh} />
 
         <AdminPanel title={`Yêu cầu sửa chữa (${requests.length})`}>
           {requests.length === 0 ? (

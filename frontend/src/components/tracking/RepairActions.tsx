@@ -2,6 +2,8 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { ApiError, money, paymentsApi, repairApi } from '@/lib/shop-api'
 import type { BookingSlot, Quotation, RepairOrderSummary, RepairRequestSummary } from '@/types/domain'
 import { Button } from '@/components/ui/button'
+import { QuoteComparison } from './QuoteComparison'
+import { ConfirmAction } from '@/components/ui/ConfirmAction'
 
 /** Runs one API action, then reloads the page data. Resolves false when the action failed. */
 export type RunAction = (work: () => Promise<unknown>, notice: string) => Promise<boolean>
@@ -10,21 +12,6 @@ const zone = { timeZone: 'Asia/Ho_Chi_Minh' } as const
 const dateTime = new Intl.DateTimeFormat('vi-VN', { ...zone, dateStyle: 'short', timeStyle: 'short' })
 const time = new Intl.DateTimeFormat('vi-VN', { ...zone, timeStyle: 'short' })
 const vietnamDay = (daysAhead: number) => new Date(Date.now() + 7 * 3_600_000 + daysAhead * 86_400_000).toISOString().slice(0, 10)
-
-function ConfirmAction({ label, question, confirmLabel, busy, onConfirm }: {
-  label: string; question: string; confirmLabel: string; busy: boolean; onConfirm: () => void
-}) {
-  const [asking, setAsking] = useState(false)
-  if (!asking) return <Button variant="ghost" className="h-12 text-base text-error hover:bg-rose-50 hover:text-error"
-    disabled={busy} onClick={() => setAsking(true)}>{label}</Button>
-  return <div role="group" aria-label={label} className="w-full rounded-xl bg-rose-50 p-4">
-    <p>{question}</p>
-    <div className="flex flex-wrap gap-3 mt-3">
-      <Button variant="danger" className="h-12 text-base" disabled={busy} onClick={() => { setAsking(false); onConfirm() }}>{confirmLabel}</Button>
-      <Button variant="outline" className="h-12 text-base" onClick={() => setAsking(false)}>Quay lại</Button>
-    </div>
-  </div>
-}
 
 function QuoteCard({ quote, shop, children }: { quote: Quotation; shop?: string; children?: ReactNode }) {
   return <section className="rounded-xl border border-slate-200 p-4 sm:p-5 space-y-3">
@@ -93,14 +80,14 @@ function RequestActions({ request, busy, run }: { request: RepairRequestSummary;
   if (!['requested', 'quoted'].includes(request.status)) return null
   return <div className="space-y-4">
     {accepted ? <QuoteCard quote={accepted} shop={shop(accepted)}><SlotPicker quote={accepted} busy={busy} run={run}/></QuoteCard>
-      : open.length ? open.map(q => <QuoteCard key={q.id} quote={q} shop={shop(q)}>
+      : open.length ? <>{open.length > 1 && <QuoteComparison requestId={request.id}/>}{open.map(q => <QuoteCard key={q.id} quote={q} shop={shop(q)}>
         <div className="flex flex-wrap gap-3">
           <Button className="h-12 text-base" disabled={busy}
             onClick={() => run(() => repairApi.acceptQuote(q.id), 'Đã chọn báo giá. Hãy chọn giờ hẹn.')}>Chọn báo giá này</Button>
           <Button variant="outline" className="h-12 text-base" disabled={busy}
             onClick={() => run(() => repairApi.rejectQuote(q.id), 'Đã từ chối báo giá.')}>Từ chối</Button>
         </div>
-      </QuoteCard>)
+      </QuoteCard>)}</>
       : <p className="text-on-surface-variant">{request.recipients.length
         ? `Đã gửi tới ${request.recipients.length} cửa hàng. Báo giá sẽ hiện ở đây.`
         : 'Chưa có cửa hàng nào ở khu vực này nhận yêu cầu.'}</p>}

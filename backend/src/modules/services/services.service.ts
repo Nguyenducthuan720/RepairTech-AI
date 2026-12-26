@@ -145,12 +145,15 @@ export class ServicesCatalogService {
     };
 
     if (query.productId) {
-      const [part] = await this.db.$queryRaw<{ category: string; device?: string }[]>`
-        SELECT p.category_code AS category, lower(s.value) AS device
-        FROM catalog p LEFT JOIN product_specifications s ON s.product_id=p.id AND s.name='Thiết bị'
+      const [part] = await this.db.$queryRaw<{ category: string; device?: string; providerId: string }[]>`
+        SELECT p.category_code AS category, lower(s.value) AS device, o.provider_id AS "providerId"
+        FROM catalog p JOIN products o ON o.id=p.id LEFT JOIN product_specifications s ON s.product_id=p.id AND s.name='Thiết bị'
         WHERE p.id=${query.productId}::uuid`;
       if (!part) throw new NotFoundException('Không tìm thấy sản phẩm trong kho');
-      const rates = await serviceRates(this.db, { categories: [part.category], device: part.device, city: query.city });
+      // Only the shop that sells the part can fit it in one order, so other shops' prices would mislead.
+      const rates = await serviceRates(this.db, {
+        providerId: part.providerId, categories: [part.category], device: part.device, city: query.city,
+      });
       where.id = { in: (rates[part.category] ?? []).map(r => r.servicePriceId) };
     }
     const [rows, total] = await Promise.all([
@@ -194,6 +197,38 @@ export class ServicesCatalogService {
           isDemo: s.service_profiles.providers.is_demo,
         },
       })),
+    };
+  }
+
+  /** What the purchase+install bundle would charge, chosen the same way as the bundle itself. */
+  async installOffer(productId: string, deviceModelId: string) {
+    const [product, model, fit] = await Promise.all([
+      this.db.products.findFirst({
+        where: { id: productId, status: 'published' },
+        include: { categories: true, seller_profiles: { include: { providers: { include: { service_profiles: {
+          include: { technicians: { where: { active: true }, select: { id: true }, take: 1 } },
+        } } } } } },
+      }),
+      this.db.device_models.findUnique({ where: { id: deviceModelId }, include: { device_types: true } }),
+      this.db.product_compatibility.findUnique({
+        where: { product_id_device_model_id: { product_id: productId, device_model_id: deviceModelId } },
+      }),
+    ]);
+    if (!product || !model) throw new NotFoundException('Không tìm thấy linh kiện hoặc model thiết bị');
+    const shop = product.seller_profiles.providers;
+    const none = (reason: string) => ({ available: false as const, reason });
+    if (fit?.status !== 'verified') return none('Linh kiện chưa được xác minh tương thích với máy này. Hãy gửi yêu cầu để thợ kiểm tra trước.');
+    if (shop.status !== 'verified' || !shop.service_profiles?.technicians.length) {
+      return none('Cửa hàng bán linh kiện này chưa nhận lắp đặt.');
+    }
+    const code = product.categories.code;
+    const rate = (await serviceRates(this.db, {
+      providerId: shop.id, categories: [code], device: model.device_types.code,
+    }))[code]?.[0];
+    if (!rate) return none('Cửa hàng chưa có giá lắp cho loại máy này. Hãy gửi yêu cầu để nhận báo giá.');
+    return {
+      available: true as const, providerId: shop.id, providerName: shop.name, city: shop.city, addressLine: shop.address_line,
+      serviceName: rate.serviceName, laborFee: rate.min, inspectionFee: rate.fee,
     };
   }
 

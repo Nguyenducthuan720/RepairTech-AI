@@ -1,4 +1,5 @@
-import { CalendarCheck, PackageCheck, ShoppingCart, Store, Wrench } from 'lucide-react'
+import type { ReactNode } from 'react'
+import { PackageCheck, ShoppingCart, Store, Wrench } from 'lucide-react'
 import { money } from '@/lib/shop-api'
 import type { Product, ServiceItem } from '@/types/domain'
 import { Badge } from '@/components/ui/Badge'
@@ -15,6 +16,7 @@ interface PartPurchasePanelProps {
   ready: boolean
   onAddToCart: () => void
   onBookInstall: () => void
+  install: ReactNode
 }
 
 export function PartPurchasePanel({
@@ -26,6 +28,7 @@ export function PartPurchasePanel({
   ready,
   onAddToCart,
   onBookInstall,
+  install,
 }: PartPurchasePanelProps) {
   const inStock = product.available > 0
   const hasPrice = product.price !== null
@@ -111,11 +114,11 @@ export function PartPurchasePanel({
                 <span className="text-xs text-on-surface-variant">
                   {installService
                     ? `${installService.provider.name} · ${installService.serviceName}${installService.provider.isDemo ? ' · Giá demo' : ''}`
-                    : 'Đặt lịch kỹ thuật viên kiểm tra và lắp đặt'}
+                    : 'Giá lắp tùy theo model máy của bạn'}
                 </span>
               </div>
               <span className="font-headline text-base font-bold text-primary tabular-nums">
-                {bundledEstimate ?? 'Cần báo giá'}
+                {bundledEstimate ?? (hasPrice ? 'Chọn máy để xem giá' : 'Cần báo giá')}
               </span>
             </div>
           </label>
@@ -123,21 +126,13 @@ export function PartPurchasePanel({
       </div>
 
       {/* Action Buttons */}
-      <div className="flex flex-wrap items-center gap-3 pt-1">
+      {buyMode === 'with_tech' && inStock && hasPrice ? install : <div className="flex flex-wrap items-center gap-3 pt-1">
         <Button
           type="button"
           disabled={!ready || !inStock || !hasPrice}
-          onClick={buyMode === 'with_tech' ? onBookInstall : onAddToCart}
+          onClick={onAddToCart}
           className="flex-1 min-w-60 h-13 text-base"
         >
-          {buyMode === 'with_tech' ? (
-            <>
-              <CalendarCheck size={17} aria-hidden="true" />
-              <span className="tabular-nums">
-                Đặt lịch lắp
-              </span>
-            </>
-          ) : (
             <>
               <ShoppingCart size={17} aria-hidden="true" />
               <span className="tabular-nums">
@@ -148,13 +143,12 @@ export function PartPurchasePanel({
                     : `Thêm vào giỏ · ${money(product.price)}`}
               </span>
             </>
-          )}
         </Button>
 
         <Button type="button" variant="secondary" onClick={onBookInstall} className="h-13 text-base">
           <span>Đặt lịch sửa</span>
         </Button>
-      </div>
+      </div>}
 
       {/* Technical Specs Grid */}
       <div className="border-t border-outline-variant pt-5 flex flex-col gap-3">

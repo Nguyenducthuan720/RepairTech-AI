@@ -7,6 +7,7 @@ import { adminApi, type AdminAuditLog, type AdminStats, type AiAdminMetrics } fr
 import { ApiError, type Profile } from '@/lib/shop-api'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
+import { ADMIN_PATH } from '@/lib/routes'
 import { AdminAlert } from '@/pages/admin/components/AdminPrimitives'
 import { OverviewSection, type AdminSectionId } from '@/pages/admin/sections/OverviewSection'
 import { ProvidersSection } from '@/pages/admin/sections/ProvidersSection'
@@ -47,7 +48,7 @@ const NAV_GROUPS: NavGroup[] = [
   {
     heading: 'Trí tuệ nhân tạo & Dữ liệu',
     items: [
-      { id: 'knowledge', label: 'Kho tri thức AI (RAG)', icon: BookOpenText, badge: s => s?.knowledgeDocuments.draft || undefined },
+      { id: 'knowledge', label: 'Kho tri thức AI', icon: BookOpenText, badge: s => s?.knowledgeDocuments.draft || undefined },
       { id: 'catalog-compat', label: 'Thiết bị & Tương thích', icon: Wrench },
     ],
   },
@@ -66,11 +67,18 @@ const SECTION_LABELS: Record<AdminSectionId, string> = {
   products: 'Kiểm duyệt linh kiện',
   orders: 'Đơn hàng & Sửa chữa',
   disputes: 'Khiếu nại & Tranh chấp',
-  knowledge: 'Kho tri thức AI (RAG)',
+  knowledge: 'Kho tri thức AI',
   'catalog-compat': 'Thiết bị & Tương thích',
   users: 'Tài khoản & Phân quyền',
   audit: 'Nhật ký kiểm toán',
 }
+
+/** Each section has an address, so refresh and Back keep the admin's place. */
+const sectionFromAddress = (): AdminSectionId => {
+  const id = new URLSearchParams(window.location.search).get('muc') ?? ''
+  return id in SECTION_LABELS ? id as AdminSectionId : 'overview'
+}
+const address = (id: AdminSectionId) => ADMIN_PATH + (id === 'overview' ? '' : '?muc=' + id)
 
 export function AdminPortal({
   profile,
@@ -79,7 +87,7 @@ export function AdminPortal({
   profile: Profile
   onSignOut: () => void
 }) {
-  const [section, setSection] = useState<AdminSectionId>('overview')
+  const [section, setSection] = useState<AdminSectionId>(sectionFromAddress)
   const [mobileNavOpen, setMobileNavOpen] = useState(false)
   const [refreshKey, setRefreshKey] = useState(0)
   const [stats, setStats] = useState<AdminStats | null>(null)
@@ -110,8 +118,16 @@ export function AdminPortal({
     return () => { active = false }
   }, [refreshKey])
 
+  useEffect(() => {
+    window.history.replaceState(null, '', address(section))
+    const onPop = () => { setSection(sectionFromAddress()); setMobileNavOpen(false) }
+    window.addEventListener('popstate', onPop)
+    return () => window.removeEventListener('popstate', onPop)
+  }, [])
+
   const triggerRefresh = () => setRefreshKey(k => k + 1)
   const selectSection = (next: AdminSectionId) => {
+    if (next !== section) window.history.pushState(null, '', address(next))
     setSection(next)
     setMobileNavOpen(false)
     window.scrollTo({ top: 0 })
@@ -127,14 +143,14 @@ export function AdminPortal({
           </span>
           <div className="min-w-0">
             <p className="text-sm font-bold tracking-[-0.02em] text-on-surface truncate">RepairTech Admin</p>
-            <p className="text-[11px] text-on-surface-variant truncate">Trung tâm quản trị hệ thống</p>
+            <p className="text-xs text-on-surface-variant truncate">Quản trị hệ thống</p>
           </div>
         </div>
         <button
           type="button"
           aria-label="Đóng thanh điều hướng"
           onClick={() => setMobileNavOpen(false)}
-          className="lg:hidden p-1.5 rounded-lg text-on-surface-variant hover:bg-surface-container"
+          className="lg:hidden grid size-11 place-items-center rounded-lg text-on-surface-variant hover:bg-surface-container"
         >
           <X size={18} />
         </button>
@@ -144,7 +160,7 @@ export function AdminPortal({
       <nav aria-label="Danh mục quản trị" className="flex-1 overflow-y-auto px-3 py-4 space-y-5">
         {NAV_GROUPS.map(group => (
           <div key={group.heading} className="space-y-1">
-            <p className="px-2.5 text-[11px] font-semibold text-on-surface-variant">{group.heading}</p>
+            <p className="px-2.5 text-xs font-semibold text-on-surface-variant">{group.heading}</p>
             {group.items.map(item => {
               const Icon = item.icon
               const active = section === item.id
@@ -156,7 +172,7 @@ export function AdminPortal({
                   aria-current={active ? 'page' : undefined}
                   onClick={() => selectSection(item.id)}
                   className={cn(
-                    'w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg text-sm font-medium transition-colors',
+                    'w-full flex items-center justify-between gap-2 px-2.5 min-h-11 rounded-lg text-sm font-medium transition-colors',
                     active
                       ? 'bg-primary text-on-primary font-semibold'
                       : 'text-on-surface hover:bg-surface-container',
@@ -169,7 +185,7 @@ export function AdminPortal({
                   {badgeCount != null && badgeCount > 0 && (
                     <span
                       className={cn(
-                        'px-1.5 py-0.5 rounded-full text-[11px] font-semibold tabular-nums shrink-0',
+                        'px-1.5 py-0.5 rounded-full text-xs font-semibold tabular-nums shrink-0',
                         active
                           ? 'bg-white/20 text-on-primary'
                           : 'bg-tertiary-container text-on-tertiary-container',
@@ -189,9 +205,9 @@ export function AdminPortal({
       <div className="p-3 border-t border-outline-variant space-y-2 shrink-0 bg-surface-container-low/60">
         <div className="px-2.5 py-2 rounded-lg bg-surface-container-lowest border border-outline-variant">
           <p className="text-xs font-semibold text-on-surface truncate">{profile.fullName}</p>
-          <p className="text-[11px] text-on-surface-variant truncate">{profile.email}</p>
+          <p className="text-xs text-on-surface-variant truncate">{profile.email}</p>
         </div>
-        <Button variant="outline" size="sm" className="w-full justify-start text-error border-error/30 hover:border-error hover:text-error" onClick={onSignOut}>
+        <Button variant="outline" className="h-11 w-full justify-start text-error border-error/30 hover:border-error hover:text-error" onClick={onSignOut}>
           <LogOut size={14} /> Đăng xuất
         </Button>
       </div>
@@ -224,7 +240,7 @@ export function AdminPortal({
               type="button"
               aria-label="Mở danh mục quản trị"
               onClick={() => setMobileNavOpen(true)}
-              className="lg:hidden inline-flex items-center justify-center w-9 h-9 rounded-lg border border-outline-variant text-on-surface hover:bg-surface-container-low"
+              className="lg:hidden inline-flex items-center justify-center size-11 rounded-lg border border-outline-variant text-on-surface hover:bg-surface-container-low"
             >
               <Menu size={18} />
             </button>
@@ -236,11 +252,8 @@ export function AdminPortal({
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
-            <Button size="sm" variant="outline" onClick={triggerRefresh}>
+            <Button variant="outline" className="h-11" aria-label="Làm mới" onClick={triggerRefresh}>
               <RefreshCw size={14} /> <span className="hidden sm:inline">Làm mới</span>
-            </Button>
-            <Button size="sm" variant="outline" onClick={onSignOut} className="text-error border-error/30 hover:border-error hover:text-error">
-              <LogOut size={14} /> <span className="hidden sm:inline">Đăng xuất</span>
             </Button>
           </div>
         </header>
@@ -255,12 +268,13 @@ export function AdminPortal({
               aiMetrics={aiMetrics}
               recentLogs={recentLogs}
               loading={bootLoading}
+              refreshKey={refreshKey}
               onJump={selectSection}
             />
           )}
           {section === 'providers' && <ProvidersSection refreshKey={refreshKey} onGlobalRefresh={triggerRefresh} />}
           {section === 'products' && <ProductsSection refreshKey={refreshKey} onGlobalRefresh={triggerRefresh} />}
-          {section === 'orders' && <OrdersRepairsSection refreshKey={refreshKey} />}
+          {section === 'orders' && <OrdersRepairsSection refreshKey={refreshKey} onGlobalRefresh={triggerRefresh} />}
           {section === 'disputes' && <DisputesSection refreshKey={refreshKey} onGlobalRefresh={triggerRefresh} />}
           {section === 'knowledge' && <AiKnowledgeSection refreshKey={refreshKey} onGlobalRefresh={triggerRefresh} />}
           {section === 'catalog-compat' && <CatalogCompatSection refreshKey={refreshKey} onGlobalRefresh={triggerRefresh} />}

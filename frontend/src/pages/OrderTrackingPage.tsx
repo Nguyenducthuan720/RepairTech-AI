@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { ArrowRight, LogIn, Package, RefreshCw, Search, ShieldCheck, Wrench } from 'lucide-react'
-import { ApiError, trackingApi, type Order } from '@/lib/shop-api'
+import { ApiError, trackingApi, type Dispute, type Order } from '@/lib/shop-api'
 import type { PageRoute, RepairOrderSummary, RepairRequestSummary, WarrantyItem } from '@/types/domain'
 import type { ShopController } from '@/hooks/useShop'
 import { Button } from '@/components/ui/button'
@@ -24,6 +24,7 @@ export function OrderTrackingPage({ shop, onNavigate, initialTab, initialOrderId
   const [repairs, setRepairs] = useState<RepairOrderSummary[]>([])
   const [requests, setRequests] = useState<RepairRequestSummary[]>([])
   const [warranties, setWarranties] = useState<WarrantyItem[]>([])
+  const [disputes, setDisputes] = useState<Dispute[]>([])
   const [expanded, setExpanded] = useState(initialOrderId)
   const [query, setQuery] = useState('')
   const [status, setStatus] = useState('')
@@ -40,8 +41,8 @@ export function OrderTrackingPage({ shop, onNavigate, initialTab, initialOrderId
     const request = ++generation.current
     setBusy(true)
     setError('')
-    const [ord, ro, rq, wr] = await Promise.allSettled([
-      trackingApi.orders(), trackingApi.repairOrders(), trackingApi.repairRequests(), trackingApi.warranties(),
+    const [ord, ro, rq, wr, ds] = await Promise.allSettled([
+      trackingApi.orders(), trackingApi.repairOrders(), trackingApi.repairRequests(), trackingApi.warranties(), trackingApi.disputes(),
     ])
     if (request !== generation.current) return
     const failed: string[] = []
@@ -54,6 +55,8 @@ export function OrderTrackingPage({ shop, onNavigate, initialTab, initialOrderId
     else failed.push('yêu cầu sửa chữa')
     if (wr.status === 'fulfilled') setWarranties(wr.value)
     else failed.push('phiếu bảo hành')
+    if (ds.status === 'fulfilled') setDisputes(ds.value)
+    else failed.push('khiếu nại')
     if (failed.length) setError('Không tải được ' + failed.join(', ') + '. Hãy thử làm mới.')
     setBusy(false)
   }
@@ -175,7 +178,7 @@ export function OrderTrackingPage({ shop, onNavigate, initialTab, initialOrderId
           {busy && !counts[tab] ? <div role="status" className="shop-sheet">Đang tải dữ liệu…</div>
             : error && !counts[tab] ? null
             : tab === 'orders' ? <>
-              {filtered.slice(0,limit).map(o => <TrackingTimelineCard key={o.id} order={o} expanded={o.id === expanded}
+              {filtered.slice(0,limit).map(o => <TrackingTimelineCard key={o.id} order={o} run={run} disputes={disputes.filter(d => d.orderId === o.id)} expanded={o.id === expanded}
                 onToggle={() => setExpanded(o.id === expanded ? undefined : o.id)} busy={busy}
                 onAction={action => setPending({ id: o.id, action })}/>)}
               {filtered.length > limit && <Button variant="outline" className="h-12 self-center text-base" onClick={() => setLimit(n => n+10)}>Xem thêm đơn hàng</Button>}
@@ -194,7 +197,7 @@ export function OrderTrackingPage({ shop, onNavigate, initialTab, initialOrderId
                   <Button className="h-12 text-base" onClick={() => onNavigate('repair')}>Đặt lịch mới</Button>
                 </div>
               </div>
-              {history.map(({repair,request,entry}) => <RepairTimeline key={entry.id} repair={repair} request={request} busy={busy} run={run}/>)}
+              {history.map(({repair,request,entry}) => <RepairTimeline key={entry.id} repair={repair} request={request} disputes={disputes.filter(d => d.repairOrderId === repair?.id)} busy={busy} run={run}/>)}
             </> : <ElectronicWarrantyCard warranties={warranties} busy={busy} onSubmitClaim={claim}/>}
         </div>}
       <dialog ref={dialog} onCancel={() => setPending(undefined)} aria-labelledby="order-confirm"

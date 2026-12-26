@@ -112,3 +112,9 @@ export class AuditQueryDto {
   @ApiPropertyOptional({ default: 50 }) @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(200)
   limit = 50;
 }
+
+export class TrendsQueryDto {
+  @ApiPropertyOptional({ enum: [7, 30, 90], default: 30 })
+  @IsOptional() @Type(() => Number) @IsIn([7, 30, 90])
+  days = 30;
+}

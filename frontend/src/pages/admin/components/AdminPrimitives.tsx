@@ -43,6 +43,8 @@ const STATUS_STYLES: Record<string, { label: string; tone: string }> = {
   awaiting_settlement: { label: 'Chờ thanh toán', tone: 'bg-tertiary-container text-on-tertiary-container' },
   requested: { label: 'Mới gửi', tone: 'bg-tertiary-container text-on-tertiary-container' },
   quoted: { label: 'Đã báo giá', tone: 'bg-tertiary-container text-on-tertiary-container' },
+  sent: { label: 'Đã gửi khách', tone: 'bg-tertiary-container text-on-tertiary-container' },
+  in_progress: { label: 'Đang thực hiện', tone: 'bg-tertiary-container text-on-tertiary-container' },
   unknown: { label: 'Chưa xác minh', tone: 'bg-surface-container text-on-surface-variant' },
 
   locked: { label: 'Đã khóa', tone: 'bg-error-container text-on-error-container' },
@@ -52,8 +54,39 @@ const STATUS_STYLES: Record<string, { label: string; tone: string }> = {
   cancelled: { label: 'Đã hủy', tone: 'bg-error-container text-on-error-container' },
   open: { label: 'Mới mở', tone: 'bg-error-container text-on-error-container' },
 
+  delivery_failed: { label: 'Giao không thành công', tone: 'bg-error-container text-on-error-container' },
+  return_requested: { label: 'Khách xin trả hàng', tone: 'bg-error-container text-on-error-container' },
+  returned: { label: 'Đã trả hàng', tone: 'bg-surface-container-high text-on-surface-variant' },
+  paid: { label: 'Đã thu tiền', tone: 'bg-secondary-container text-on-secondary-container' },
+  unpaid: { label: 'Chưa thu tiền', tone: 'bg-tertiary-container text-on-tertiary-container' },
+  refund_pending: { label: 'Đang hoàn tiền', tone: 'bg-tertiary-container text-on-tertiary-container' },
+  refunded: { label: 'Đã hoàn tiền', tone: 'bg-surface-container-high text-on-surface-variant' },
+  succeeded: { label: 'Đã hoàn tiền', tone: 'bg-secondary-container text-on-secondary-container' },
+  failed: { label: 'Không hoàn được', tone: 'bg-error-container text-on-error-container' },
+  accepted: { label: 'Đã tiếp nhận', tone: 'bg-tertiary-container text-on-tertiary-container' },
+
+  expired: { label: 'Hết hạn', tone: 'bg-surface-container-high text-on-surface-variant' },
+  superseded: { label: 'Đã thay bằng bản mới', tone: 'bg-surface-container-high text-on-surface-variant' },
+  reconciliation_required: { label: 'Cần đối soát', tone: 'bg-error-container text-on-error-container' },
   archived: { label: 'Đã lưu trữ', tone: 'bg-surface-container-high text-on-surface-variant' },
   closed: { label: 'Đã đóng', tone: 'bg-surface-container-high text-on-surface-variant' },
+}
+
+export const statusLabel = (status: string) => STATUS_STYLES[status]?.label ?? status
+
+export const ENTITIES: Record<string, string> = {
+  users: 'Tài khoản', user_roles: 'Vai trò', providers: 'Cửa hàng', provider_members: 'Nhân sự cửa hàng', products: 'Linh kiện',
+  inventories: 'Tồn kho', orders: 'Đơn linh kiện', quotations: 'Báo giá', quotation_items: 'Mục báo giá', appointments: 'Lịch hẹn',
+  repair_orders: 'Đơn sửa chữa', repair_change_requests: 'Phát sinh', payments: 'Thanh toán', payment_transactions: 'Giao dịch',
+  refunds: 'Hoàn tiền', product_reviews: 'Đánh giá linh kiện', service_reviews: 'Đánh giá dịch vụ', ai_feedback: 'Phản hồi AI',
+}
+const ACTIONS: Record<string, string> = { INSERT: 'Tạo mới', UPDATE: 'Cập nhật', DELETE: 'Xóa', HELPFUL: 'Hữu ích', NOT_HELPFUL: 'Chưa hữu ích' }
+export const entityLabel = (entity: string) => ENTITIES[entity] ?? entity
+/** Says what a log row changed, with the new status when it has one. */
+export function describeLog(log: { action: string; before: Record<string, unknown> | null; after: Record<string, unknown> | null }) {
+  const next = log.after?.status
+  const changed = typeof next === 'string' && next !== log.before?.status
+  return (ACTIONS[log.action] ?? log.action) + (changed ? ' · ' + statusLabel(next) : '')
 }
 
 export function StatusBadge({ status, label }: { status: string; label?: string }) {
@@ -139,7 +172,7 @@ export function FilterChips<T extends string>({
             onClick={() => onChange(opt.value)}
             aria-pressed={active}
             className={cn(
-              'px-3 py-1.5 rounded-md text-xs font-semibold transition-colors',
+              'px-3 min-h-10 rounded-md text-sm font-semibold transition-colors',
               active
                 ? 'bg-surface-container-lowest text-primary border border-outline-variant'
                 : 'text-on-surface-variant hover:text-on-surface border border-transparent',
@@ -147,7 +180,7 @@ export function FilterChips<T extends string>({
           >
             {opt.label}
             {opt.count != null && (
-              <span className="ml-1.5 text-[11px] tabular-nums opacity-80">({opt.count})</span>
+              <span className="ml-1.5 text-xs tabular-nums opacity-80">({opt.count})</span>
             )}
           </button>
         )

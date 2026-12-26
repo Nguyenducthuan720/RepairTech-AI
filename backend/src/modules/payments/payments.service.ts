@@ -15,6 +15,9 @@ export interface InitiatePaymentInput {
   method: 'cod' | 'cash' | 'vnpay_sandbox';
 }
 
+// Cash changes hands at delivery, so it can still be recorded when the customer returns the goods later.
+const handedOver = ['delivered', 'completed', 'return_requested', 'returned'];
+
 @Injectable()
 export class PaymentsService {
   constructor(
@@ -293,7 +296,7 @@ export class PaymentsService {
       if (payment.status === 'paid') return { id: payment.id, status: 'paid' };
       if (payment.status !== 'unpaid' ||
           (payment.repair_orders && payment.repair_orders.status !== 'awaiting_settlement') ||
-          (payment.checkout_groups && (!orders.length || orders.some(o => !['delivered', 'completed'].includes(o.status))))) {
+          (payment.checkout_groups && (!orders.length || orders.some(o => !handedOver.includes(o.status))))) {
         throw new ConflictException('Chưa đủ điều kiện xác nhận thu tiền');
       }
 

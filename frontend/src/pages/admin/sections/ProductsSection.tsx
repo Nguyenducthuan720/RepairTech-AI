@@ -198,7 +198,7 @@ export function ProductsSection({ refreshKey, onGlobalRefresh }: { refreshKey: n
                         <img
                           src={partImageUrl(p)}
                           alt=""
-                          className="w-9 h-9 rounded-lg border border-outline-variant object-cover bg-white shrink-0"
+                          className="w-9 h-11 rounded-lg border border-outline-variant object-cover bg-white shrink-0"
                         />
                         <div className="min-w-0">
                           <p className="font-medium text-on-surface truncate max-w-sm">{p.name}</p>

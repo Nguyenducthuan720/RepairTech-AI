@@ -17,7 +17,7 @@ export const SERVICE_TYPES = [
 export type ServiceTypeCode = (typeof SERVICE_TYPES)[number];
 
 export class ServicesCatalogQueryDto {
-  @ApiPropertyOptional({ description: 'Tra công lắp theo mã sản phẩm trong kho' })
+  @ApiPropertyOptional({ description: 'Tra công lắp của cửa hàng đang bán sản phẩm này' })
   @IsOptional() @IsUUID()
   productId?: string;
 
@@ -68,6 +68,14 @@ export class BookServiceDto {
   @ApiPropertyOptional({ type: [String], description: 'Danh sách providerId muốn nhận báo giá nếu không chọn 1 servicePriceId' })
   @IsOptional() @IsArray() @ArrayMaxSize(10) @IsUUID('4', { each: true })
   providerIds?: string[];
+}
+
+export class InstallOfferQueryDto {
+  @ApiProperty() @IsUUID()
+  productId!: string;
+
+  @ApiProperty() @IsUUID()
+  deviceModelId!: string;
 }
 
 export class PcBuildItemDto {

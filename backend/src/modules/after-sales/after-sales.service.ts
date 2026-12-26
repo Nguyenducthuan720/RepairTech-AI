@@ -12,6 +12,13 @@ export class AfterSalesService {
     private readonly notifications: NotificationsService,
   ) {}
 
+  private async people(ids: string[]) {
+    const rows = await this.db.users.findMany({
+      where: { id: { in: [...new Set(ids)] } }, select: { id: true, full_name: true, email: true, phone: true },
+    });
+    return new Map(rows.map(u => [u.id, u]));
+  }
+
   async listWarranties(customerId: string) {
     const rows = await this.db.warranties.findMany({
       where: { customer_id: customerId },
@@ -65,10 +72,20 @@ export class AfterSalesService {
                 : []),
             ],
           },
+      include: { warranties: { include: {
+        order_items: { select: { provider_id: true, order_id: true, product_name: true, sku: true } },
+        repair_orders: { select: { provider_id: true, repair_requests: { select: { device_description: true } } } },
+      } } },
       orderBy: { created_at: 'desc' },
     });
+    const people = await this.people(rows.map(r => r.customer_id));
     return rows.map(r => ({
       id: r.id, warrantyId: r.warranty_id, customerId: r.customer_id,
+      providerId: r.warranties.order_items?.provider_id ?? r.warranties.repair_orders?.provider_id ?? null,
+      subject: r.warranties.order_items?.product_name ?? r.warranties.repair_orders?.repair_requests.device_description ?? '',
+      orderId: r.warranties.order_items?.order_id ?? null, repairOrderId: r.warranties.repair_order_id,
+      endsAt: r.warranties.ends_at,
+      customerName: people.get(r.customer_id)?.full_name ?? '', customerPhone: people.get(r.customer_id)?.phone ?? null,
       description: r.description, status: r.status, resolution: r.resolution, createdAt: r.created_at,
     }));
   }
@@ -94,7 +111,7 @@ export class AfterSalesService {
       });
       await this.notifications.notify(
         req.customer_id, 'warranty_updated',
-        `Yêu cầu bảo hành của bạn đã chuyển trạng thái: ${status}.`,
+        `Yêu cầu bảo hành của bạn: ${{ accepted: 'đã được tiếp nhận', rejected: 'bị từ chối', resolved: 'đã xử lý xong' }[status]}.`,
         updated.id, tx,
       );
       return { id: updated.id, status: updated.status, resolution: updated.resolution };
@@ -225,7 +242,9 @@ export class AfterSalesService {
       where: isAdmin ? {} : { customer_id: userId },
       orderBy: { created_at: 'desc' },
     });
+    const people = isAdmin ? await this.people(rows.map(d => d.customer_id)) : undefined;
     return rows.map(d => ({
+      ...(people ? { customerName: people.get(d.customer_id)?.full_name, customerEmail: people.get(d.customer_id)?.email } : {}),
       id: d.id, customerId: d.customer_id, orderId: d.order_id, repairOrderId: d.repair_order_id,
       description: d.description, status: d.status, resolution: d.resolution, createdAt: d.created_at,
     }));
@@ -246,7 +265,7 @@ export class AfterSalesService {
       });
       await this.notifications.notify(
         existing.customer_id, 'dispute_updated',
-        `Khiếu nại của bạn đã được cập nhật trạng thái: ${status}.`,
+        `Khiếu nại của bạn ${{ investigating: 'đang được xác minh', resolved: 'đã được giải quyết', closed: 'đã đóng' }[status]}.`,
         updated.id, tx,
       );
       return { id: updated.id, status: updated.status, resolution: updated.resolution };

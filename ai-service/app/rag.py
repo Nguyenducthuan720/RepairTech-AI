@@ -12,6 +12,7 @@ from google.genai import types
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from .database import reader_url
+from .followup import fixed, ruled_out, still_broken, tried
 
 PROMPT_VERSION = "repairtech-rag-v2.1"
 ALLOWED_CATEGORIES = {
@@ -96,6 +97,8 @@ class DiagnoseRequest(BaseModel):
     device_model: str | None = Field(default=None, max_length=120)
     device_description: str | None = Field(default=None, max_length=200)
     known_faults: list[FaultOptionRef] = Field(default_factory=list)
+    # Faults of the last analysis. Empty: only questions were asked. None: this is the first message.
+    suggested_faults: list[str] | None = Field(default=None, max_length=10)
     top_k: int = Field(default=5, ge=1, le=10)
 
     @field_validator("messages")
@@ -525,6 +528,37 @@ def card_answer(card, topic, device, started):
     }
 
 
+def unresolved(req, messages, started):
+    """The suggested checks did not help, so repeating them is useless. The API offers a new part or a repair."""
+    if req.suggested_faults is None or messages[-1]["sender"] != "user":
+        return None
+    latest = messages[-1]["content"]
+    base = {
+        "modelVersion": "local-followup", "promptVersion": PROMPT_VERSION,
+        "latencyMs": int((time.perf_counter() - started) * 1000),
+        "needMoreInformation": True, "questions": [], "deviceModel": None, "symptoms": [], "possibleFaults": [],
+        "sources": [], "safetyWarning": None, "requiresPhysicalInspection": True,
+    }
+    if fixed(latest) and not topic_for([messages[-1]], req.device_kind):
+        return {**base, "resolved": True,
+                "summary": "Mừng là máy đã hoạt động lại. Nếu lỗi quay lại, bạn nhắn tiếp ở đây nhé."}
+    remaining = still_broken(latest)
+    # When only questions were asked so far, "vẫn bị" is an answer, not a failed attempt.
+    if remaining is None or (not req.suggested_faults and not tried(latest)):
+        return None
+    earlier = topic_for(messages[:-1], req.device_kind)
+    now = topic_for([{"sender": "user", "content": remaining}], req.device_kind)
+    # Another symptom is a new problem and still deserves its own checks.
+    if now and now[1] not in {*req.suggested_faults, *([earlier[1]] if earlier else [])}:
+        return None
+    return {
+        **base,
+        "summary": "Các bước kiểm tra chưa khắc phục được lỗi.", "unresolved": True,
+        "topicFault": (now or earlier or [None, None])[1],
+        "ruledOut": ruled_out([m["content"] for m in messages if m["sender"] == "user"]),
+    }
+
+
 def diagnose(req: DiagnoseRequest) -> dict:
     started = time.perf_counter()
     sanitized_messages = [
@@ -551,6 +585,9 @@ def diagnose(req: DiagnoseRequest) -> dict:
             req = req.model_copy(update={"device_kind": "laptop"})
         elif re.search(r"\b(?:pc|desktop|may ban|may tinh ban)\b", label):
             req = req.model_copy(update={"device_kind": "pc"})
+    follow_up = unresolved(req, sanitized_messages, started)
+    if follow_up:
+        return follow_up
     topic = topic_for(sanitized_messages, req.device_kind)
     try:
         if os.getenv("AI_DATABASE_URL"):

@@ -139,6 +139,88 @@ describe('AI assistant cases', () => {
     expect(await db.ai_messages.count({ where: { ai_conversations: { user_id: who.id } } })).toBe(1);
   }, 20000);
 
+  const unresolved = (change: object = {}) => ({ ...reply({ modelVersion: 'local-followup', needMoreInformation: true,
+    possibleFaults: [], sources: [], summary: 'x' }), unresolved: true, topicFault: null, ruledOut: [], ...change });
+  const fault = (faultCode: string | null, partCategoryCode: string | null = null) =>
+    reply({ possibleFaults: [{ faultCode, partCategoryCode, priority: 'HIGH', description: 'Kiểm tra', sourceIds: [chunk] }] });
+  const codes = (body: { recommendations: { categoryCode: string | null }[] }) => body.recommendations.map(r => r.categoryCode).sort();
+
+  it('offers a new part or a repair when the suggested checks failed', async () => {
+    const who = await user('Đã thử vẫn lỗi');
+    const say = await talk(who);
+    answers(fault('CHARGING_ISSUE'));
+    await say('Laptop không nhận sạc').expect(201);
+    answers(unresolved());
+    const { body } = await say('Đã thử hết mà vẫn không được').expect(201);
+    expect(sent()).toMatchObject({ suggested_faults: ['CHARGING_ISSUE'] });
+    expect(body).toMatchObject({ unresolved: true, needMoreInformation: false, inspectionItems: [] });
+    expect(codes(body)).toEqual(['CHARGER', 'LAPTOP_BATTERY']);
+    expect(body.summary).toMatch(/1\. Thay mới: [\s\S]*2\. Đặt lịch sửa chữa/);
+    const battery = body.recommendations.find((r: { categoryCode: string }) => r.categoryCode === 'LAPTOP_BATTERY');
+    expect(battery).toMatchObject({ laborEstimateMin: 160000, laborEstimateMax: 240000, product: null, totalEstimateMin: null });
+
+    // The customer then swaps the charger. It must not be offered again, even in later turns.
+    answers(unresolved({ ruledOut: ['CHARGER'] }));
+    expect(codes((await say('Đã mua sạc mới mà vẫn không được').expect(201)).body)).toEqual(['LAPTOP_BATTERY']);
+    answers(unresolved());
+    const last = (await say('Vẫn không được').expect(201)).body;
+    expect(codes(last)).toEqual(['LAPTOP_BATTERY']);
+
+    const { body: created } = await toRequest(who, last.analysisId, city).expect(201);
+    const saved = await db.repair_requests.findUniqueOrThrow({ where: { id: created.id } });
+    expect(saved.symptoms).toContain('Khách đã tự kiểm tra nhưng chưa khắc phục được');
+    expect(saved.symptoms).toContain('Đã mua sạc mới mà vẫn không được');
+  }, 30000);
+
+  it('offers only a repair when no part is linked to the fault or every part was swapped', async () => {
+    for (const [code, ruledOut] of [['WIFI_CONNECTIVITY', []], ['MEMORY_FAILURE', ['RAM']]] as const) {
+      const say = await talk(await user('Chỉ đặt lịch'));
+      answers(fault(code));
+      await say('Máy bị lỗi').expect(201);
+      answers(unresolved({ ruledOut }));
+      const { body } = await say('Vẫn không được').expect(201);
+      expect(codes(body)).toEqual([null]);
+      expect(body.summary).toContain('Đặt lịch sửa chữa');
+      expect(body.summary).not.toContain('Thay mới');
+      expect(body.referenceParts).toEqual([]);
+      expect(body.analysisId).toBeTruthy();
+    }
+  }, 30000);
+
+  it('never offers desktop parts for a laptop or laptop parts for a PC', async () => {
+    for (const [device, code] of [['Laptop', 'CHARGER'], ['PC', 'PSU']]) {
+      const say = await talk(await user('Đúng loại máy'), device);
+      answers(fault('PSU_POWER_FAILURE'));
+      await say('Máy không lên nguồn').expect(201);
+      answers(unresolved());
+      expect(codes((await say('Vẫn không được').expect(201)).body)).toEqual([code]);
+    }
+  }, 30000);
+
+  it('closes politely when the customer reports success', async () => {
+    const who = await user('Đã sửa được');
+    const say = await talk(who);
+    answers(fault('CHARGING_ISSUE'));
+    await say('Laptop không nhận sạc').expect(201);
+    answers({ ...unresolved({ summary: 'Mừng là máy đã hoạt động lại.' }), unresolved: undefined, resolved: true });
+    expect((await say('Sạc được rồi').expect(201)).body).toMatchObject({ resolved: true, needMoreInformation: false });
+    expect(await db.ai_analyses.count({ where: { user_id: who.id } })).toBe(1);
+  }, 20000);
+
+  it('suggests a booking when earlier turns only asked questions', async () => {
+    const who = await user('Chưa có phân tích');
+    const say = await talk(who);
+    answers(reply({ needMoreInformation: true, possibleFaults: [], sources: [], questions: ['Model nào?'] }));
+    await say('Máy lạ lắm').expect(201);
+    expect(sent()).not.toHaveProperty('suggested_faults');
+    answers(unresolved());
+    const { body } = await say('Đã thử hết mà vẫn không được').expect(201);
+    expect(sent()).toMatchObject({ suggested_faults: [] });
+    expect(body).toMatchObject({ unresolved: true });
+    expect(body.analysisId).toBeUndefined();
+    expect(await db.ai_analyses.count({ where: { user_id: who.id } })).toBe(0);
+  }, 20000);
+
   it('sends the technician the customer\'s words once, without contact details', async () => {
     const who = await user('Khách gửi yêu cầu');
     const say = await talk(who);

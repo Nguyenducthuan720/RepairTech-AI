@@ -1,6 +1,8 @@
-import { lazy, Suspense, useState } from 'react'
-import type { PageRoute, Product } from '@/types/domain'
-import type { DiagnosticDraft } from '@/components/home/DiagnosticQuickForm'
+import { lazy, Suspense, useCallback, useEffect, useState } from 'react'
+import type { DiagnosticDraft, PageRoute, Product } from '@/types/domain'
+import type { TrackingTab } from '@/components/tracking/TrackingTimelineCard'
+import { catalogApi } from '@/lib/shop-api'
+import { fromLocation, toPath, type Place } from '@/lib/routes'
 import { useShop } from '@/hooks/useShop'
 import { useCatalogBootstrap } from '@/hooks/useCatalog'
 import { Header } from '@/components/layout/Header'
@@ -15,6 +17,7 @@ import { AiDiagnosticPage } from '@/pages/AiDiagnosticPage'
 import { PcBuildPage } from '@/pages/PcBuildPage'
 import { RepairBookingPage } from '@/pages/RepairBookingPage'
 import { OrderTrackingPage } from '@/pages/OrderTrackingPage'
+import { AccountPage } from '@/pages/AccountPage'
 import { DashboardPage } from '@/pages/DashboardPage'
 
 const AdminPortal = lazy(() =>
@@ -22,42 +25,65 @@ const AdminPortal = lazy(() =>
 )
 
 export function App() {
-  const [route, setRoute] = useState<PageRoute>('home')
+  const [place, setPlace] = useState<Place>(fromLocation)
+  const { route } = place
   const shop = useShop()
   const catalog = useCatalogBootstrap()
   const [selectedProduct, setSelectedProduct] = useState<Product>()
+  const [missing, setMissing] = useState(false)
   const [fromDiagnosis, setFromDiagnosis] = useState(false)
-  const [storeCategory, setStoreCategory] = useState('')
   const [aiDraft, setAiDraft] = useState<DiagnosticDraft | null>(null)
+  const [buildPreset, setBuildPreset] = useState<{ purpose: string; budget: number }>()
+  const [visit, setVisit] = useState(0)
 
-  const [trackingTab, setTrackingTab] = useState<'orders' | 'repairs'>('orders')
-  const [orderId, setOrderId] = useState<string>()
-  const navigate = (next: PageRoute, tab: 'orders' | 'repairs' = 'orders', id?: string) => {
-    if (next === 'tracking') {
-      setTrackingTab(tab)
-      setOrderId(id)
-    }
+  const leave = (next: PageRoute) => {
     shop.dismissToast()
-    if (next !== 'part-detail') setFromDiagnosis(false)
+    if (next !== 'part-detail' && next !== 'ai') setFromDiagnosis(false)
     if (next !== 'ai') setAiDraft(null)
-    setRoute(next)
-    window.scrollTo({ top: 0, behavior: 'smooth' })
+    if (next !== 'pc-build') setBuildPreset(undefined)
   }
+
+  const go = (next: Place) => {
+    leave(next.route)
+    window.history.pushState(null, '', toPath(next))
+    setPlace(next)
+    setVisit(n => n + 1)
+    window.scrollTo({ top: 0, behavior: 'instant' })
+  }
+  const navigate = (next: PageRoute, tab?: string, orderId?: string) => go({ route: next, tab, orderId })
+
+  useEffect(() => {
+    const onPop = () => {
+      const next = fromLocation()
+      leave(next.route)
+      setPlace(next)
+      setVisit(n => n + 1)
+    }
+    window.addEventListener('popstate', onPop)
+    return () => window.removeEventListener('popstate', onPop)
+  }, [])
+
+  // A product page opened from its address has only the id.
+  useEffect(() => {
+    if (route !== 'part-detail' || !place.productId || selectedProduct?.id === place.productId) return
+    let active = true
+    setMissing(false)
+    catalogApi.productDetail(place.productId)
+      .then(p => { if (active) setSelectedProduct(p) })
+      .catch(() => { if (active) setMissing(true) })
+    return () => { active = false }
+  }, [route, place.productId, selectedProduct?.id])
 
   const openProductDetail = (product: Product) => {
     setSelectedProduct(product)
-    navigate('part-detail')
+    go({ route: 'part-detail', productId: product.id })
   }
-
-  const browseCategory = (categoryCode: string) => {
-    setStoreCategory(categoryCode)
-    navigate('store')
-  }
-
-  const startAiWithDraft = (draft: DiagnosticDraft) => {
-    setAiDraft(draft)
-    navigate('ai')
-  }
+  const browseCategory = (category: string) => go({ route: 'store', category })
+  const rememberStore = useCallback((category: string, query: string) => {
+    const next: Place = { route: 'store', category, query }
+    window.history.replaceState(null, '', toPath(next))
+    setPlace(next)
+  }, [])
 
   const isAdminSession = Boolean(shop.profile?.roles?.includes('admin'))
 
@@ -69,7 +95,7 @@ export function App() {
           profile={shop.profile}
           onSignOut={() => {
             shop.signOut()
-            setRoute('home')
+            navigate('home')
           }}
         />
       </Suspense>
@@ -78,7 +104,8 @@ export function App() {
 
   return (
     <div className="min-h-screen flex flex-col bg-surface text-on-surface">
-      <Header route={route} onNavigate={navigate} shop={shop} />
+      <Header route={route} query={place.query ?? ''} onNavigate={navigate} shop={shop}
+        onSearch={query => go({ route: 'store', query })} onSelectProduct={openProductDetail} />
 
       <main className="flex-1">
         {route === 'dashboard' && shop.profile && (
@@ -88,37 +115,48 @@ export function App() {
             onExitToStore={() => navigate('home')}
           />
         )}
-        {(route === 'home' || (route === 'dashboard' && !shop.profile)) && (
+        {route === 'dashboard' && !shop.profile && <AccountPage shop={shop} onTab={() => {}} onNavigate={navigate} />}
+
+        {route === 'home' && (
           <HomePage
+            categories={catalog.categories}
             featured={catalog.featured}
             totalProducts={catalog.totalProducts}
-            modelCount={catalog.models.length}
             onNavigate={navigate}
             onSelectProduct={openProductDetail}
             onQuickAdd={p => shop.add({ id: p.id, price: p.price })}
             onBrowseCategory={browseCategory}
-            onStartAiWithDraft={startAiWithDraft}
+            onBuild={(purpose, budget) => { go({ route: 'pc-build' }); setBuildPreset({ purpose, budget }) }}
+            onAsk={draft => { go({ route: 'ai' }); setAiDraft(draft) }}
           />
         )}
+
+        {route === 'account' && <AccountPage shop={shop} tab={place.tab} onTab={tab => navigate('account', tab)} onNavigate={navigate} />}
 
         {route === 'store' && (
           <PartsStorePage
-            onHome={() => navigate('home')}
+            key={visit}
             models={catalog.models}
             categories={catalog.categories}
             totalCatalogProducts={catalog.totalProducts}
-            initialCategory={storeCategory}
+            initialCategory={place.category}
+            initialQuery={place.query}
+            onPlace={rememberStore}
             revision={catalog.revision}
             onSelectProduct={openProductDetail}
             onQuickAdd={p => shop.add({ id: p.id, price: p.price })}
-            onOpenAi={() => navigate('ai')}
+            onOpenAi={question => { go({ route: 'ai' }); if (question) setAiDraft({ deviceType: 'laptop', model: '', symptom: question }) }}
           />
         )}
 
-        {route === 'part-detail' && selectedProduct && (
+        {route === 'part-detail' && selectedProduct?.id !== place.productId && <div className="shop-page text-center py-20" role="status">
+          {missing ? <><h1 className="shop-title">Không tìm thấy linh kiện</h1>
+            <button type="button" className="mt-4 py-2 font-semibold text-primary hover:underline" onClick={() => navigate('store')}>Xem linh kiện khác</button></> : 'Đang tải linh kiện…'}
+        </div>}
+        {route === 'part-detail' && selectedProduct && selectedProduct.id === place.productId && (
           <>
-          {fromDiagnosis && <div className="max-w-[1280px] mx-auto px-6 pt-5">
-            <button type="button" onClick={() => navigate('ai')} className="text-primary font-semibold hover:underline">
+          {fromDiagnosis && <div className="max-w-[1280px] mx-auto px-4 sm:px-6 pt-5">
+            <button type="button" onClick={() => navigate('ai')} className="py-2 text-primary font-semibold hover:underline">
               ← Quay lại kết quả chẩn đoán
             </button>
           </div>}
@@ -148,16 +186,17 @@ export function App() {
           </div>
         )}
 
-        {route === 'pc-build' && <PcBuildPage shop={shop} onOpenCart={() => navigate('cart')} />}
+        {route === 'pc-build' && <PcBuildPage key={visit} shop={shop} preset={buildPreset} onOpenCart={() => navigate('cart')} />}
 
         {route === 'repair' && <RepairBookingPage models={catalog.models} shop={shop} />}
 
-        {route === 'tracking' && <OrderTrackingPage key={shop.profile?.id} shop={shop} onNavigate={navigate} initialTab={trackingTab} initialOrderId={orderId} />}
+        {route === 'tracking' && <OrderTrackingPage key={shop.profile?.id + '-' + visit} shop={shop} onNavigate={navigate}
+          initialTab={(place.tab as TrackingTab | undefined) ?? 'orders'} initialOrderId={place.orderId} />}
       </main>
 
       <Footer onNavigate={navigate} />
 
-      <ShopDialog shop={shop} onNavigate={next => { shop.open(); navigate(next) }} />
+      <ShopDialog shop={shop} />
 
       {shop.toast && (
         <CartToast

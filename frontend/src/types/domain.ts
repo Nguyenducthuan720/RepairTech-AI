@@ -1,4 +1,6 @@
-export type PageRoute = 'home' | 'store' | 'part-detail' | 'cart' | 'ai' | 'pc-build' | 'repair' | 'tracking' | 'dashboard'
+export type PageRoute = 'home' | 'store' | 'part-detail' | 'cart' | 'ai' | 'pc-build' | 'repair' | 'tracking' | 'dashboard' | 'account'
+
+export type DiagnosticDraft = { deviceType: 'laptop' | 'pc'; model: string; symptom: string }
 
 export type ManagedStore = { providerId: string; name: string; memberRole: string; status: string }
 
@@ -47,6 +49,7 @@ export type RepairOrderSummary = {
   requestId: string
   providerId: string
   status: string
+  reviewed: boolean
   inspectionResult: string | null
   testResult: string | null
   acceptedAt: string | null
@@ -107,6 +110,8 @@ export type ProductPage = {
   total: number
   page: number
   pageSize: number
+  /** Set when nothing matched the typed words and the closest spelling was used. */
+  correctedQuery?: string
 }
 
 export type DeviceModel = {
@@ -250,6 +255,7 @@ export type AiMessageResponse = {
   serviceCity?: string
   intent?: 'shopping'
   categoryCode?: string
+  topic?: string
   products?: Product[]
   inspectionItems?: string[]
   referenceDevice?: 'laptop' | 'pc'
@@ -258,6 +264,9 @@ export type AiMessageResponse = {
   deviceModelId?: string | null
   deviceModel?: string | null
   needMoreInformation: boolean
+  /** The suggested checks failed: offer a new part or a repair. */
+  unresolved?: boolean
+  resolved?: boolean
   questions?: string[]
   summary: string
   symptoms?: string[]

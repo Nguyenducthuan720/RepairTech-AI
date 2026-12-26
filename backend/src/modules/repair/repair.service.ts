@@ -470,6 +470,7 @@ export class RepairService {
         repair_order_items: true,
         repair_change_requests: { include: { repair_change_items: true }, orderBy: { created_at: 'desc' } },
         payments: true,
+        service_reviews: { select: { id: true } },
       },
     });
     if (!order) throw new NotFoundException('Không tìm thấy đơn sửa chữa');
@@ -502,6 +503,7 @@ export class RepairService {
       id: o.id, appointmentId: o.appointment_id, requestId: o.request_id,
       providerId: o.provider_id, customerId: o.customer_id,
       officialQuotationId: o.official_quotation_id, status: o.status,
+      reviewed: Boolean(o.service_reviews),
       inspectionResult: o.inspection_result, testResult: o.test_result,
       acceptedAt: o.accepted_at, createdAt: o.created_at,
       startAt: o.appointments?.start_at, endAt: o.appointments?.end_at,
@@ -561,6 +563,7 @@ export class RepairService {
         repair_order_items: true,
         repair_change_requests: { include: { repair_change_items: true }, orderBy: { created_at: 'desc' } },
         payments: true,
+        service_reviews: { select: { id: true } },
       },
       orderBy: { created_at: 'desc' },
     });

@@ -58,35 +58,16 @@ export function PartPurchasePanel({
         )}
       </div>
 
-      {/* Clear Side-by-Side Pricing: Part Only vs With Technician Install */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 p-4 rounded-xl bg-surface border border-outline-variant">
-        <div className="flex flex-col gap-1">
-          <span className="text-xs font-medium text-on-surface-variant">Giá mua linh kiện (tự lắp)</span>
-          <span className="font-headline text-2xl font-bold text-on-surface tabular-nums">
-            {money(product.price)}
-          </span>
-          <span className="inline-flex items-center gap-1 text-xs text-on-surface-variant">
-            <Store size={13} className="shrink-0 text-secondary" aria-hidden="true" />
-            <span className="truncate">{product.seller} · BH {product.warrantyMonths} tháng</span>
-          </span>
-        </div>
-
-        <div className="flex flex-col gap-1 sm:border-l sm:border-outline-variant sm:pl-4">
-          <span className="text-xs font-semibold text-primary">Dự kiến khi lắp tại cửa hàng</span>
-          <span className="font-headline text-2xl font-bold text-primary tabular-nums">
-            {bundledEstimate ?? 'Liên hệ báo giá'}
-          </span>
-          <span className="text-xs text-on-surface-variant tabular-nums">
-            {installService
-              ? `${installService.provider.name} · Gồm công lắp và phí kiểm tra ${money(installService.inspectionFee)}${installService.provider.isDemo ? ' · Giá demo' : ''}`
-              : 'Kỹ thuật viên báo phí lắp đặt theo model máy'}
-          </span>
-        </div>
+      <div>
+        <p className="text-3xl sm:text-4xl font-bold tracking-tight tabular-nums">{money(product.price)}</p>
+        <p className="mt-2 flex flex-wrap items-center gap-x-2 text-on-surface-variant">
+          <Store size={17} aria-hidden="true" />{product.seller} · Bảo hành {product.warrantyMonths} tháng
+        </p>
       </div>
 
       {/* Purchase Mode Selector: DIY vs Pro Install */}
       <div className="flex flex-col gap-2.5">
-        <span className="text-sm font-semibold text-on-surface">Chọn phương án mua &amp; lắp đặt</span>
+        <span className="text-sm font-semibold text-on-surface">Chọn cách mua</span>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <label className="cursor-pointer">
             <input
@@ -100,8 +81,8 @@ export function PartPurchasePanel({
             <div className="h-full p-4 rounded-xl border border-outline-variant peer-checked:border-primary peer-checked:bg-surface-container-low flex flex-col justify-between gap-2 transition-colors duration-150">
               <div className="flex flex-col gap-1">
                 <span className="text-sm font-semibold text-on-surface">Chỉ mua linh kiện</span>
-                <span className="text-xs text-on-surface-variant">
-                  Tự lắp đặt · Giao nhanh · Thanh toán COD hoặc VNPAY
+                <span className="text-sm text-on-surface-variant">
+                  Trả khi nhận hàng hoặc qua VNPAY
                 </span>
               </div>
               <span className="font-headline text-base font-bold text-on-surface tabular-nums">
@@ -124,17 +105,17 @@ export function PartPurchasePanel({
                 <span className="text-sm font-semibold text-primary inline-flex items-center gap-1">
                   <Wrench size={14} aria-hidden="true" />
                   <span>
-                    Trọn gói thợ lắp{installLabor !== null ? ` (từ +${money(installLabor)})` : ''}
+                    Mua và nhờ thợ lắp
                   </span>
                 </span>
                 <span className="text-xs text-on-surface-variant">
                   {installService
-                    ? installService.serviceName
-                    : 'Đặt lịch kỹ thuật viên kiểm tra & lắp đặt chuẩn'}
+                    ? `${installService.provider.name} · ${installService.serviceName}${installService.provider.isDemo ? ' · Giá demo' : ''}`
+                    : 'Đặt lịch kỹ thuật viên kiểm tra và lắp đặt'}
                 </span>
               </div>
               <span className="font-headline text-base font-bold text-primary tabular-nums">
-                {bundledEstimate ?? 'Báo giá tại xưởng'}
+                {bundledEstimate ?? 'Cần báo giá'}
               </span>
             </div>
           </label>
@@ -147,13 +128,13 @@ export function PartPurchasePanel({
           type="button"
           disabled={!ready || !inStock || !hasPrice}
           onClick={buyMode === 'with_tech' ? onBookInstall : onAddToCart}
-          className="flex-1 py-3"
+          className="flex-1 min-w-60 h-13 text-base"
         >
           {buyMode === 'with_tech' ? (
             <>
               <CalendarCheck size={17} aria-hidden="true" />
               <span className="tabular-nums">
-                Đặt lịch lắp trọn gói
+                Đặt lịch lắp
               </span>
             </>
           ) : (
@@ -170,15 +151,15 @@ export function PartPurchasePanel({
           )}
         </Button>
 
-        <Button type="button" variant="secondary" onClick={onBookInstall} className="py-3">
-          <span>Đặt lịch bảo trì / sửa</span>
+        <Button type="button" variant="secondary" onClick={onBookInstall} className="h-13 text-base">
+          <span>Đặt lịch sửa</span>
         </Button>
       </div>
 
       {/* Technical Specs Grid */}
       <div className="border-t border-outline-variant pt-5 flex flex-col gap-3">
-        <h2 className="font-title text-sm font-semibold text-on-surface uppercase tracking-wide">
-          Thông số kỹ thuật &amp; Chính sách
+        <h2 className="font-title text-lg font-semibold text-on-surface">
+          Thông số và bảo hành
         </h2>
         <div className="grid grid-cols-2 gap-4">
           <div className="flex flex-col gap-0.5">
@@ -200,7 +181,7 @@ export function PartPurchasePanel({
                   {spec.name === 'Nguồn ảnh tham khảo' ? 'Xem ảnh tại nguồn' : 'Xem tài liệu gốc'}
                 </a>
               ) : (
-                <span className="break-words font-mono text-sm font-medium text-on-surface">{spec.value}</span>
+                <span className="break-words text-sm font-medium text-on-surface">{spec.value}</span>
               )}
             </div>
           ))}

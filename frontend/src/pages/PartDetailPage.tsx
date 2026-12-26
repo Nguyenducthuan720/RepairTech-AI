@@ -9,6 +9,7 @@ import type {
   ServiceItem,
 } from '@/types/domain'
 import { PartGalleryAndCompat } from '@/components/part-detail/PartGalleryAndCompat'
+import { ProductReviews } from '@/components/part-detail/ProductReviews'
 import { PartPurchasePanel, type BuyMode } from '@/components/part-detail/PartPurchasePanel'
 
 interface PartDetailPageProps {
@@ -59,40 +60,12 @@ export function PartDetailPage({
   }, [product.id, product.categoryCode])
 
   return (
-    <div className="max-w-[1280px] w-full mx-auto px-6 py-8 flex flex-col gap-6">
-      {/* Stitch Breadcrumb */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <nav aria-label="Đường dẫn" className="flex items-center gap-1.5 text-xs font-medium text-on-surface-variant">
-          <button
-            type="button"
-            onClick={() => onNavigate('home')}
-            className="hover:text-primary cursor-pointer"
-          >
-            Trang chủ
-          </button>
-          <span>/</span>
-          <button
-            type="button"
-            onClick={() => onNavigate('store')}
-            className="hover:text-primary cursor-pointer"
-          >
-            Cửa hàng linh kiện
-          </button>
-          <span>/</span>
-          <span className="text-on-surface truncate max-w-[320px]">{product.name}</span>
-        </nav>
+    <div className="max-w-[1280px] w-full mx-auto px-4 sm:px-6 py-6 sm:py-8 flex flex-col gap-6">
+      <button type="button" onClick={() => onNavigate('store')}
+        className="self-start inline-flex items-center gap-2 h-11 -my-1.5 font-semibold text-primary hover:underline">
+        <ArrowLeft size={18} aria-hidden="true" />Tất cả linh kiện
+      </button>
 
-        <button
-          type="button"
-          onClick={() => onNavigate('store')}
-          className="inline-flex items-center gap-1 text-xs font-semibold text-primary hover:underline cursor-pointer"
-        >
-          <ArrowLeft size={14} aria-hidden="true" />
-          <span>Quay lại kho linh kiện</span>
-        </button>
-      </div>
-
-      {/* Stitch 6/6 Hero Grid */}
       <section className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
         <PartGalleryAndCompat
           product={product}
@@ -113,6 +86,7 @@ export function PartDetailPage({
           onBookInstall={() => onNavigate('repair')}
         />
       </section>
+      <ProductReviews productId={product.id} />
     </div>
   )
 }

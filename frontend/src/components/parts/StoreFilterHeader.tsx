@@ -1,5 +1,4 @@
 import { useEffect, useState } from 'react'
-import { Search } from 'lucide-react'
 import { catalogApi } from '@/lib/shop-api'
 import type { DeviceModel } from '@/types/domain'
 
@@ -30,14 +29,9 @@ export function StoreFilterHeader({ category, models, filters, onChange }: {
     return () => { active = false }
   }, [category])
   const update = (values: Partial<Filters>) => onChange({ ...filters, ...values })
-  const field = 'min-w-0 h-10 border border-outline-variant rounded px-2 bg-white text-sm focus:border-primary'
+  const field = 'min-w-0 h-11 border border-slate-300 rounded-lg px-3 bg-white text-sm focus:border-primary'
   return (
     <div className="grid grid-cols-2 gap-2 md:flex md:flex-wrap md:items-center text-sm">
-      <label className={field + ' flex gap-2 items-center col-span-2 md:flex-1 md:min-w-52'}>
-        <Search size={17} />
-        <input type="search" aria-label="Tìm linh kiện" maxLength={150} value={filters.q}
-          onChange={e => update({ q: e.target.value })} placeholder="Tìm theo tên, hãng, mã sản phẩm" className="w-full min-w-0" />
-      </label>
       <select aria-label="Thương hiệu" className={field + ' md:max-w-44'} value={filters.brand} onChange={e => update({ brand: e.target.value })}>
         <option value="">Thương hiệu</option>
         {options?.brands.map(b => <option key={b.brand} value={b.brand}>{b.brand} ({b.count})</option>)}
@@ -61,8 +55,9 @@ export function StoreFilterHeader({ category, models, filters, onChange }: {
         <option value="">Tất cả dòng máy</option>
         {models.filter(m => m.hasVerifiedParts).map(m => <option key={m.id} value={m.id}>{m.brand} {m.model}</option>)}
       </select>
-      <label className="flex items-center gap-2 py-2"><input type="checkbox" checked={filters.stock} onChange={e => update({ stock: e.target.checked })} />Còn hàng</label>
-      <button onClick={() => onChange(emptyFilters)} className="text-primary font-semibold py-2">Xóa bộ lọc</button>
+      <label className="flex items-center gap-2 py-2.5 px-1"><input type="checkbox" className="size-5 accent-primary" checked={filters.stock} onChange={e => update({ stock: e.target.checked })} />Còn hàng</label>
+      {JSON.stringify({ ...filters, q: '' }) !== JSON.stringify(emptyFilters) &&
+        <button onClick={() => onChange({ ...emptyFilters, q: filters.q })} className="text-primary font-semibold py-2.5 px-1 text-left">Xóa bộ lọc</button>}
       {failed && <p role="alert" className="col-span-2">Chưa tải được bộ lọc hãng và thông số.</p>}
     </div>
   )

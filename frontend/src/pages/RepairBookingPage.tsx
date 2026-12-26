@@ -73,13 +73,13 @@ export function RepairBookingPage({
   }
 
   return (
-    <div className="max-w-[1280px] w-full mx-auto px-6 py-8 flex flex-col gap-6">
+    <div className="max-w-[1280px] w-full mx-auto px-4 sm:px-6 py-6 sm:py-9 flex flex-col gap-6">
       <header className="flex flex-col gap-1">
-        <h1 className="font-headline text-2xl sm:text-3xl font-bold text-on-surface">
-          Đặt lịch sửa chữa, bảo trì &amp; Dự toán chi phí
+        <h1 className="shop-title">
+          Đặt lịch sửa máy
         </h1>
         <p className="text-sm text-on-surface-variant">
-          Chi phí hiển thị minh bạch theo bảng giá thực từ các đơn vị đã xác minh. Báo giá chính thức được lập sau kiểm tra thực tế.
+          Mức phí lấy từ bảng giá của cửa hàng đã xác minh. Kỹ thuật viên xem máy rồi mới lập báo giá chính thức.
         </p>
       </header>
 

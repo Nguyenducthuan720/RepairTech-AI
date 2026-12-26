@@ -43,12 +43,12 @@ export function PartGalleryAndCompat({
           Ảnh tham khảo. Hãy đối chiếu mã màn hình và đầu kết nối trước khi mua.
         </p>
       )}
-      <div className="bg-inverse-surface text-inverse-on-surface rounded-xl p-6 flex flex-col gap-3 shadow-md">
+      <div className="bg-inverse-surface text-inverse-on-surface rounded-xl p-5 sm:p-6 flex flex-col gap-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2">
             <ShieldCheck size={20} className="text-secondary-container shrink-0" aria-hidden="true" />
             <span className="font-title text-base font-semibold">
-              Kiểm tra tương thích model Laptop / PC
+              Có hợp với máy của bạn không?
             </span>
           </div>
           {loadingCompat ? (
@@ -70,12 +70,12 @@ export function PartGalleryAndCompat({
         {models.length > 0 && (
           <div className="flex flex-col gap-2">
             <ModelPicker models={models} value={checkModelId} onChange={setCheckModelId}
-              label="Chọn model máy để kiểm tra tương thích" placeholder="Tìm model Laptop / PC của bạn"
-              className="rounded-sm border border-outline bg-inverse-surface px-3 py-2 text-sm text-inverse-on-surface focus:border-secondary-container focus:outline-none"/>
+              label="Chọn model máy để kiểm tra tương thích" placeholder="Tìm model laptop hoặc PC"
+              className="h-12 rounded-lg border border-outline bg-inverse-surface px-3 text-base text-inverse-on-surface focus:border-secondary-container focus:outline-none"/>
 
             {checkModelId && (
               matched ? (
-                <div className="flex items-start gap-2 rounded-sm bg-secondary/20 border border-secondary-container/40 px-3 py-2 text-xs text-secondary-container">
+                <div className="flex items-start gap-2 rounded-sm bg-secondary/20 border border-secondary-container/40 px-3 py-2.5 text-sm text-secondary-container">
                   <CheckCircle2 size={15} className="shrink-0 mt-0.5" aria-hidden="true" />
                   <span>
                     Khớp xác minh cho <strong>{matched.brand} {matched.model}</strong>.
@@ -83,7 +83,7 @@ export function PartGalleryAndCompat({
                   </span>
                 </div>
               ) : (
-                <div className="flex items-start gap-2 rounded-sm bg-tertiary/20 border border-tertiary-container/40 px-3 py-2 text-xs text-tertiary-container">
+                <div className="flex items-start gap-2 rounded-sm bg-tertiary/20 border border-tertiary-container/40 px-3 py-2.5 text-sm text-tertiary-container">
                   <ShieldAlert size={15} className="shrink-0 mt-0.5" aria-hidden="true" />
                   <span>
                     Chưa có xác minh trực tiếp cho model này trên hệ thống. Đối chiếu thông số kỹ thuật hoặc hỏi trợ lý AI trước khi đặt.
@@ -103,7 +103,7 @@ export function PartGalleryAndCompat({
                 <span
                   key={c.deviceModelId}
                   title={c.requirements ?? undefined}
-                  className="font-mono text-xs px-2.5 py-1 rounded-sm bg-white/10 text-inverse-on-surface border border-white/15"
+                  className="text-sm px-2.5 py-1 rounded-sm bg-white/10 text-inverse-on-surface border border-white/15"
                 >
                   {c.brand} {c.model}
                 </span>
@@ -112,7 +112,7 @@ export function PartGalleryAndCompat({
           </div>
         ) : !loadingCompat ? (
           <p className="text-sm opacity-85">
-            Chưa có bản ghi model xác minh riêng cho SKU này. Kiểm tra bảng thông số kỹ thuật bên phải hoặc dùng công cụ AI để kiểm tra chuẩn chân cắm / kích thước.
+            Chưa có model nào được xác minh với linh kiện này. Hãy đối chiếu chân cắm và kích thước trong bảng thông số, hoặc hỏi AI.
           </p>
         ) : null}
 
@@ -120,10 +120,10 @@ export function PartGalleryAndCompat({
           <button
             type="button"
             onClick={onOpenAi}
-            className="inline-flex items-center gap-1.5 text-xs font-semibold text-secondary-container hover:underline cursor-pointer"
+            className="inline-flex items-center gap-1.5 min-h-11 text-sm font-semibold text-secondary-container hover:underline cursor-pointer"
           >
             <Sparkles size={14} aria-hidden="true" />
-            <span>Hỏi AI xác minh tương thích với máy của bạn</span>
+            <span>Hỏi AI về máy của bạn</span>
           </button>
         </div>
       </div>

@@ -17,7 +17,7 @@ export function PaymentSummaryCard({ cart, method, onMethodChange, busy, submitt
 }) {
   const count = cart.items.reduce((sum,p) => sum+p.quantity,0)
   return (
-    <aside className="shop-sheet lg:sticky lg:top-[88px]">
+    <aside className="shop-sheet lg:sticky lg:top-32">
       <h2 className="shop-heading">Tóm tắt đơn hàng</h2>
       <dl className="text-base sm:text-[17px] space-y-4 mt-6 tabular-nums">
         <div className="flex flex-wrap justify-between gap-2">
@@ -36,7 +36,7 @@ export function PaymentSummaryCard({ cart, method, onMethodChange, busy, submitt
       <fieldset className="mt-6 min-w-0 space-y-3" disabled={busy}>
         <legend className="text-lg font-bold mb-4">Phương thức thanh toán</legend>
         {options.map(({id,title,detail,icon: Icon}) => (
-          <label key={id} className="flex items-center gap-3 sm:gap-4 p-4 rounded-xl border border-slate-300 cursor-pointer has-checked:border-primary has-checked:bg-teal-50/70 has-checked:ring-1 has-checked:ring-primary hover:border-primary">
+          <label key={id} className="flex items-center gap-3 sm:gap-4 p-4 rounded-xl border border-slate-300 cursor-pointer has-checked:border-primary has-checked:bg-secondary-container/60 has-checked:ring-1 has-checked:ring-primary hover:border-primary">
             <Icon className="shrink-0 text-primary" size={26} strokeWidth={1.8}/>
             <span className="flex-1"><span className="font-semibold text-[17px]">{title}</span>
               <span className="block mt-0.5 text-[15px] text-on-surface-variant">{detail}</span>

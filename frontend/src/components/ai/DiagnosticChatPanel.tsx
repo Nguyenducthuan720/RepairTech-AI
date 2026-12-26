@@ -62,6 +62,8 @@ const PC_PRESETS = [
 interface DiagnosticChatPanelProps {
   deviceType: 'pc' | 'laptop'
   onDeviceTypeChange: (type: 'pc' | 'laptop') => void
+  city: string
+  onCityChange: (value: string) => void
   models: DeviceModel[]
   modelId: string
   onModelIdChange: (id: string) => void
@@ -82,11 +84,14 @@ interface DiagnosticChatPanelProps {
   onRequireLogin: () => void
   onSubmit: (e?: FormEvent) => void
   onQuickAnswer: (question: string) => void
+  onStillBroken: () => void
 }
 
 export function DiagnosticChatPanel({
   deviceType,
   onDeviceTypeChange,
+  city,
+  onCityChange,
   models,
   modelId,
   onModelIdChange,
@@ -107,6 +112,7 @@ export function DiagnosticChatPanel({
   onRequireLogin,
   onSubmit,
   onQuickAnswer,
+  onStillBroken,
 }: DiagnosticChatPanelProps) {
   const [showErrorCode, setShowErrorCode] = useState(Boolean(errorCode))
   const scrollRef = useRef<HTMLDivElement>(null)
@@ -132,7 +138,7 @@ export function DiagnosticChatPanel({
   }
 
   return (
-    <section className="lg:col-span-7 min-w-0 bg-surface-container-lowest border border-outline-variant rounded-xl flex flex-col overflow-hidden min-h-[600px] lg:h-[calc(100vh-195px)] lg:min-h-[620px] lg:max-h-[820px]">
+    <section className="lg:col-span-7 min-w-0 bg-surface-container-lowest border border-outline-variant rounded-xl flex flex-col overflow-hidden min-h-[600px] lg:h-[calc(100vh-220px)] lg:min-h-[600px] lg:max-h-[860px]">
       {/* Compact Device Context Header */}
       <div className="border-b border-outline-variant bg-surface-container-lowest px-4 sm:px-5 py-3.5 flex flex-col gap-3">
         <div className="flex flex-wrap items-center justify-between gap-2.5">
@@ -144,7 +150,7 @@ export function DiagnosticChatPanel({
                 disabled={busy}
                 aria-pressed={deviceType === type}
                 onClick={() => onDeviceTypeChange(type)}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs sm:text-sm font-semibold text-on-surface-variant aria-pressed:bg-primary aria-pressed:text-on-primary transition-colors"
+                className="inline-flex items-center gap-1.5 px-3 h-9 rounded-md text-sm font-semibold text-on-surface-variant aria-pressed:bg-primary aria-pressed:text-on-primary transition-colors"
               >
                 {type === 'pc' ? <Monitor size={15} aria-hidden="true" /> : <Laptop size={15} aria-hidden="true" />}
                 <span>{type === 'pc' ? 'PC để bàn' : 'Laptop'}</span>
@@ -156,21 +162,21 @@ export function DiagnosticChatPanel({
             type="button"
             aria-pressed={showErrorCode}
             onClick={() => setShowErrorCode(v => !v)}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-semibold transition-colors ${
+            className={`inline-flex items-center gap-1.5 px-3 h-11 rounded-lg border text-sm font-semibold transition-colors ${
               showErrorCode || errorCode
                 ? 'border-primary bg-surface-container-low text-primary'
                 : 'border-outline-variant bg-surface text-on-surface-variant hover:border-primary hover:text-primary'
             }`}
           >
             <Terminal size={14} aria-hidden="true" />
-            <span>{errorCode ? `Mã lỗi: ${errorCode}` : 'Đính kèm mã lỗi / BSOD'}</span>
+            <span>{errorCode ? `Mã lỗi: ${errorCode}` : 'Thêm mã lỗi'}</span>
           </button>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+        <div className="grid grid-cols-1 sm:grid-cols-[1fr_1fr_0.8fr] gap-2.5">
           <ModelPicker models={models} value={modelId} onChange={onModelIdChange} disabled={busy}
             label="Model trong hệ thống" placeholder="Tìm model máy (tùy chọn)"
-            className="h-9 rounded-lg border border-outline-variant bg-surface px-3 text-sm text-on-surface focus:border-primary focus:bg-white focus:outline-none focus:ring-1 focus:ring-primary"/>
+            className="h-11 rounded-lg border border-outline-variant bg-surface px-3 text-sm text-on-surface focus:border-primary focus:bg-white focus:outline-none focus:ring-1 focus:ring-primary"/>
 
           <input
             type="text"
@@ -178,8 +184,11 @@ export function DiagnosticChatPanel({
             value={deviceDesc}
             onChange={e => onDeviceDescChange(e.target.value)}
             placeholder={deviceType === 'pc' ? 'Hoặc gõ cấu hình PC (VD: B660 + i5-12400F)' : 'Hoặc gõ tên máy (VD: Dell XPS 15, Asus ROG...)'}
-            className="h-9 rounded-lg border border-outline-variant bg-surface px-3 text-sm text-on-surface placeholder:text-on-surface-variant focus:border-primary focus:bg-white focus:outline-none focus:ring-1 focus:ring-primary"
+            className="h-11 rounded-lg border border-outline-variant bg-surface px-3 text-sm text-on-surface placeholder:text-on-surface-variant focus:border-primary focus:bg-white focus:outline-none focus:ring-1 focus:ring-primary"
           />
+          <input type="text" disabled={busy} value={city} maxLength={80} aria-label="Khu vực sửa chữa" placeholder="Khu vực sửa chữa"
+            onChange={e => onCityChange(e.target.value)}
+            className="h-11 rounded-lg border border-outline-variant bg-surface px-3 text-sm placeholder:text-on-surface-variant focus:border-primary focus:bg-white focus:outline-none focus:ring-1 focus:ring-primary" />
         </div>
       </div>
 
@@ -190,16 +199,13 @@ export function DiagnosticChatPanel({
         className="flex-1 overflow-y-auto px-4 sm:px-6 py-5 bg-surface/60 flex flex-col gap-5"
       >
         {messages.length === 0 ? (
-          <div className="my-auto py-6 max-w-xl mx-auto w-full flex flex-col items-center text-center gap-5">
-            <span className="inline-flex items-center justify-center w-14 h-14 rounded-2xl bg-surface-container-low text-primary border border-primary/20">
-              <Sparkles size={26} aria-hidden="true" />
-            </span>
+          <div className="my-auto py-6 max-w-xl mx-auto w-full flex flex-col gap-5">
             <div className="flex flex-col gap-1.5">
               <h2 className="font-headline text-xl sm:text-2xl font-bold tracking-[-0.02em] text-on-surface">
-                Trò chuyện cùng Trợ lý Kỹ thuật AI
+                Kể chuyện gì đang xảy ra với máy
               </h2>
               <p className="text-sm sm:text-[15px] leading-relaxed text-on-surface-variant">
-                Mô tả sự cố trên {deviceType === 'pc' ? 'PC' : 'laptop'} hoặc hỏi giá và tồn kho. Ví dụ “Shop có RAM DDR5 32 GB dưới 3 triệu không?”
+                Bạn cũng có thể hỏi giá linh kiện, tiền công hoặc nhờ ghép cả bộ PC theo ngân sách.
               </p>
             </div>
 
@@ -219,7 +225,7 @@ export function DiagnosticChatPanel({
                     }
                     requestAnimationFrame(() => document.getElementById('diagnostic-chat-input')?.focus())
                   }}
-                  className="p-3.5 rounded-xl bg-surface-container-lowest border border-outline-variant hover:border-primary hover:bg-surface-container-low/60 transition-colors flex flex-col gap-1"
+                  className="p-3.5 text-left rounded-xl bg-surface-container-lowest border border-outline-variant hover:border-primary hover:bg-surface-container-low/60 transition-colors flex flex-col gap-1"
                 >
                   <span className="text-sm font-semibold text-on-surface">{p.label}</span>
                   <span className="text-xs text-on-surface-variant line-clamp-2 leading-relaxed">{p.symptom}</span>
@@ -256,7 +262,7 @@ export function DiagnosticChatPanel({
                   <div className="max-w-[92%] sm:max-w-[86%] rounded-2xl rounded-tl-sm bg-surface-container-lowest border border-outline-variant px-4 sm:px-5 py-4 flex flex-col gap-3">
                     <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-on-surface-variant">
                       <span className="font-semibold text-on-surface">RepairTech AI</span>
-                      <span className="font-mono text-[11px]">
+                      <span className="tabular-nums">
                         {resp?.intent === 'shopping' ? 'Kho linh kiện' : resp?.modelVersion
                           ? resp.modelVersion.startsWith('local')
                             ? 'Tra cứu kỹ thuật'
@@ -284,10 +290,23 @@ export function DiagnosticChatPanel({
                       </button>
                     )}
 
+                    {isLatestAssistant && resp?.analysisId && !resp.unresolved && !resp.safetyWarning && (
+                      <button type="button" disabled={busy} onClick={onStillBroken}
+                        className="self-start min-h-11 px-4 rounded-lg border border-primary text-primary text-sm font-semibold hover:bg-surface-container-low disabled:opacity-50">
+                        Đã thử, máy vẫn chưa được
+                      </button>
+                    )}
+                    {isLatestAssistant && resp?.unresolved && (
+                      <button type="button" className="self-start min-h-11 text-primary text-sm font-semibold underline underline-offset-4 lg:hidden"
+                        onClick={() => document.getElementById('diagnostic-result')?.scrollIntoView({ block: 'start' })}>
+                        Xem hai cách xử lý
+                      </button>
+                    )}
+
                     {resp?.questions && resp.questions.length > 0 && (
                       <div className="pt-1 flex flex-col gap-2">
                         <span className="text-xs font-semibold text-primary">
-                          Chọn nhanh câu hỏi để trả lời tiếp:
+                          Bấm một câu để trả lời
                         </span>
                         <div className="flex flex-col gap-1.5">
                           {resp.questions.map((q, qi) => (
@@ -369,7 +388,7 @@ export function DiagnosticChatPanel({
                     <span className="w-2 h-2 rounded-full bg-primary/70 animate-bounce [animation-delay:-0.1s]" />
                     <span className="w-2 h-2 rounded-full bg-primary/70 animate-bounce" />
                   </span>
-                  <span>RepairTech AI đang phân tích triệu chứng và đối chiếu kho linh kiện...</span>
+                  <span>Đang tra tài liệu và kho linh kiện…</span>
                 </div>
               </div>
             )}

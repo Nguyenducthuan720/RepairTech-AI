@@ -1,50 +1,25 @@
-import type { PageRoute, Product } from '@/types/domain'
-import type { DiagnosticDraft } from '@/components/home/DiagnosticQuickForm'
-import { HeroDiagnosticSection } from '@/components/home/HeroDiagnosticSection'
-import { TrustStrip } from '@/components/home/TrustStrip'
-import { CategoryPathways } from '@/components/home/CategoryPathways'
+import type { Category, DiagnosticDraft, PageRoute, Product } from '@/types/domain'
+import { AskHero } from '@/components/home/AskHero'
 import { FeaturedPartsSection } from '@/components/home/FeaturedPartsSection'
-import { ServiceGuaranteeBanner } from '@/components/home/ServiceGuaranteeBanner'
+import { BuildBand, LaptopParts, RepairSteps } from '@/components/home/HomeSections'
 
-export function HomePage({
-  featured,
-  totalProducts,
-  modelCount,
-  onNavigate,
-  onSelectProduct,
-  onQuickAdd,
-  onBrowseCategory,
-  onStartAiWithDraft,
-}: {
+export function HomePage({ categories, featured, totalProducts, onNavigate, onSelectProduct, onQuickAdd, onBrowseCategory, onBuild, onAsk }: {
+  categories: Category[]
   featured: Product[]
   totalProducts: number
-  modelCount: number
   onNavigate: (route: PageRoute) => void
   onSelectProduct: (product: Product) => void
   onQuickAdd: (product: Product) => void
   onBrowseCategory: (categoryCode: string) => void
-  onStartAiWithDraft: (draft: DiagnosticDraft) => void
+  onBuild: (purpose: string, budget: number) => void
+  onAsk: (draft: DiagnosticDraft) => void
 }) {
-  return (
-    <>
-      <HeroDiagnosticSection
-        onStartAiWithDraft={onStartAiWithDraft}
-        onBrowseCategory={onBrowseCategory}
-        onOpenPcBuild={() => onNavigate('pc-build')}
-        onBookRepair={() => onNavigate('repair')}
-      />
-      <TrustStrip totalProducts={totalProducts} modelCount={modelCount} />
-      <CategoryPathways onNavigate={onNavigate} onBrowseCategory={onBrowseCategory} />
-      <FeaturedPartsSection
-        products={featured}
-        onSelectProduct={onSelectProduct}
-        onQuickAdd={onQuickAdd}
-        onViewAll={() => onNavigate('store')}
-      />
-      <ServiceGuaranteeBanner
-        onBookRepair={() => onNavigate('repair')}
-        onOpenAi={() => onNavigate('ai')}
-      />
-    </>
-  )
+  return <>
+    <AskHero categories={categories} onAsk={onAsk} onBrowse={onBrowseCategory} />
+    <LaptopParts categories={categories} onBrowse={onBrowseCategory} />
+    <FeaturedPartsSection products={featured} total={totalProducts} onSelectProduct={onSelectProduct}
+      onQuickAdd={onQuickAdd} onViewAll={() => onNavigate('store')} />
+    <BuildBand onBuild={onBuild} />
+    <RepairSteps onNavigate={onNavigate} />
+  </>
 }

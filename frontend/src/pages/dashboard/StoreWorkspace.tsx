@@ -4,6 +4,7 @@ import { ApiError, call, money, repairApi, trackingApi } from '@/lib/shop-api'
 import { QuoteForm } from '@/components/repair/QuoteForm'
 import type { RepairOrderSummary, RepairRequestSummary } from '@/types/domain'
 import { Button } from '@/components/ui/button'
+import { SellerProducts } from '@/pages/dashboard/SellerProducts'
 import { AdminAlert, AdminPanel, EmptyState, formatDate, SkeletonRows, StatusBadge } from '@/pages/admin/components/AdminPrimitives'
 
 type StoreStats = {
@@ -62,6 +63,7 @@ export function StoreWorkspace({
   const [orders, setOrders] = useState<SellerOrder[]>([])
   const [requests, setRequests] = useState<RepairRequestSummary[]>([])
   const [repairs, setRepairs] = useState<RepairOrderSummary[]>([])
+  const [tab, setTab] = useState<'work' | 'products' | 'prices'>('work')
   const [quoting, setQuoting] = useState('')
   const [busyId, setBusyId] = useState('')
   const [notice, setNotice] = useState('')
@@ -141,6 +143,7 @@ export function StoreWorkspace({
         laborMin: Number(newMin),
         laborMax: Number(newMax),
         inspectionFee: Number(newInsp),
+        sourceRef: 'Bảng giá do cửa hàng nhập',
       })
       setNewName('')
       setNotice('Đã thêm hạng mục bảng giá công sửa chữa cho cửa hàng.')
@@ -167,7 +170,15 @@ export function StoreWorkspace({
       <AdminAlert kind="success" message={notice} />
       <AdminAlert kind="error" message={err} />
 
-      <dl className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-outline-variant bg-surface-container-lowest border border-outline-variant rounded-xl overflow-hidden">
+      <div role="group" aria-label="Khu vực quản lý" className="flex overflow-x-auto border-b border-outline-variant">
+        {([['work', 'Đơn và yêu cầu'], ['products', 'Sản phẩm'], ['prices', 'Bảng giá công']] as const).map(([id, label]) =>
+          <button key={id} type="button" aria-pressed={tab === id} onClick={() => setTab(id)}
+            className="px-4 h-12 whitespace-nowrap font-medium text-on-surface-variant border-b-[3px] border-transparent hover:text-primary aria-pressed:text-primary aria-pressed:font-semibold aria-pressed:border-primary">{label}</button>)}
+      </div>
+
+      {tab === 'products' && <SellerProducts providerId={providerId} />}
+
+      {tab === 'work' && <><dl className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-outline-variant bg-surface-container-lowest border border-outline-variant rounded-xl overflow-hidden">
         {summaryItems.map(([label, value]) => (
           <div key={label} className="px-5 py-4">
             <dt className="text-xs font-medium text-on-surface-variant">{label}</dt>
@@ -184,7 +195,9 @@ export function StoreWorkspace({
         {detail && <span>Kỹ thuật viên: <strong className="text-on-surface">{detail.technicians.length}</strong> ({detail.city})</span>}
       </div>
 
-      <AdminPanel
+      </>}
+
+      {tab === 'prices' && <AdminPanel
         title={`Bảng giá công sửa chữa (${detail?.servicePrices.length ?? 0} hạng mục)`}
         subtitle={detail?.addressLine}
         toolbar={<span className="inline-flex items-center gap-1.5 text-xs font-medium text-primary"><Wrench size={14} /> Giá công áp dụng trực tiếp</span>}
@@ -219,30 +232,30 @@ export function StoreWorkspace({
           <label className="sm:col-span-5 text-xs font-semibold flex flex-col gap-1">
             Thêm hạng mục mới
             <input required value={newName} onChange={e => setNewName(e.target.value)} placeholder="VD: Thay bản lề laptop gaming"
-              className="h-9 rounded-lg border border-outline-variant bg-white px-3 text-sm font-normal" />
+              className="h-11 rounded-lg border border-slate-300 bg-white px-3 text-sm font-normal" />
           </label>
           <label className="sm:col-span-2 text-xs font-semibold flex flex-col gap-1">
             Công tối thiểu
             <input type="number" min={0} step={10000} value={newMin} onChange={e => setNewMin(e.target.value)}
-              className="h-9 rounded-lg border border-outline-variant bg-white px-2.5 text-sm font-mono font-normal" />
+              className="h-11 rounded-lg border border-slate-300 bg-white px-2.5 text-sm tabular-nums font-normal" />
           </label>
           <label className="sm:col-span-2 text-xs font-semibold flex flex-col gap-1">
             Công tối đa
             <input type="number" min={0} step={10000} value={newMax} onChange={e => setNewMax(e.target.value)}
-              className="h-9 rounded-lg border border-outline-variant bg-white px-2.5 text-sm font-mono font-normal" />
+              className="h-11 rounded-lg border border-slate-300 bg-white px-2.5 text-sm tabular-nums font-normal" />
           </label>
           <label className="sm:col-span-1 text-xs font-semibold flex flex-col gap-1">
             Kiểm tra
             <input type="number" min={0} step={10000} value={newInsp} onChange={e => setNewInsp(e.target.value)}
-              className="h-9 rounded-lg border border-outline-variant bg-white px-2 text-sm font-mono font-normal" />
+              className="h-11 rounded-lg border border-slate-300 bg-white px-2 text-sm tabular-nums font-normal" />
           </label>
           <div className="sm:col-span-2">
-            <Button type="submit" size="sm" className="w-full h-9" disabled={busyId === 'add-tariff'}>Thêm giá</Button>
+            <Button type="submit" size="sm" className="w-full h-11" disabled={busyId === 'add-tariff'}>Thêm giá</Button>
           </div>
         </form>
-      </AdminPanel>
+      </AdminPanel>}
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+      {tab === 'work' && <><div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
         <AdminPanel title={`Đơn linh kiện cửa hàng (${orders.length})`}>
           {orders.length === 0 ? (
             <EmptyState title="Chưa có đơn linh kiện" hint="Đơn đặt mua linh kiện thuộc cửa hàng sẽ xuất hiện tại đây." />
@@ -328,7 +341,7 @@ export function StoreWorkspace({
             ))}
           </ul>
         )}
-      </AdminPanel>
+      </AdminPanel></>}
     </div>
   )
 }

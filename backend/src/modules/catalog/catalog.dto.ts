@@ -40,9 +40,9 @@ export class CatalogQuery {
   @IsBoolean()
   inStock?: boolean;
 
-  @ApiPropertyOptional({ enum: ['name', 'price_asc', 'price_desc', 'newest'] })
-  @IsOptional() @IsIn(['name', 'price_asc', 'price_desc', 'newest'])
-  sort?: 'newest' | 'name' | 'price_asc' | 'price_desc';
+  @ApiPropertyOptional({ enum: ['name', 'price_asc', 'price_desc', 'newest', 'relevance'] })
+  @IsOptional() @IsIn(['name', 'price_asc', 'price_desc', 'newest', 'relevance'])
+  sort?: 'relevance' | 'newest' | 'name' | 'price_asc' | 'price_desc';
 
   @ApiPropertyOptional({ default: 1 })
   @Type(() => Number) @IsInt() @Min(1) @Max(1000000)

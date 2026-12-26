@@ -1,144 +1,68 @@
-import { Cpu, LayoutDashboard, ShoppingBag, UserRound, Wrench } from 'lucide-react'
-import type { PageRoute } from '@/types/domain'
+import { CircuitBoard, LayoutDashboard, ShoppingBag, UserRound } from 'lucide-react'
+import type { PageRoute, Product } from '@/types/domain'
 import type { ShopController } from '@/hooks/useShop'
-import { Button } from '@/components/ui/button'
+import { SearchBox } from '@/components/layout/SearchBox'
+import { NotificationBell } from '@/components/layout/NotificationBell'
 import { cn } from '@/lib/utils'
 
 const NAV_ITEMS: { id: PageRoute; label: string }[] = [
-  { id: 'home', label: 'Trang chủ' },
-  { id: 'store', label: 'Cửa hàng linh kiện' },
+  { id: 'store', label: 'Linh kiện' },
   { id: 'ai', label: 'Chẩn đoán AI' },
   { id: 'pc-build', label: 'Build PC' },
-  { id: 'tracking', label: 'Theo dõi đơn' },
+  { id: 'repair', label: 'Đặt lịch sửa' },
+  { id: 'tracking', label: 'Đơn hàng' },
 ]
 
-export function Header({
-  route,
-  onNavigate,
-  shop,
-}: {
+const action = 'relative inline-flex items-center justify-center gap-2 h-11 min-w-11 px-2.5 rounded-lg text-sm font-medium text-white hover:bg-white/10 transition-colors focus-visible:outline-tag'
+
+export function Header({ route, query, onNavigate, onSearch, onSelectProduct, shop }: {
   route: PageRoute
-  onNavigate: (next: PageRoute) => void
+  query: string
+  onNavigate: (next: PageRoute, tab?: string) => void
+  onSearch: (text: string) => void
+  onSelectProduct: (product: Product) => void
   shop: ShopController
 }) {
   const cartCount = shop.cart?.items.reduce((sum, item) => sum + item.quantity, 0) ?? 0
-  const canOperate = Boolean(
-    shop.profile &&
-      (shop.profile.stores?.length ||
-        shop.profile.roles?.some(role => ['admin', 'technician'].includes(role))),
-  )
-  const isActive = (id: PageRoute) =>
-    route === id || (id === 'store' && route === 'part-detail')
+  const canOperate = Boolean(shop.profile
+    && (shop.profile.stores?.length || shop.profile.roles?.includes('technician')))
+  const isActive = (id: PageRoute) => route === id || (id === 'store' && route === 'part-detail')
 
   return (
-    <header className="sticky top-0 z-30 bg-surface-container-lowest/95 backdrop-blur-sm border-b border-outline-variant">
-      <div className="max-w-[1280px] mx-auto px-6 h-16 flex items-center justify-between gap-4">
-        <div className="flex items-center gap-7 lg:gap-9 min-w-0">
-          <button
-            type="button"
-            onClick={() => onNavigate('home')}
-            className="flex items-center gap-2.5 text-on-surface shrink-0 rounded-lg"
-          >
-            <span className="inline-flex items-center justify-center w-9 h-9 rounded-lg bg-primary text-on-primary">
-              <Cpu size={19} aria-hidden="true" />
-            </span>
-            <span className="font-headline text-xl font-bold tracking-[-0.02em] text-on-surface">
-              RepairTech <span className="text-primary">AI</span>
-            </span>
+    <header className="relative md:sticky top-0 z-30 bg-board text-white">
+      <div className="max-w-[1280px] mx-auto px-4 sm:px-6 pt-3 md:pb-0 flex flex-wrap md:flex-nowrap items-center gap-x-2 md:gap-x-4 lg:gap-x-8 gap-y-2.5">
+        <button type="button" onClick={() => onNavigate('home')} className="flex items-center gap-2 sm:gap-2.5 shrink-0 rounded-lg py-1 focus-visible:outline-tag">
+          <CircuitBoard size={28} className="text-tag" strokeWidth={1.75} aria-hidden="true" />
+          <span className="text-lg sm:text-xl font-extrabold tracking-tight">RepairTech AI</span>
+        </button>
+
+        <SearchBox query={query} onSearch={onSearch} onSelectProduct={onSelectProduct}
+          className="order-last md:order-none w-full md:flex-1" />
+
+        <div className="ml-auto md:ml-0 flex items-center shrink-0">
+          {canOperate && <button type="button" onClick={() => onNavigate('dashboard')} aria-label="Bảng điều hành"
+            className={cn(action, route === 'dashboard' && 'text-tag')}>
+            <LayoutDashboard size={20} aria-hidden="true" /><span className="hidden lg:inline">Điều hành</span>
+          </button>}
+          {shop.profile && <NotificationBell className={action} onOpenAll={() => onNavigate('account', 'thong-bao')} />}
+          <button type="button" disabled={!shop.ready} onClick={() => shop.profile ? onNavigate('account') : shop.open('login')}
+            aria-label={shop.profile ? 'Tài khoản ' + shop.profile.fullName : undefined}
+            className={cn(action, route === 'account' && 'text-tag')}>
+            <UserRound size={20} className={cn(!shop.profile && 'hidden sm:block')} aria-hidden="true" />
+            <span className={cn('max-w-32 truncate', shop.profile && 'hidden lg:inline')}>{shop.profile?.fullName ?? 'Đăng nhập'}</span>
           </button>
-
-          <nav aria-label="Điều hướng chính" className="hidden md:flex items-center gap-5 lg:gap-6">
-            {NAV_ITEMS.map(item => (
-              <button
-                key={item.id}
-                type="button"
-                aria-current={isActive(item.id) ? 'page' : undefined}
-                onClick={() => onNavigate(item.id)}
-                className={cn(
-                  'font-label text-sm font-semibold py-5 border-b-2 transition-colors duration-150 whitespace-nowrap',
-                  isActive(item.id)
-                    ? 'text-primary border-primary'
-                    : 'text-on-surface-variant border-transparent hover:text-on-surface',
-                )}
-              >
-                {item.label}
-              </button>
-            ))}
-          </nav>
-        </div>
-
-        <div className="flex items-center gap-2.5 shrink-0">
-          {canOperate && (
-            <button
-              type="button"
-              onClick={() => onNavigate('dashboard')}
-              className={cn(
-                'inline-flex items-center gap-1.5 h-10 px-3 rounded-lg border text-sm font-semibold transition-colors',
-                route === 'dashboard'
-                  ? 'border-primary bg-primary text-on-primary'
-                  : 'border-outline-variant bg-surface-container-lowest text-primary hover:border-primary hover:bg-surface-container-low',
-              )}
-            >
-              <LayoutDashboard size={15} aria-hidden="true" />
-              <span className="hidden lg:inline">Điều hành</span>
-            </button>
-          )}
-          <button
-            type="button"
-            disabled={!shop.ready}
-            onClick={() => shop.open(shop.profile ? 'account' : 'login')}
-            className="inline-flex items-center gap-1.5 h-10 px-3 rounded-lg border border-outline-variant bg-surface-container-lowest text-sm font-medium text-on-surface hover:border-primary hover:bg-surface-container-low transition-colors"
-          >
-            <UserRound size={16} aria-hidden="true" />
-            <span className="hidden sm:inline max-w-28 truncate">{shop.profile?.fullName ?? 'Đăng nhập'}</span>
+          <button type="button" disabled={!shop.ready} onClick={() => onNavigate('cart')} aria-label={`Giỏ hàng có ${cartCount} linh kiện`}
+            className={cn(action, route === 'cart' && 'text-tag')}>
+            <ShoppingBag size={20} aria-hidden="true" />
+            {cartCount > 0 && <span className="absolute top-0.5 right-0 grid place-items-center min-w-5 h-5 px-1 rounded-full bg-tag text-on-tag text-xs font-bold tabular-nums">{cartCount}</span>}
           </button>
-
-          <button
-            type="button"
-            disabled={!shop.ready}
-            onClick={() => onNavigate('cart')}
-            aria-label={`Giỏ hàng có ${cartCount} linh kiện`}
-            className={cn(
-              'relative inline-flex items-center justify-center w-10 h-10 rounded-lg border transition-colors',
-              route === 'cart'
-                ? 'bg-surface-container-low border-primary text-primary'
-                : 'bg-surface-container-lowest border-outline-variant text-on-surface hover:border-primary hover:bg-surface-container-low',
-            )}
-          >
-            <ShoppingBag size={18} aria-hidden="true" />
-            {cartCount > 0 && (
-              <span className="absolute -top-1.5 -right-1.5 inline-flex items-center justify-center min-w-[20px] h-5 px-1 rounded-full bg-primary text-on-primary font-label text-[11px] font-semibold tabular-nums">
-                {cartCount}
-              </span>
-            )}
-          </button>
-
-          <Button
-            size="default"
-            variant={route === 'repair' ? 'secondary' : 'default'}
-            onClick={() => onNavigate('repair')}
-            className="hidden sm:inline-flex"
-          >
-            <Wrench size={15} aria-hidden="true" />
-            <span>Đặt lịch bảo trì</span>
-          </Button>
         </div>
       </div>
 
-      {/* Mobile navigation strip */}
-      <nav aria-label="Điều hướng di động" className="md:hidden flex items-center gap-1.5 overflow-x-auto px-4 py-2 border-t border-outline-variant bg-surface">
-        {[...NAV_ITEMS, { id: 'repair' as PageRoute, label: 'Đặt lịch bảo trì' }].map(item => (
-          <button
-            key={item.id}
-            type="button"
-            onClick={() => onNavigate(item.id)}
-            className={cn(
-              'px-3 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap transition-colors',
-              isActive(item.id)
-                ? 'bg-primary text-on-primary'
-                : 'bg-surface-container-lowest text-on-surface-variant border border-outline-variant',
-            )}
-          >
+      <nav aria-label="Điều hướng chính" className="max-w-[1280px] mx-auto px-2 sm:px-4 flex overflow-x-auto [scrollbar-width:none]">
+        {NAV_ITEMS.map(item => (
+          <button key={item.id} type="button" aria-current={isActive(item.id) ? 'page' : undefined} onClick={() => onNavigate(item.id)}
+            className="px-2.5 sm:px-3 py-3 text-sm font-medium whitespace-nowrap text-white/80 border-b-[3px] border-transparent hover:text-white aria-[current=page]:text-white aria-[current=page]:font-semibold aria-[current=page]:border-tag transition-colors focus-visible:outline-tag focus-visible:-outline-offset-2">
             {item.label}
           </button>
         ))}

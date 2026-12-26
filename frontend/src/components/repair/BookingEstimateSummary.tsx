@@ -32,7 +32,7 @@ export function BookingEstimateSummary({
             </p>
           </div>
           <Badge variant="success">
-            <ShieldCheck size={13} /> Minh bạch
+            <ShieldCheck size={13} /> Tạm tính
           </Badge>
         </header>
 
@@ -45,7 +45,7 @@ export function BookingEstimateSummary({
           </div>
           <div className="flex items-center justify-between">
             <span className="text-on-surface-variant">Nhân công dự kiến</span>
-            <span className="font-mono text-on-surface tabular-nums">
+            <span className="text-on-surface tabular-nums">
               {selectedService
                 ? `${money(selectedService.laborMin)} – ${money(selectedService.laborMax)}`
                 : 'Cần báo giá'}
@@ -53,7 +53,7 @@ export function BookingEstimateSummary({
           </div>
           <div className="flex items-center justify-between">
             <span className="text-on-surface-variant">Phí kiểm tra công bố</span>
-            <span className="font-mono text-on-surface tabular-nums">
+            <span className="text-on-surface tabular-nums">
               {selectedService
                 ? (selectedService.inspectionFee === 0 ? 'Miễn phí' : money(selectedService.inspectionFee))
                 : 'Theo báo giá cửa hàng'}
@@ -61,8 +61,8 @@ export function BookingEstimateSummary({
           </div>
           {addonCleaning && (
             <div className="flex items-center justify-between">
-              <span className="text-on-surface-variant">Yêu cầu vệ sinh &amp; keo tản nhiệt</span>
-              <span className="font-mono text-xs text-primary">Đính kèm trong báo giá</span>
+              <span className="text-on-surface-variant">Yêu cầu vệ sinh và keo tản nhiệt</span>
+              <span className="text-xs text-primary">Đính kèm trong báo giá</span>
             </div>
           )}
         </div>
@@ -78,7 +78,7 @@ export function BookingEstimateSummary({
 
         {activeType && activeType.recommendedChecklist.length > 0 && (
           <div className="rounded bg-surface p-3.5 border border-outline-variant/70 flex flex-col gap-1.5">
-            <span className="font-mono text-[11px] font-semibold text-primary">
+            <span className="text-xs font-semibold text-primary">
               CHECKLIST · {activeType.code}
             </span>
             {activeType.recommendedChecklist.map(step => (

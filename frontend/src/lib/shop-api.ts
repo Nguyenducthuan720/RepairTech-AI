@@ -5,7 +5,7 @@ import type {
 } from '@/types/domain'
 
 export type Profile = {
-  id: string; fullName: string; email: string; roles?: string[]
+  id: string; fullName: string; email: string; phone?: string | null; roles?: string[]
   stores?: import('@/types/domain').ManagedStore[]
 }
 export type CartLine = {
@@ -22,7 +22,7 @@ export type Order = {
   shippingFee: number
   id: string; seller: string; status: string; createdAt: string; expiresAt: string | null; total: number
   address: { recipient: string; phone: string; address: string }
-  items: { name: string; quantity: number; price: number; sku: string; imageUrl?: string | null; categoryCode?: string }[]
+  items: { id: string; productId: string; reviewed: boolean; name: string; quantity: number; price: number; sku: string; imageUrl?: string | null; categoryCode?: string }[]
 }
 
 export const money = (amount: number | null | undefined) =>
@@ -36,15 +36,16 @@ export class ApiError extends Error {
 }
 
 export async function call<T>(path: string, method = 'GET', body?: unknown, key?: string, retry = true): Promise<T> {
+  const form = body instanceof FormData
   const response = await fetch('/api/v1/' + path, {
     method,
     headers: {
       'X-RepairTech': 'web',
-      ...(body ? { 'Content-Type': 'application/json' } : {}),
+      ...(body && !form ? { 'Content-Type': 'application/json' } : {}),
       ...(access ? { Authorization: 'Bearer ' + access } : {}),
       ...(key ? { 'Idempotency-Key': key } : {}),
     },
-    body: body ? JSON.stringify(body) : undefined,
+    body: form ? body : body ? JSON.stringify(body) : undefined,
   })
   if (response.status === 401 && retry && !path.startsWith('auth/browser/')) {
     if (await restore()) return call<T>(path, method, body, key, false)
@@ -93,6 +94,7 @@ export const catalogApi = {
   productSpecs: (id: string) => call<{ name: string; value: string }[]>(`products/${id}/specifications`),
   productCompatibility: (id: string) => call<ProductCompatibility[]>(`products/${id}/compatibility`),
   categories: () => call<Category[]>('categories'),
+  brands: () => call<{ id: string; name: string }[]>('brands'),
   deviceModels: () => call<DeviceModel[]>('device-models'),
 }
 
@@ -123,6 +125,14 @@ export const servicesApi = {
     call<Cart>('services/pc-build/add-to-cart', 'POST', { items }),
 }
 
+export type ConversationSummary = {
+  id: string; deviceModel: string | null; deviceDescription: string | null; messageCount: number; createdAt: string
+}
+export type ConversationDetail = {
+  id: string; deviceModelId: string | null; deviceDescription: string | null
+  messages: { id: string; sender: 'user' | 'assistant'; content: string }[]
+}
+
 export const aiApi = {
   createConversation: (payload: { deviceModelId?: string; deviceDescription?: string }) =>
     call<{ id: string }>('ai/conversations', 'POST', payload),
@@ -132,6 +142,8 @@ export const aiApi = {
     call<Cart>(`ai/analyses/${analysisId}/to-cart`, 'POST', { recommendationId }),
   toRepairRequest: (analysisId: string, city: string) =>
     call<{ id: string; recipientCount: number }>(`ai/analyses/${analysisId}/to-repair-request`, 'POST', { city }),
+  conversations: () => call<ConversationSummary[]>('ai/conversations'),
+  conversation: (id: string) => call<ConversationDetail>(`ai/conversations/${id}`),
   feedback: (analysisId: string, helpful: boolean, comment?: string) =>
     call<{ id: string; helpful: boolean }>(`ai/analyses/${analysisId}/feedback`, 'POST', { helpful, comment }),
 }
@@ -196,3 +208,53 @@ export const repairApi = {
 
 export const partImageUrl = (p: Pick<Product, 'imageUrl' | 'categoryCode'>) =>
   p.imageUrl || `/api/v1/part-illustrations/${encodeURIComponent(p.categoryCode)}`
+
+export type Notice = { id: string; kind: string; body: string; createdAt: string; readAt: string | null }
+export type Address = { id: string; recipient: string; phone: string; addressLine: string; city: string; isDefault: boolean }
+export type Membership = {
+  providerId: string; memberRole: string; name: string; city: string; addressLine: string
+  status: string; isSeller: boolean; isServiceProvider: boolean
+}
+
+export const accountApi = {
+  forgotPassword: (email: string) => call<{ sent: boolean; devResetToken?: string }>('auth/forgot-password', 'POST', { email }),
+  resetPassword: (token: string, newPassword: string) => call('auth/reset-password', 'POST', { token, newPassword }),
+  verifyEmail: (token: string) => call('auth/verify-email', 'POST', { token }),
+  updateProfile: (body: { fullName: string; phone?: string }) => call<Profile>('auth/me', 'PATCH', body),
+  addresses: () => call<Address[]>('addresses'),
+  saveAddress: (body: Omit<Address, 'id'>, id?: string) => call<Address>(id ? `addresses/${id}` : 'addresses', id ? 'PATCH' : 'POST', body),
+  removeAddress: (id: string) => call(`addresses/${id}`, 'DELETE'),
+  notifications: (limit: number) => call<{ unreadCount: number; items: Notice[] }>(`notifications?limit=${limit}`),
+  readAll: () => call('notifications/read-all', 'POST'),
+  stores: () => call<Membership[]>('providers/mine'),
+  registerStore: (body: { name: string; city: string; addressLine: string; isSeller: boolean; isServiceProvider: boolean; returnPolicy?: string; specialties?: string[] }) =>
+    call<{ id: string; status: string }>('providers', 'POST', body),
+}
+
+export type ReviewList = {
+  count: number; averageRating: number | null
+  items: { id: string; customerName: string; rating: number; comment: string | null; createdAt: string }[]
+}
+export const reviewsApi = {
+  product: (id: string) => call<ReviewList>(`products/${id}/reviews`),
+  create: (body: { orderItemId?: string; repairOrderId?: string; rating: number; comment?: string }) => call('reviews', 'POST', body),
+}
+
+export type SellerProduct = {
+  id: string; sku: string; name: string; description: string | null; imageUrl: string | null; price: number | null
+  warrantyMonths: number; status: string; brand: string; categoryCode: string; category: string
+  onHand: number; reserved: number; available: number
+}
+type ProductInput = { name: string; description: string; price: number | null; warrantyMonths: number }
+export const sellerApi = {
+  products: (providerId: string) => call<SellerProduct[]>(`seller/products?providerId=${providerId}`),
+  create: (body: ProductInput & { providerId: string; categoryId: string; brandId: string; sku: string; status: 'pending' }) =>
+    call<{ id: string }>('products', 'POST', body),
+  update: (id: string, body: ProductInput) => call(`products/${id}`, 'PATCH', body),
+  stock: (id: string, onHand: number) => call(`products/${id}/inventory`, 'PATCH', { onHand }),
+  photo: (id: string, file: File) => {
+    const body = new FormData()
+    body.append('file', file)
+    return call(`products/${id}/image`, 'POST', body)
+  },
+}

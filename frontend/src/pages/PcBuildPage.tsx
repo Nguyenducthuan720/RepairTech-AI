@@ -16,7 +16,7 @@ const names: Record<string, string> = {
   CPU: 'Bộ xử lý', MAINBOARD: 'Bo mạch chủ', GPU: 'Card đồ họa', RAM: 'Bộ nhớ RAM', SSD: 'Ổ SSD',
   PSU: 'Bộ nguồn', CASE: 'Vỏ máy', FAN: 'Tản nhiệt CPU', HDD: 'Ổ HDD', SCREEN: 'Màn hình', KEYBOARD: 'Bàn phím',
 }
-const field = 'w-full min-w-0 rounded-md border border-outline-variant bg-white p-2.5 text-sm font-normal text-on-surface focus:ring-1 focus:ring-primary'
+const field = 'w-full min-w-0 rounded-lg border border-slate-300 bg-white p-3 text-base font-normal text-on-surface focus:ring-1 focus:ring-primary'
 
 function shortPartName(cat: string, name: string) {
   if (cat === 'CPU') {
@@ -48,9 +48,13 @@ function tierSummaryLine(tier: PcBuildTier) {
   return bits.join(' · ')
 }
 
-export function PcBuildPage({ shop, onOpenCart }: { shop: ShopController; onOpenCart: () => void }) {
-  const [purpose, setPurpose] = useState<keyof typeof purposes>('gaming')
-  const [budget, setBudget] = useState('40000000')
+export function PcBuildPage({ shop, preset, onOpenCart }: {
+  shop: ShopController
+  preset?: { purpose: string; budget: number }
+  onOpenCart: () => void
+}) {
+  const [purpose, setPurpose] = useState<keyof typeof purposes>((preset?.purpose as keyof typeof purposes) ?? 'gaming')
+  const [budget, setBudget] = useState(String(preset?.budget ?? 40000000))
   const [task, setTask] = useState('')
   const [modernOnly, setModernOnly] = useState(false)
   const [memoryType, setMemoryType] = useState<'any' | 'DDR4' | 'DDR5'>('any')
@@ -123,9 +127,9 @@ export function PcBuildPage({ shop, onOpenCart }: { shop: ShopController; onOpen
   }
 
   return (
-    <section className="max-w-[1280px] mx-auto px-3 sm:px-6 py-7">
-      <h1 className="font-headline text-3xl font-bold tracking-tight">Build PC với AI</h1>
-      <p className="mt-2 mb-6 text-sm text-on-surface-variant">Chọn nhu cầu và mức chi. AI tự động ghép 3 gói Hiệu năng cao, Cân bằng và Tiết kiệm với linh kiện tương thích đang còn hàng.</p>
+    <section className="max-w-[1280px] mx-auto px-4 sm:px-6 py-6 sm:py-9">
+      <h1 className="shop-title">Build PC theo ngân sách</h1>
+      <p className="mt-2 mb-6 text-on-surface-variant max-w-[70ch]">Chọn việc cần làm và mức chi. Hệ thống ghép tối đa ba bộ từ linh kiện còn hàng, đã đối chiếu socket, RAM, nguồn và tản nhiệt.</p>
       <div className="grid items-start gap-5 lg:grid-cols-[340px_minmax(0,1fr)]">
         <form ref={inputForm} onSubmit={handleSuggest} onChange={invalidate}
           className="min-w-0 rounded-xl bg-white p-5 border border-outline-variant">
@@ -148,7 +152,7 @@ export function PcBuildPage({ shop, onOpenCart }: { shop: ShopController; onOpen
               })}
             </div>
             <label className="grid gap-2">Ngân sách tối đa (VND)
-              <input className={field + ' font-mono tabular-nums'} type="number" required min={500000} step={1}
+              <input className={field + ' tabular-nums'} type="number" required min={500000} step={1}
                 value={budget} onChange={e => setBudget(e.target.value)} />
               <span className="font-normal text-xs text-primary">{money(budgetVnd)}</span>
             </label>
@@ -186,7 +190,7 @@ export function PcBuildPage({ shop, onOpenCart }: { shop: ShopController; onOpen
               </label>
               <label className="flex items-center gap-2">
                 <input type="checkbox" checked={includePeripherals} onChange={e => setIncludePeripherals(e.target.checked)} />
-                Thêm màn hình rời & bàn phím (trọn bộ)
+                Thêm màn hình và bàn phím
               </label>
             </div>
             <details>
@@ -194,7 +198,7 @@ export function PcBuildPage({ shop, onOpenCart }: { shop: ShopController; onOpen
               <input aria-label="Khu vực lắp ráp" placeholder="Tỉnh, thành phố" className={field + ' mt-2'} minLength={2}
                 maxLength={80} value={city} onChange={e => setCity(e.target.value)} />
             </details>
-            <Button type="submit" className="w-full h-11" disabled={!!busy}><Sparkles size={17} />
+            <Button type="submit" className="w-full h-12 text-base" disabled={!!busy}><Sparkles size={17} />
               {busy === 'build' ? 'Đang chọn linh kiện…' : 'Gợi ý cấu hình'}
             </Button>
           </fieldset>
@@ -207,10 +211,7 @@ export function PcBuildPage({ shop, onOpenCart }: { shop: ShopController; onOpen
             <p className="text-sm mt-2 text-on-surface-variant">Kiểm tra socket, RAM, công suất nguồn, tản nhiệt và tổng chi phí.</p>
             {[1, 2, 3, 4].map(n => <div key={n} className="mt-5 h-16 rounded-md bg-surface-container-low motion-safe:animate-pulse" />)}
           </div> : !result ? <section className="rounded-xl border border-outline-variant bg-white overflow-hidden">
-            <div className="p-5 sm:p-7 bg-inverse-surface text-inverse-on-surface">
-              <h2 className="text-xl sm:text-2xl font-bold">Linh kiện PC chính hãng đầy đủ phân khúc</h2>
-              <p className="mt-2 text-sm text-inverse-on-surface/85">Từ Intel Core & AMD Ryzen 5000/7000/9000 đến GeForce RTX 30/40/50. Mỗi mức ngân sách đều tách rõ 3 gói Hiệu năng cao, Cân bằng và Tiết kiệm.</p>
-            </div>
+            <h2 className="p-5 sm:p-7 text-lg sm:text-xl font-bold">Cấu hình của bạn sẽ hiện ở đây</h2>
             <div className="grid grid-cols-2 gap-px bg-outline-variant/60">
               {[
                 ['x3', 'AMD Ryzen 7 9850X3D', '8 nhân · AM5'],
@@ -228,7 +229,7 @@ export function PcBuildPage({ shop, onOpenCart }: { shop: ShopController; onOpen
           </section> : <>
             <section className="rounded-xl border border-outline-variant bg-white overflow-hidden">
               <header className="p-5 border-b border-outline-variant">
-                <p className="text-xs font-semibold text-primary">{result.mode === 'gemini' ? 'Gemini AI · Đã phân tích & xếp hạng' : 'Gợi ý tối ưu từ kho linh kiện'}</p>
+                <p className="text-xs font-semibold text-primary">{result.mode === 'gemini' ? 'Gemini AI · Đã xếp hạng' : 'Gợi ý tối ưu từ kho linh kiện'}</p>
                 <h2 className="font-bold text-xl mt-1">{result.purposeLabel} · Ngân sách {money(result.budgetVnd)}</h2>
                 <p className="mt-2 text-sm text-on-surface-variant">{result.summary}</p>
                 {result.minimumBudget != null && result.minimumBudget > budgetVnd &&
@@ -263,15 +264,15 @@ export function PcBuildPage({ shop, onOpenCart }: { shop: ShopController; onOpen
                             {b.label}
                           </span>
                           {isRecommended && b.complete && (
-                            <span className="text-[11px] font-semibold px-1.5 py-0.5 rounded bg-primary text-on-primary">
-                              ★ Khuyên dùng
+                            <span className="text-xs font-semibold px-1.5 py-0.5 rounded bg-primary text-on-primary">
+                              Khuyên dùng
                             </span>
                           )}
                         </div>
                         <strong className={`text-base sm:text-lg tabular-nums ${isSelected ? 'text-primary' : 'text-on-surface'}`}>
                           {money(b.partsTotal)}
                         </strong>
-                        <span className="text-[11px] leading-4 text-on-surface-variant line-clamp-2">
+                        <span className="text-xs leading-4 text-on-surface-variant line-clamp-2">
                           {tierSummaryLine(b)}
                         </span>
                       </button>
@@ -285,8 +286,8 @@ export function PcBuildPage({ shop, onOpenCart }: { shop: ShopController; onOpen
                     </span>
                     <span className="tabular-nums text-on-surface-variant">Còn dư {money(build.remainingBudget)}</span>
                   </div>
-                  {build.integrated && <p className="text-sm py-3 text-on-surface-variant">CPU có đồ họa tích hợp, đã tối ưu bỏ card rời.</p>}
-                  {!build.complete && <p className="text-sm p-3 my-2 rounded bg-amber-50 text-amber-950">
+                  {build.integrated && <p className="text-sm py-3 text-on-surface-variant">CPU có đồ họa tích hợp, nên bộ này không cần card rời.</p>}
+                  {!build.complete && <p className="text-sm p-3 my-2 rounded bg-tertiary-container text-on-tertiary-container">
                     Chưa đủ bộ. Còn thiếu {build.missingCategories.map(c => names[c] || c).join(', ')}.
                   </p>}
                   {build.items.map(p => {
@@ -298,7 +299,7 @@ export function PcBuildPage({ shop, onOpenCart }: { shop: ShopController; onOpen
                           <div className="flex items-center gap-2 flex-wrap">
                             <p className="text-xs text-primary font-semibold">{names[p.categoryCode] || p.category}</p>
                             {isChanged && (
-                              <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-secondary-container text-on-secondary-container">
+                              <span className="text-xs font-semibold px-1.5 py-0.5 rounded bg-secondary-container text-on-secondary-container">
                                 Thay đổi theo gói
                               </span>
                             )}

@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { ArrowLeft, ArrowRight, CheckCircle2, ExternalLink, LogIn, ShoppingBag } from 'lucide-react'
-import { money, type PaymentMethod } from '@/lib/shop-api'
+import { accountApi, money, type Address, type PaymentMethod } from '@/lib/shop-api'
 import type { PageRoute } from '@/types/domain'
 import type { ShopController } from '@/hooks/useShop'
 import { Button } from '@/components/ui/button'
@@ -21,7 +21,24 @@ export function CartCheckoutPage({ shop, onNavigate, onTrack }: {
   const [submitting, setSubmitting] = useState(false)
   const [validation, setValidation] = useState('')
   const [completed, setCompleted] = useState<Awaited<ReturnType<ShopController['placeOrder']>>>(null)
+  const [saved, setSaved] = useState<Address[]>([])
   const { cart, profile, busy } = shop
+  const useAddress = (a: Address) => {
+    setRecipient(a.recipient)
+    setPhone(a.phone)
+    setAddress(`${a.addressLine}, ${a.city}`)
+  }
+
+  useEffect(() => {
+    if (!profile) return
+    let active = true
+    accountApi.addresses().then(rows => {
+      if (!active) return
+      setSaved(rows)
+      if (rows[0] && !phone && !address) useAddress(rows[0])
+    }).catch(() => {})
+    return () => { active = false }
+  }, [profile?.id])
 
   useEffect(() => {
     if (profile) shop.refreshCart()
@@ -91,7 +108,7 @@ export function CartCheckoutPage({ shop, onNavigate, onTrack }: {
       : <form onSubmit={handleSubmit} onChange={() => setValidation('')} className="grid gap-6 lg:gap-7 lg:grid-cols-[minmax(0,1fr)_minmax(380px,36%)] items-start">
         <fieldset disabled={submitting} className="min-w-0 grid gap-6">
           <CartItemsSection items={cart.items} busy={busy} onChangeQty={shop.change} onBrowseStore={browse}/>
-          <ReceiverInfoSection recipient={recipient} onRecipientChange={setRecipient} phone={phone} onPhoneChange={setPhone}
+          <ReceiverInfoSection saved={saved} onPick={useAddress} recipient={recipient} onRecipientChange={setRecipient} phone={phone} onPhoneChange={setPhone}
             address={address} onAddressChange={setAddress} needInvoice={needInvoice} onNeedInvoiceChange={setNeedInvoice}/>
         </fieldset>
         <PaymentSummaryCard cart={cart} method={method} onMethodChange={setMethod} busy={busy} submitting={submitting}

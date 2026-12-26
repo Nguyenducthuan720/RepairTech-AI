@@ -14,6 +14,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { ShoppingQuery } from './shopping-query';
+import { buildIndex, correctTypos, searchIndex, type SearchEntry, type SearchSource } from './product-search';
 
 interface Product {
   id: string;
@@ -100,8 +101,18 @@ export class CatalogService {
   async list(query: CatalogQuery, model?: string) {
     const { q, page, pageSize, categoryCode, brand, minPrice, maxPrice, inStock, sort } = query;
     const term = q?.trim();
-    const search = term ? Prisma.sql`AND (strpos(lower(p.name), lower(${term})) > 0
-      OR strpos(lower(p.sku), lower(${term})) > 0 OR strpos(lower(p.brand), lower(${term})) > 0)` : Prisma.empty;
+    let hits: ReturnType<typeof searchIndex> | null = null;
+    let correctedQuery: string | undefined;
+    if (term) {
+      const index = await this.searchEntries();
+      hits = searchIndex(index, term);
+      const fixed = hits.length ? null : correctTypos(term, index);
+      const retry = fixed ? searchIndex(index, fixed) : [];
+      if (fixed && retry.length) [hits, correctedQuery] = [retry, fixed];
+    }
+    // A subquery is hashed. "= ANY(array)" compares row by row and crawls with thousands of hits.
+    const among = (ids: string[]) => Prisma.sql`p.id IN (SELECT unnest(${ids}::uuid[]))`;
+    const search = hits ? Prisma.sql`AND ${among(hits.map(h => h.id))}` : Prisma.empty;
     const cat = categoryCode?.trim()
       ? Prisma.sql`AND lower(p.category_code) = lower(${categoryCode.trim()})` : Prisma.empty;
     const br = brand?.trim()
@@ -115,7 +126,11 @@ export class CatalogService {
     const spec = query.specName && query.specValue ? Prisma.sql`AND EXISTS (
       SELECT FROM product_specifications s WHERE s.product_id=p.id
         AND s.name=${query.specName} AND s.value=${query.specValue})` : Prisma.empty;
-    const orderBy = sort === 'newest'
+    const ranked = (rank: number) => hits!.filter(h => h.rank === rank).map(h => h.id);
+    const orderBy = hits && sort === 'relevance'
+      ? Prisma.sql`ORDER BY ${among(ranked(0))} DESC, ${among(ranked(1))} DESC,
+          p.available > 0 DESC, p.name, p.id`
+      : sort === 'newest'
       ? Prisma.sql`ORDER BY (SELECT created_at FROM products WHERE id=p.id) DESC, p.id`
       : sort === 'price_asc'
       ? Prisma.sql`ORDER BY p.price ASC NULLS LAST, p.name, p.id`
@@ -128,7 +143,29 @@ export class CatalogService {
         LIMIT ${pageSize} OFFSET ${(page - 1) * pageSize}`,
       this.db.$queryRaw<{ total: number }[]>`SELECT count(*)::int AS total FROM public.catalog p ${where}`,
     ], { isolationLevel: 'RepeatableRead' });
-    return { items: rows.map(serialize), total: count.total, page, pageSize };
+    return { items: rows.map(serialize), total: count.total, page, pageSize, ...(correctedQuery ? { correctedQuery } : {}) };
+  }
+
+  private index?: { stamp: string; readAt: number; entries: SearchEntry[] };
+
+  /** Searchable text only. Price, stock and visibility always come from the live view. */
+  private async searchEntries() {
+    const [{ stamp }] = await this.db.$queryRaw<{ stamp: string }[]>`
+      SELECT count(*) || ':' || coalesce(sum(hashtext(id || name || sku)), 0) AS stamp FROM catalog`;
+    // Specifications are outside the stamp, so another process's edit shows up within a minute.
+    if (this.index?.stamp === stamp && Date.now() - this.index.readAt < 60_000) return this.index.entries;
+    const rows = await this.db.$queryRaw<SearchSource[]>`
+      SELECT p.id, p.name, p.sku, p.brand, p.category, p.category_code AS "categoryCode", s.specs, s.size
+      FROM catalog p LEFT JOIN (
+        SELECT product_id,
+          string_agg(CASE name WHEN 'coreCount' THEN value || ' nhân' WHEN 'power' THEN value || ' W' ELSE value END, ' ')
+            FILTER (WHERE value !~ 'https?://') AS specs,
+          string_agg(CASE name WHEN 'VRAM' THEN value || ' GB' ELSE value END, ' ')
+            FILTER (WHERE name IN ('Capacity', 'VRAM')) AS size
+        FROM product_specifications GROUP BY product_id
+      ) s ON s.product_id = p.id`;
+    this.index = { stamp, readAt: Date.now(), entries: buildIndex(rows) };
+    return this.index.entries;
   }
 
   async detail(id: string) {
@@ -324,6 +361,7 @@ export class CatalogService {
         warrantyMonths: updated.warranty_months, status: updated.status,
       };
     }).catch(e => mapDbError(e, 'Không thể cập nhật sản phẩm'));
+    this.index = undefined;
     this.gateway.inventoryChanged();
     return result;
   }

@@ -24,7 +24,7 @@ npm.cmd --prefix frontend run build         # tsc --noEmit && vite build
 
 ### Backend tests (Jest)
 
-`connection`, `vnpay`, `shopping-query`, `build-request` and `booking-window` (`*.spec.ts` without `e2e`) need no database. The `*.e2e.spec.ts` suites write to a real, seeded `repairtech_test` database and require `DEV_AUTO_ACTIVATE=true`. Under `NODE_ENV=test` Nest ignores `.env`, so load it explicitly and override the URL. From `backend/`:
+`connection`, `vnpay`, `shopping-query`, `product-search`, `build-request` and `booking-window` (`*.spec.ts` without `e2e`) need no database. The `*.e2e.spec.ts` suites write to a real, seeded `repairtech_test` database and require `DEV_AUTO_ACTIVATE=true`. Under `NODE_ENV=test` Nest ignores `.env`, so load it explicitly and override the URL. From `backend/`:
 
 ```powershell
 $env:DATABASE_URL = node --env-file=../.env -p "process.env.DATABASE_URL.replace('/repairtech_ai','/repairtech_test')"
@@ -80,17 +80,23 @@ React SPA (`frontend`) → NestJS API (`backend`) → PostgreSQL, with NestJS ca
 1. If neither the conversation nor the message is safety-related, `parseShopping` (`modules/catalog/shopping-query.ts`) may treat it as a price/stock query, answered from PostgreSQL alone. These turns are filtered out of the diagnostic context.
 2. `parseBuildRequest` (`modules/services/build-request.ts`) runs before that for whole-PC requests, asks for a missing purpose or budget, and answers with `ServicesCatalogService.suggestPcBuild`, the same rules as the Build PC page. `buildNeeds` turns the customer's words into RAM/SSD/VRAM/GPU minimums; an unmet need must be stated, never claimed.
 3. Otherwise it calls `/internal/diagnose`. `ai-service/app/rag.py` checks hazards first, redacts PII, then uses approved knowledge through local topic rules, pgvector + Gemini, or lexical search as a fallback. Gemini is optional.
-4. The backend validates the response and matches faults to part categories, verified compatibility, stock and labor prices.
+4. When the customer tried the advice and it failed (`ai-service/app/followup.py`, no Gemini), the service returns `unresolved` and `replacementOptions` turns the last analysis into "replace the part" options plus a repair booking, skipping parts already swapped.
+5. The backend validates the response and matches faults to part categories, verified compatibility, stock and labor prices.
 
 Approving a knowledge document also embeds its chunks (`embedKnowledge` in `admin.service.ts`). `knowledge_chunks.embedding` is `vector` with pgvector and `real[]` without, so writes must handle both. Failure leaves the document approved and returns `searchable: false`.
 
 Invariants: the AI never produces SKUs, prices or stock and never writes transactions; only `approved` knowledge documents are retrievable; only `verified` rows in `product_compatibility` count as compatible; when no reliable price exists, leave the total empty and ask for a quote. Alternative causes are priced as separate options, never summed. Evaluation questions must never enter the knowledge base.
 
+### Catalog search
+
+`GET /products?q=` matches in memory through `modules/catalog/product-search.ts` (synonyms, accents, units, typos). The index holds text only and is rebuilt when the `catalog` view changes; price, stock and visibility always come from SQL. Add synonyms to `SYNONYMS` there, with a case in `test/product-search.spec.ts`. The AI's price lookup uses `shopping-query.ts` instead.
+
 ### Frontend
 
-- There is no router or state library. `App.tsx` switches on a `PageRoute` state value and passes the `useShop` controller (session, cart, checkout) down as props. Admin accounts get `AdminPortal` in place of the storefront.
+- There is no router or state library. `App.tsx` switches on a `Place` value (`src/lib/routes.ts` maps each page to a Vietnamese path such as `/linh-kien` or `/chan-doan`) and passes the `useShop` controller (session, cart, checkout) down as props. Move between pages with `go`/`navigate` so the address, refresh and Back stay correct. Admin accounts get `AdminPortal` in place of the storefront.
 - Model selectors use `components/ui/ModelPicker.tsx`; `device_models` holds about 1,900 rows, so do not render them in a `<select>`.
 - All requests go through `call()` in `src/lib/shop-api.ts`. The access token stays in memory; the refresh token is an httpOnly cookie handled by `/auth/browser/*`, which requires the `X-RepairTech: web` header.
+- Colours come only from the tokens: board green is the brand surface, `primary` the action colour on white, and `tag` yellow is reserved for the main action on green. Do not add raw `red-*`/`blue-*` classes.
 - Tailwind v4 is configured in CSS: theme tokens (`primary`, `surface`, `on-surface`, ...) and shared `shop-*` classes are in `src/style.css`. `@/` maps to `src/`.
 
 ### Data conventions

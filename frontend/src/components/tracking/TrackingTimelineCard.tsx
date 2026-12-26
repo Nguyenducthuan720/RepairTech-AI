@@ -3,6 +3,7 @@ import { money, type Order } from '@/lib/shop-api'
 import type { RepairOrderSummary, RepairRequestSummary } from '@/types/domain'
 import { Button } from '@/components/ui/button'
 import { PartImage } from '@/components/ui/PartImage'
+import { ReviewForm } from './ReviewForm'
 import { RepairActions, type RunAction } from './RepairActions'
 
 export type TrackingTab = 'repairs' | 'orders' | 'warranties'
@@ -29,9 +30,9 @@ const date = (value: string) => new Date(value).toLocaleString('vi-VN', {
 })
 
 function Status({ value, label }: { value: string; label: string }) {
-  const color = ['cancelled','delivery_failed','returned','rejected'].includes(value) ? 'bg-rose-50 text-rose-800'
-    : ['delivered','completed'].includes(value) ? 'bg-emerald-50 text-emerald-800'
-    : ['pending','requested','return_requested'].includes(value) ? 'bg-amber-50 text-amber-900' : 'bg-sky-50 text-sky-800'
+  const color = ['cancelled','delivery_failed','returned','rejected'].includes(value) ? 'bg-error-container text-on-error-container'
+    : ['delivered','completed'].includes(value) ? 'bg-secondary-container text-on-secondary-container'
+    : ['pending','requested','return_requested'].includes(value) ? 'bg-tertiary-container text-on-tertiary-container' : 'bg-sky-50 text-sky-800'
   return <span className={'inline-flex items-center gap-2 px-3 py-1.5 text-[15px] rounded-full font-semibold ' + color}>
     <span className="size-2 rounded-full bg-current" aria-hidden="true"/>{label}
   </span>
@@ -49,7 +50,7 @@ function Progress({ steps, current, finished }: { steps: string[]; current: numb
           {index > 0 && <span aria-hidden="true" className={'absolute -top-4 h-4 w-0.5 left-[17px] sm:h-0.5 sm:w-full sm:top-[17px] sm:-left-1/2 ' +
             (index <= current ? 'bg-primary' : 'bg-slate-200')}/>}
           <span className={'grid place-items-center size-9 relative z-10 rounded-full font-semibold ' +
-            (done ? 'bg-primary text-white' : active ? 'border-2 border-primary bg-teal-50 text-primary' : 'bg-slate-100 text-slate-600')}>
+            (done ? 'bg-primary text-white' : active ? 'border-2 border-primary bg-secondary-container text-primary' : 'bg-slate-100 text-slate-600')}>
             {done ? <Check size={18}/> : index+1}
           </span>
           <span className={active || done ? 'font-semibold text-primary' : 'text-slate-600'}>{step}</span>
@@ -84,9 +85,9 @@ export function TrackingTimelineCard({ order, expanded, onToggle, busy, onAction
         current={progress} finished={order.status === 'completed'}/>}
       <ul className="divide-y divide-slate-100">
         {(expanded ? order.items : order.items.slice(0,1)).map((p,i) =>
-          <li key={p.sku+i} className="flex gap-3 sm:gap-6 py-5 items-center">
+          <li key={p.sku+i} className="flex flex-wrap gap-3 sm:gap-6 py-5 items-center">
             <PartImage imageUrl={p.imageUrl} categoryCode={p.categoryCode} alt="" className="size-20 sm:size-[104px] object-contain shrink-0"/>
-            <div className="flex flex-1 min-w-0 flex-col sm:flex-row gap-2 sm:gap-6 sm:items-center justify-between">
+            <div className="flex flex-1 basis-40 min-w-0 flex-col sm:flex-row gap-2 sm:gap-6 sm:items-center justify-between">
               <div className="min-w-0 max-w-2xl">
                 <h3 className="text-base sm:text-lg font-semibold leading-snug">{p.name}</h3>
                 <p className="mt-1.5 text-on-surface-variant">{p.quantity} × {money(p.price)}</p>
@@ -94,6 +95,8 @@ export function TrackingTimelineCard({ order, expanded, onToggle, busy, onAction
               </div>
               <strong className="text-lg sm:text-xl tabular-nums">{money(p.price*p.quantity)}</strong>
             </div>
+            {expanded && order.status === 'completed' && <div className="w-full">
+              <ReviewForm target={{ orderItemId: p.id }} reviewed={p.reviewed} label="Đánh giá sản phẩm"/></div>}
           </li>)}
       </ul>
       {!expanded && order.items.length > 1 && <button onClick={onToggle}
@@ -155,6 +158,7 @@ export function RepairTimeline({ repair, request, busy, run }: {
       {repair?.testResult && <p><strong>Kết quả chạy thử</strong> · {repair.testResult}</p>}
       {repair?.items.map(i => <p key={i.id} className="flex justify-between gap-3"><span>{i.description} × {i.quantity}</span><strong>{money(i.subtotal)}</strong></p>)}
       {!!repair?.items.length && <p className="text-right text-lg font-semibold">Tổng chi phí <span className="text-primary ml-2">{money(repair.total)}</span></p>}
+      {repair?.status === 'completed' && <ReviewForm target={{ repairOrderId: repair.id }} reviewed={repair.reviewed} label="Đánh giá dịch vụ"/>}
       <RepairActions repair={repair} request={request} busy={busy} run={run}/>
     </div>
   </article>

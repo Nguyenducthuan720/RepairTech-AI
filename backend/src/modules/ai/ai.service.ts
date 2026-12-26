@@ -10,7 +10,7 @@ import { RepairService } from '../repair/repair.service';
 import { AiWorkflowService } from './ai-workflow.service';
 import { serviceRates, ServiceRate } from '../services/service-pricing';
 import { CatalogService } from '../catalog/catalog.service';
-import { parseShopping, requiresSafetyCheck } from '../catalog/shopping-query';
+import { fold, parseShopping, requiresSafetyCheck } from '../catalog/shopping-query';
 import { BuildRequest, parseBuildRequest } from '../services/build-request';
 import { ServicesCatalogService } from '../services/services.service';
 import { AttemptLimiter } from '../auth/attempt-limiter';
@@ -45,7 +45,18 @@ interface AiDiagnoseResponse {
   modelVersion: string;
   promptVersion: string;
   latencyMs: number;
+  /** The customer tried the suggested checks and the fault remains. */
+  unresolved?: boolean;
+  resolved?: boolean;
+  topicFault?: string | null;
+  ruledOut?: string[];
+  suspected?: string;
 }
+
+const LAPTOP_ONLY = ['CHARGER', 'LAPTOP_BATTERY'];
+const PC_ONLY = ['PSU', 'GPU', 'MAINBOARD', 'CASE', 'CPU'];
+/** "Đã mua sạc mới mà vẫn không được" is a failed fix, not a shopping request. */
+const failedFix = (text: string) => /\bda\b.*\bvan (?:khong|ko|k|chua|bi|con|loi|the|vay|nhu|y)\b/.test(fold(text));
 
 const isText = (value: unknown): value is string => typeof value === 'string';
 
@@ -233,9 +244,10 @@ export class AiService {
     for (let i = 0; conv.ai_messages[i]?.content.startsWith(BUILD_ASK) && conv.ai_messages[i + 1]?.sender === 'user'; i += 2) {
       earlier = conv.ai_messages[i + 1].content + ' ' + earlier;
     }
-    const build = safetyContext || requiresSafetyCheck(text) ? null : parseBuildRequest(text, earlier);
+    const failed = failedFix(text);
+    const build = safetyContext || failed || requiresSafetyCheck(text) ? null : parseBuildRequest(text, earlier);
     if (build) return this.replyWithBuild(conversationId, userMsg.id, build, city);
-    const shopping = safetyContext ? null : parseShopping(text);
+    const shopping = safetyContext || failed ? null : parseShopping(text);
     if (shopping) {
       let clarify = shopping.clarify;
       if (shopping.needsModel && !effectiveModelId) {
@@ -282,6 +294,14 @@ export class AiService {
       include: { fault_part_mappings: { include: { categories: { select: { code: true } } } } },
     });
 
+    // Read before the call: an unresolved fault continues from the last analysis of this conversation.
+    const last = await this.db.ai_analyses.findFirst({
+      where: { conversation_id: conversationId, user_id: userId }, orderBy: { created_at: 'desc' }, select: { result: true },
+    });
+    const previous = last?.result as unknown as AiDiagnoseResponse | undefined;
+    // A question alone suggested nothing, so "vẫn không được" only counts after advice was given.
+    const advised = previous || conv.ai_messages.some(m => m.sender === 'assistant');
+
     let aiResult: AiDiagnoseResponse;
     try {
       const response = await fetch(url + '/internal/diagnose', {
@@ -297,6 +317,7 @@ export class AiService {
           device_kind: deviceKind === 'pc' || deviceKind === 'laptop' ? deviceKind : undefined,
           device_model: deviceModelLabel,
           device_description: conv.device_description,
+          suggested_faults: advised ? (previous?.possibleFaults ?? []).map(f => f.faultCode ?? 'UNKNOWN').slice(0, 10) : undefined,
           known_faults: knownFaults.map(f => ({
             code: f.code,
             name: f.name,
@@ -320,6 +341,23 @@ export class AiService {
       throw new ServiceUnavailableException('Dịch vụ AI tạm thời không khả dụng. Hội thoại của bạn đã được lưu, vui lòng thử lại.');
     }
 
+    if (aiResult.unresolved) {
+      const next = previous && await this.replacementOptions(previous, aiResult, knownFaults, deviceKind);
+      if (!next) {
+        const summary = 'Các bước kiểm tra chưa khắc phục được lỗi, mà hiện chưa đủ căn cứ để chọn linh kiện thay thế.\n'
+          + 'Bạn nên đặt lịch sửa chữa để kỹ thuật viên kiểm tra trực tiếp và báo giá trước khi sửa.';
+        const assistant = await this.db.ai_messages.create({
+          data: { conversation_id: conversationId, sender: 'assistant', content: summary },
+        });
+        return {
+          conversationId, userMessageId: userMsg.id, assistantMessageId: assistant.id, unresolved: true,
+          needMoreInformation: false, deviceModel: deviceModelLabel ?? conv.device_description,
+          modelVersion: aiResult.modelVersion, summary, disclaimer: DISCLAIMER_VI,
+        };
+      }
+      aiResult = next;
+    }
+
     // If AI needs more info, store clarifying questions and return without creating an analysis snapshot.
     if (aiResult.needMoreInformation) {
       const replyText = [aiResult.summary, ...aiResult.sources.map(s => s.url),
@@ -331,7 +369,8 @@ export class AiService {
         conversationId,
         userMessageId: userMsg.id,
         assistantMessageId: assistantMsg.id,
-        needMoreInformation: true,
+        needMoreInformation: !aiResult.resolved,
+        resolved: aiResult.resolved ?? false,
         deviceModel: deviceModelLabel ?? conv.device_description ?? aiResult.deviceModel,
         modelVersion: aiResult.modelVersion,
         sources: aiResult.sources,
@@ -412,7 +451,7 @@ export class AiService {
         const fault = pf.faultCode ? faultByCode.get(pf.faultCode) : undefined;
         const allowed = fault?.fault_part_mappings.map(m => m.categories.code) ?? [];
         // A symptom can warrant a price comparison even when no part was recommended.
-        const suggested = pf.partCategoryCode ?? (fault?.code === 'DISPLAY_FAILURE' ? 'SCREEN'
+        const suggested = pf.partCategoryCode ?? (aiResult.unresolved ? null : fault?.code === 'DISPLAY_FAILURE' ? 'SCREEN'
           : fault?.code === 'KEYBOARD_FAILURE' ? 'KEYBOARD' : null);
         const catCode = suggested && allowed.includes(suggested) ? suggested : null;
         const category = catCode ? catByCode.get(catCode) : undefined;
@@ -465,6 +504,62 @@ export class AiService {
     });
 
     return this.getAnalysis(userId, analysisId);
+  }
+
+  /**
+   * After the suggested checks failed: one option per part linked to the suspected faults, or none when a part
+   * is not the likely cause. Prices, stock and compatibility are filled in like any other analysis.
+   */
+  private async replacementOptions(previous: AiDiagnoseResponse, reply: AiDiagnoseResponse, known: {
+    code: string; name: string; fault_part_mappings: { categories: { code: string } }[];
+  }[], deviceKind?: string): Promise<AiDiagnoseResponse | null> {
+    // The advice must still rest on approved documents.
+    const ids = previous.sources.map(s => s.id).filter(id => /^[0-9a-f-]{36}$/i.test(id));
+    const approved = new Set((await this.db.knowledge_chunks.findMany({
+      where: { id: { in: ids }, knowledge_documents: { status: 'approved', is_demo: false } }, select: { id: true },
+    })).map(c => c.id));
+    const faults = previous.possibleFaults
+      .map(f => ({ ...f, faultCode: f.faultCode ?? reply.topicFault ?? null, sourceIds: f.sourceIds.filter(id => approved.has(id)) }))
+      .filter(f => f.sourceIds.length);
+    if (!faults.length) return null;
+
+    const ruledOut = [...new Set([...(previous.ruledOut ?? []), ...(reply.ruledOut ?? [])])];
+    const wrongDevice = deviceKind === 'laptop' ? PC_ONLY : deviceKind === 'pc' ? LAPTOP_ONLY : [];
+    const names = new Map((await this.db.categories.findMany({ select: { code: true, name: true } })).map(c => [c.code, c.name]));
+    const options = new Map<string, AiDiagnoseResponse['possibleFaults'][number]>();
+    for (const fault of faults) {
+      const linked = known.find(k => k.code === fault.faultCode)?.fault_part_mappings.map(m => m.categories.code) ?? [];
+      const usable = linked.filter(c => !ruledOut.includes(c) && !wrongDevice.includes(c));
+      const named = fault.partCategoryCode;
+      const parts = named && usable.includes(named) ? [named]
+        // One new drive is enough. HDD is offered only when it was the drive in question.
+        : usable.includes('SSD') ? usable.filter(c => c !== 'HDD') : usable;
+      for (const code of parts) {
+        if (!options.has(code)) options.set(code, { ...fault, partCategoryCode: code,
+          description: `Thay ${names.get(code) ?? code} mới nếu kiểm tra xác nhận bộ phận này hỏng.` });
+      }
+    }
+    const replace = [...options.values()].slice(0, 3);
+    const parts = replace.map(f => names.get(f.partCategoryCode!) ?? f.partCategoryCode).join(', ');
+    const excluded = ruledOut.map(c => names.get(c) ?? c).join(', ');
+    const repair = 'Đặt lịch sửa chữa: kỹ thuật viên kiểm tra trực tiếp và báo giá trước khi sửa.';
+    const summary = (excluded ? `Bạn đã thử món khác cho: ${excluded}. Mình không đề xuất thay lại.\n` : '')
+      + (replace.length
+        ? `Đã làm các bước kiểm tra mà máy vẫn lỗi, bạn có hai hướng:\n1. Thay mới: ${parts}.`
+          + (replace.length > 1 ? ' Chưa chắc món nào hỏng, đừng mua tất cả cùng lúc.' : ' Chỉ mua khi đã chắc bộ phận này hỏng.')
+          + `\n2. ${repair}` + (replace.length > 1 ? ' Nên chọn cách này nếu bạn chưa thử được linh kiện khác.' : '')
+        : (excluded ? 'Các linh kiện thường gây lỗi này đều đã thử, nên bạn chưa cần mua thêm gì.\n'
+          : 'Đã làm các bước kiểm tra mà máy vẫn lỗi. Lỗi này chưa chỉ ra linh kiện nào cần thay, nên bạn chưa cần mua gì.\n') + repair);
+    const kept = replace.length ? replace : faults.map(f => ({ ...f, partCategoryCode: null,
+      description: 'Cần kỹ thuật viên kiểm tra trực tiếp để xác định nguyên nhân.' }));
+    const used = new Set(kept.flatMap(f => f.sourceIds));
+    return {
+      ...previous, needMoreInformation: false, questions: [], safetyWarning: null, possibleFaults: kept, summary, ruledOut,
+      sources: previous.sources.filter(s => used.has(s.id)), unresolved: true,
+      suspected: [...new Set(faults.map(f => known.find(k => k.code === f.faultCode)?.name).filter(Boolean))].join('; ')
+        + (excluded ? `. Đã thử thay: ${excluded}` : ''),
+      modelVersion: reply.modelVersion, promptVersion: reply.promptVersion, latencyMs: reply.latencyMs,
+    };
   }
 
   /** Whole-PC requests are assembled from live stock by the same rules as the Build PC page. */
@@ -594,12 +689,14 @@ export class AiService {
       PERFORMANCE_DEGRADATION: ['Mức sử dụng RAM, CPU và ổ đĩa trong Task Manager'],
       STORAGE_FAILURE: ['Sức khỏe ổ lưu trữ', 'Chuẩn kết nối và kích thước khe ổ'],
     };
-    const inspectionItems = [...new Set(recommendations.flatMap(r =>
+    // The customer has already done these checks.
+    const inspectionItems = raw.unresolved ? [] : [...new Set(recommendations.flatMap(r =>
       checks[r.faultCode ?? ''] ?? (r.categoryName ? [r.categoryName] : [])))];
     // Suggestions for browsing only. Never store unverified products as orderable recommendations.
     const categories = [...new Set(recommendations.flatMap(r => {
       if (r.product) return [];
       if (r.categoryCode) return [r.categoryCode];
+      if (raw.unresolved) return [];
       if (r.faultCode === 'DISPLAY_FAILURE') return ['SCREEN'];
       if (r.faultCode === 'KEYBOARD_FAILURE') return ['KEYBOARD'];
       return [];
@@ -684,6 +781,7 @@ export class AiService {
           estimateMax: labor ? price + labor.laborEstimateMax! + labor.fees! : null };
       }),
       needMoreInformation: false,
+      unresolved: raw.unresolved ?? false,
       summary: raw.summary ?? '',
       symptoms: raw.symptoms ?? [],
       safetyWarning: raw.safetyWarning ?? null,
@@ -748,7 +846,8 @@ export class AiService {
       .filter((m, i) => m.sender === 'user'
         && !(history[i + 1]?.sender === 'assistant' && history[i + 1].content.startsWith(SHOP_PREFIX)))
       .map(m => withoutContacts(m.content.replace(/^Trả lời "([\s\S]*?)":\s*/, '$1 → ').trim()));
-    const finding = 'Gợi ý AI: ' + (raw.symptoms?.length ? raw.symptoms.join('; ') : raw.summary || 'cần kiểm tra trực tiếp').slice(0, 400);
+    const finding = raw.unresolved ? 'Khách đã tự kiểm tra nhưng chưa khắc phục được. Nghi ngờ: ' + (raw.suspected || 'chưa rõ').slice(0, 400)
+      : 'Gợi ý AI: ' + (raw.symptoms?.length ? raw.symptoms.join('; ') : raw.summary || 'cần kiểm tra trực tiếp').slice(0, 400);
     const symptoms = 'Khách mô tả: ' + (reported.join('\n').slice(-1500) || 'chưa có') + '\n' + finding;
     return this.repair.createRequest(userId, {
       deviceModelId: analysis.device_model_id ?? undefined,

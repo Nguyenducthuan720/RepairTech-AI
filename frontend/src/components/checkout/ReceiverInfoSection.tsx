@@ -1,6 +1,9 @@
 import { MapPin } from 'lucide-react'
+import type { Address } from '@/lib/shop-api'
 
 interface ReceiverInfoSectionProps {
+  saved: Address[]
+  onPick: (address: Address) => void
   recipient: string
   onRecipientChange: (value: string) => void
   phone: string
@@ -12,12 +15,16 @@ interface ReceiverInfoSectionProps {
 }
 
 export function ReceiverInfoSection({
-  recipient, onRecipientChange, phone, onPhoneChange, address, onAddressChange, needInvoice, onNeedInvoiceChange,
+  saved, onPick, recipient, onRecipientChange, phone, onPhoneChange, address, onAddressChange, needInvoice, onNeedInvoiceChange,
 }: ReceiverInfoSectionProps) {
   return (
     <section className="shop-sheet">
       <h2 className="shop-heading mb-5 flex items-center gap-3"><MapPin className="text-primary" size={25}/>Thông tin nhận hàng</h2>
       <div className="grid gap-5 sm:grid-cols-2">
+        {saved.length > 1 && <label className="shop-label sm:col-span-2">Địa chỉ đã lưu
+          <select className="shop-input" defaultValue={saved[0].id} onChange={e => onPick(saved.find(a => a.id === e.target.value)!)}>
+            {saved.map(a => <option key={a.id} value={a.id}>{a.recipient}, {a.addressLine}, {a.city}</option>)}
+          </select></label>}
         <label className="shop-label">Họ và tên
           <input className="shop-input" name="recipient" autoComplete="name" required minLength={2} maxLength={100}
             value={recipient} onChange={e => onRecipientChange(e.target.value)} placeholder="Tên người nhận"/>

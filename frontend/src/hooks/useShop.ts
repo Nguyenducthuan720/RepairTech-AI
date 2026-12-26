@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import {
-  ApiError, call, login, logout, paymentsApi, restore,
+  accountApi, ApiError, call, login, logout, paymentsApi, restore,
   type Cart, type CartLine, type Order, type PaymentInitResponse, type PaymentMethod, type Profile,
 } from '@/lib/shop-api'
 
-export type ShopScreen = 'login' | 'register' | 'account'
+export type ShopScreen = 'login' | 'register' | 'verify' | 'forgot' | 'reset'
 export type PickedItem = { id: string; price: number | null }
 export type Credentials = { email: string; password: string; fullName: string }
 
@@ -13,6 +13,7 @@ export function useShop() {
   const [cart, setCart] = useState<Cart>()
   const [screen, setScreen] = useState<ShopScreen>()
   const [message, setMessage] = useState('')
+  const [resetCode, setResetCode] = useState('')
   const [toast, setToast] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [ready, setReady] = useState(false)
@@ -75,6 +76,11 @@ export function useShop() {
     if (!next) intent.current = undefined
   }
 
+  function switchTo(next: ShopScreen) {
+    setMessage('')
+    setScreen(next)
+  }
+
   function showToast(text: string) {
     setToast(text)
     if (toastTimer.current) clearTimeout(toastTimer.current)
@@ -112,8 +118,7 @@ export function useShop() {
       if (screen === 'register') {
         const result = await call<{ status: string }>('auth/register', 'POST', { email, password, fullName })
         if (result.status !== 'active') {
-          setScreen('login')
-          setMessage('Tài khoản đang chờ kích hoạt.')
+          setScreen('verify')
           return
         }
       }
@@ -125,7 +130,32 @@ export function useShop() {
         return
       }
       if (intent.current) await insert(intent.current)
-      else setScreen('account')
+      else setScreen(undefined)
+    })
+  }
+
+  function verifyEmail(token: string) {
+    void run(async () => {
+      await accountApi.verifyEmail(token)
+      setScreen('login')
+      showToast('Đã xác thực email. Bạn có thể đăng nhập.')
+    })
+  }
+
+  /** The API returns the code only in the demo configuration, because there is no mail service. */
+  function forgotPassword(email: string) {
+    void run(async () => {
+      setResetCode((await accountApi.forgotPassword(email)).devResetToken ?? '')
+      setScreen('reset')
+    })
+  }
+
+  function resetPassword(token: string, password: string) {
+    void run(async () => {
+      await accountApi.resetPassword(token, password)
+      setResetCode('')
+      setScreen('login')
+      showToast('Đã đổi mật khẩu. Đăng nhập bằng mật khẩu mới.')
     })
   }
 
@@ -200,7 +230,8 @@ export function useShop() {
 
   return {
     ready, profile, cart, screen, message, toast, busy,
-    open, add, syncCart, dismissToast, authenticate, change, placeOrder, refreshCart, signOut,
+    resetCode, verifyEmail, forgotPassword, resetPassword, reload: loadUser,
+    open, switchTo, add, syncCart, dismissToast, authenticate, change, placeOrder, refreshCart, signOut,
   }
 }
 

@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { RotateCcw } from 'lucide-react'
-import { aiApi, ApiError } from '@/lib/shop-api'
-import type { AiMessageResponse, DeviceModel, Product } from '@/types/domain'
+import { History, RotateCcw } from 'lucide-react'
+import { ConversationHistory } from '@/components/ai/ConversationHistory'
+import { Button } from '@/components/ui/button'
+import { aiApi, ApiError, type ConversationDetail } from '@/lib/shop-api'
+import type { AiMessageResponse, DeviceModel, DiagnosticDraft, Product } from '@/types/domain'
 import type { ShopController } from '@/hooks/useShop'
-import type { DiagnosticDraft } from '@/components/home/DiagnosticQuickForm'
 import { DiagnosticChatPanel, type ChatTurn } from '@/components/ai/DiagnosticChatPanel'
 import { RootCauseReportCard } from '@/components/ai/RootCauseReportCard'
+import { NextStepsPanel } from '@/components/ai/NextStepsPanel'
 import { PartsAndCostPanel } from '@/components/ai/PartsAndCostPanel'
 
 interface AiDiagnosticPageProps {
@@ -31,8 +33,8 @@ export function AiDiagnosticPage({
   const [modelId, setModelId] = useState('')
   const [deviceType, setDeviceType] = useState<'pc' | 'laptop'>(initialDraft?.deviceType ?? 'laptop')
   const [deviceDesc, setDeviceDesc] = useState(initialDraft?.model ?? '')
-  const [symptomText, setSymptomText] = useState(initialDraft?.symptom ?? '')
-  const [errorCode, setErrorCode] = useState('')
+  const [draftText, setSymptomText] = useState(initialDraft?.symptom ?? '')
+  const [draftCode, setErrorCode] = useState('')
   const [replyTo, setReplyTo] = useState('')
   const [city, setCity] = useState('TP. Hồ Chí Minh')
   const [messages, setMessages] = useState<ChatTurn[]>([])
@@ -42,6 +44,7 @@ export function AiDiagnosticPage({
   const [feedbackSent, setFeedbackSent] = useState<'up' | 'down' | null>(null)
   const [error, setError] = useState('')
   const [statusNotice, setStatusNotice] = useState('')
+  const [showHistory, setShowHistory] = useState(false)
 
   const pendingDraft = useRef(Boolean(initialDraft?.symptom.trim()))
   const previousProfile = useRef(shop.profile)
@@ -61,11 +64,16 @@ export function AiDiagnosticPage({
     void handleSubmit()
   }, [shop.ready, shop.profile])
 
-  const sessionCode = latestResponse?.analysisId
-    ? `#AI-${latestResponse.analysisId.slice(0, 6).toUpperCase()}`
-    : conversationId
-      ? `#AI-${conversationId.slice(0, 6).toUpperCase()}`
-      : '#AI-MỚI'
+  function openConversation(detail: ConversationDetail) {
+    resetConversation()
+    const [kind, ...name] = (detail.deviceDescription ?? '').split(' · ')
+    const known = models.find(m => m.id === detail.deviceModelId)
+    setDeviceType(known ? (known.type === 'pc' ? 'pc' : 'laptop') : kind === 'PC' ? 'pc' : 'laptop')
+    setModelId(detail.deviceModelId ?? '')
+    setDeviceDesc(known ? '' : name.join(' · '))
+    setConversationId(detail.id)
+    setMessages(detail.messages.map(m => ({ role: m.sender, text: m.content })))
+  }
 
   function resetConversation() {
     session.current += 1
@@ -80,7 +88,7 @@ export function AiDiagnosticPage({
     setStatusNotice('')
   }
 
-  async function handleSubmit(e?: FormEvent) {
+  async function handleSubmit(e?: FormEvent, quick?: string) {
     e?.preventDefault()
     if (busy) return
     if (!shop.profile) {
@@ -88,8 +96,11 @@ export function AiDiagnosticPage({
       return
     }
 
+    // A one-tap reply is sent as is and leaves what is being typed alone.
+    const symptomText = quick ?? draftText
+    const errorCode = quick ? '' : draftCode
     const parts: string[] = []
-    if (replyTo.trim()) parts.push(`Trả lời "${replyTo.trim()}":`)
+    if (!quick && replyTo.trim()) parts.push(`Trả lời "${replyTo.trim()}":`)
     if (errorCode.trim()) parts.push(`Mã lỗi: ${errorCode.trim()}`)
     if (symptomText.trim()) parts.push(symptomText.trim())
     const content = parts.join('\n')
@@ -114,9 +125,11 @@ export function AiDiagnosticPage({
       .filter(Boolean)
       .join(' ')
     setMessages(prev => [...prev, { role: 'user', text: userDisplay || content }])
-    setSymptomText('')
-    setErrorCode('')
-    setReplyTo('')
+    if (!quick) {
+      setSymptomText('')
+      setErrorCode('')
+      setReplyTo('')
+    }
 
     try {
       let convId = conversationId
@@ -135,9 +148,11 @@ export function AiDiagnosticPage({
       setMessages(prev => [...prev, { role: 'assistant', text: res.summary, response: res }])
     } catch (err) {
       if (requestSession !== session.current) return
-      setSymptomText(symptomText)
-      setErrorCode(errorCode)
-      setReplyTo(replyTo)
+      if (!quick) {
+        setSymptomText(symptomText)
+        setErrorCode(errorCode)
+        setReplyTo(replyTo)
+      }
       setMessages(prev => prev.slice(0, -1))
       setError(err instanceof ApiError ? err.message : 'Dịch vụ AI tạm thời không khả dụng.')
     } finally {
@@ -203,39 +218,20 @@ export function AiDiagnosticPage({
   }
 
   return (
-    <div className="max-w-[1320px] w-full mx-auto px-3 sm:px-6 py-6 flex flex-col gap-5">
-      <header className="flex flex-wrap items-end justify-between gap-4">
-        <div className="flex flex-col gap-1">
-          <h1 className="font-headline text-2xl sm:text-3xl font-bold tracking-[-0.02em] text-on-surface">
-            Chẩn đoán AI cho Laptop &amp; PC
-          </h1>
-          <p className="text-sm text-on-surface-variant">
-            Trò chuyện trực tiếp với trợ lý AI để khoanh vùng lỗi gốc, xem linh kiện tương thích và chuyển sang đặt lịch sửa nhanh.
-          </p>
-        </div>
-
-        <div className="flex items-center gap-2">
-          <span className="font-mono text-xs px-3 py-1.5 rounded-lg bg-surface-container-lowest border border-outline-variant text-on-surface-variant">
-            Phiên: {sessionCode}
-          </span>
-          {(conversationId || messages.length > 0) && (
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => {
-                resetConversation()
-                setModelId('')
-                setDeviceDesc('')
-                setSymptomText('')
-              }}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-surface-container-lowest border border-outline-variant text-xs font-semibold text-on-surface-variant hover:border-primary hover:text-primary transition-colors"
-            >
-              <RotateCcw size={13} aria-hidden="true" />
-              <span>Hội thoại mới</span>
-            </button>
-          )}
+    <div className="max-w-[1280px] w-full mx-auto px-4 sm:px-6 py-6 sm:py-8 flex flex-col gap-5">
+      <header className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="shop-title">Chẩn đoán AI</h1>
+        <div className="flex flex-wrap gap-2">
+          {shop.profile && <Button variant="outline" className="h-11" disabled={busy} onClick={() => setShowHistory(true)}><History size={17} />Lịch sử</Button>}
+          {(conversationId || messages.length > 0) && <Button variant="outline" className="h-11" disabled={busy} onClick={() => {
+            resetConversation()
+            setModelId('')
+            setDeviceDesc('')
+            setSymptomText('')
+          }}><RotateCcw size={17} />Cuộc mới</Button>}
         </div>
       </header>
+      {showHistory && <ConversationHistory onPick={openConversation} onClose={() => setShowHistory(false)} />}
 
       {error && (
         <div role="alert" className="rounded-xl bg-error-container text-on-error-container px-4 py-3 text-sm font-medium">
@@ -249,16 +245,11 @@ export function AiDiagnosticPage({
         </div>
       )}
 
-      <label className="flex flex-wrap items-center gap-2 text-sm">
-        <span className="font-semibold">Khu vực sửa chữa</span>
-        <input value={city} maxLength={80} disabled={busy} placeholder="Tất cả khu vực"
-          onChange={e => setCity(e.target.value)}
-          className="h-10 rounded-lg border border-outline-variant px-3 bg-surface-container-lowest focus:outline-primary" />
-        <span className="text-on-surface-variant">Áp dụng cho lần tư vấn tiếp theo và yêu cầu sửa chữa.</span>
-      </label>
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         <DiagnosticChatPanel
           deviceType={deviceType}
+          city={city}
+          onCityChange={setCity}
           onDeviceTypeChange={type => {
             if (type === deviceType) return
             resetConversation()
@@ -283,9 +274,9 @@ export function AiDiagnosticPage({
           }}
           replyTo={replyTo}
           onClearReplyTo={() => setReplyTo('')}
-          symptomText={symptomText}
+          symptomText={draftText}
           onSymptomTextChange={setSymptomText}
-          errorCode={errorCode}
+          errorCode={draftCode}
           onErrorCodeChange={setErrorCode}
           messages={messages}
           busy={busy}
@@ -296,22 +287,31 @@ export function AiDiagnosticPage({
           onRequireLogin={() => shop.open('login')}
           onSubmit={handleSubmit}
           onQuickAnswer={handleQuickAnswer}
+          onStillBroken={() => void handleSubmit(undefined, 'Tôi đã thử các bước trên mà máy vẫn chưa được.')}
         />
 
         <aside
           id="diagnostic-result"
           aria-live="polite"
-          className="scroll-mt-36 lg:scroll-mt-24 lg:col-span-5 lg:sticky lg:top-20 min-w-0 flex flex-col gap-4"
+          className="scroll-mt-36 lg:scroll-mt-24 lg:col-span-5 lg:sticky lg:top-32 min-w-0 flex flex-col gap-4"
         >
-          {latestResponse?.intent !== 'shopping' && <RootCauseReportCard
+          {latestResponse?.intent !== 'shopping' && !latestResponse?.unresolved && !latestResponse?.resolved && <RootCauseReportCard
             latestResponse={latestResponse}
             feedbackSent={feedbackSent}
             feedbackBusy={feedbackBusy}
-            onAnswerQuestion={handleQuickAnswer}
             onFeedback={handleFeedback}
           />}
 
-          <PartsAndCostPanel
+          {latestResponse?.unresolved ? <NextStepsPanel
+            response={latestResponse}
+            city={city}
+            busy={busy}
+            onAddToCart={handleAddRecToCart}
+            onRequestRepair={handleCreateRepairRequest}
+            onOpenRepair={onOpenRepair}
+            onOpenStore={onOpenStore}
+            onOpenProduct={onOpenProduct}
+          /> : !latestResponse?.resolved && <PartsAndCostPanel
             latestResponse={latestResponse}
             city={city}
             busy={busy}
@@ -321,7 +321,7 @@ export function AiDiagnosticPage({
             onOpenStorePage={() => onOpenStore(latestResponse?.categoryCode ?? latestResponse?.referenceParts?.[0]?.categoryCode
               ?? latestResponse?.recommendations?.find(r => r.categoryCode)?.categoryCode ?? '')}
             onOpenProduct={onOpenProduct}
-          />
+          />}
         </aside>
       </div>
     </div>

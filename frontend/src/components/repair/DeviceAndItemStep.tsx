@@ -32,8 +32,7 @@ export function DeviceAndItemStep({
   return (
     <section className="bg-surface-container-lowest border border-outline-variant rounded-lg p-6 flex flex-col gap-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="font-headline text-lg font-bold text-on-surface">2. Thiết bị &amp; Hạng mục dịch vụ</h2>
-        <span className="font-mono text-xs text-primary">Tương thích Laptop &amp; PC</span>
+        <h2 className="font-headline text-lg font-bold text-on-surface">2. Máy và hạng mục</h2>
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -64,7 +63,7 @@ export function DeviceAndItemStep({
           onChange={e => onServiceChange(e.target.value)}
           className="w-full h-10 rounded border border-outline-variant bg-surface px-3 text-sm text-on-surface focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
         >
-          <option value="">Gửi yêu cầu nhận &amp; so sánh báo giá từ nhiều cửa hàng</option>
+          <option value="">Gửi yêu cầu để so sánh báo giá từ nhiều cửa hàng</option>
           {services.map(s => (
             <option key={s.id} value={s.id}>
               {s.serviceName} — {s.provider.name} ({money(s.laborMin)}–{money(s.laborMax)})
@@ -74,7 +73,7 @@ export function DeviceAndItemStep({
       </label>
 
       <label className="flex flex-col gap-1.5">
-        <span className="font-label text-sm font-semibold text-on-surface">Mô tả tình trạng &amp; yêu cầu chi tiết</span>
+        <span className="font-label text-sm font-semibold text-on-surface">Mô tả tình trạng máy</span>
         <textarea
           rows={3}
           value={notes}
@@ -91,7 +90,7 @@ export function DeviceAndItemStep({
           onChange={e => onAddonCleaningChange(e.target.checked)}
           className="rounded border-outline-variant text-primary focus:ring-primary"
         />
-        <span>Đính kèm yêu cầu vệ sinh quạt, tra keo tản nhiệt &amp; kiểm tra pin/SSD (báo giá kèm trong phiếu)</span>
+        <span>Đính kèm yêu cầu vệ sinh quạt, tra keo tản nhiệt và kiểm tra pin/SSD (báo giá kèm trong phiếu)</span>
       </label>
     </section>
   )

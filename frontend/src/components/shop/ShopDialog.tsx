@@ -1,40 +1,20 @@
 import { useEffect, useRef, type FormEvent, type ReactNode } from 'react'
-import { LayoutDashboard, LogOut, Package, ShoppingBag, X } from 'lucide-react'
+import { X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { Field } from '@/components/ui/Field'
 import type { ShopController, ShopScreen } from '@/hooks/useShop'
 
 const TITLES: Record<ShopScreen, string> = {
-  account: 'Tài khoản',
   login: 'Đăng nhập',
   register: 'Tạo tài khoản',
+  verify: 'Xác thực email',
+  forgot: 'Quên mật khẩu',
+  reset: 'Đặt mật khẩu mới',
 }
 
-function TextField({
-  label, name, type = 'text', minLength, maxLength, autoComplete, placeholder,
-}: {
-  label: string; name: string; type?: string; minLength?: number; maxLength?: number
-  autoComplete?: string; placeholder?: string
-}) {
-  return (
-    <label className="flex flex-col gap-1 text-sm font-semibold text-on-surface">
-      <span>{label}</span>
-      <input
-        required
-        name={name}
-        type={type}
-        minLength={minLength}
-        maxLength={maxLength}
-        autoComplete={autoComplete}
-        placeholder={placeholder}
-        className="h-10 rounded border border-outline-variant bg-surface-container-lowest px-3 text-sm font-normal text-on-surface focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
-      />
-    </label>
-  )
-}
-
-export function ShopDialog({ shop, onNavigate }: { shop: ShopController; onNavigate: (next: 'cart' | 'tracking' | 'dashboard') => void }) {
+export function ShopDialog({ shop }: { shop: ShopController }) {
   const ref = useRef<HTMLDialogElement>(null)
-  const { screen, profile, message, busy } = shop
+  const { screen, message, busy } = shop
 
   useEffect(() => {
     if (screen) {
@@ -56,53 +36,49 @@ export function ShopDialog({ shop, onNavigate }: { shop: ShopController; onNavig
     })
   }
 
+  const submit = (work: (form: FormData) => void) => (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault()
+    work(new FormData(e.currentTarget))
+  }
+  const value = (form: FormData, name: string) => String(form.get(name) ?? '').trim()
+
   let body: ReactNode
   if (screen === 'login' || screen === 'register') {
     body = (
-      <form className="flex flex-col gap-3.5" onSubmit={submitAuth}>
-        {screen === 'register' && (
-          <TextField label="Họ và tên" name="fullName" minLength={2} maxLength={100} autoComplete="name" />
-        )}
-        <TextField label="Email" name="email" type="email" maxLength={254} autoComplete="email" />
-        <TextField
-          label="Mật khẩu"
-          name="password"
-          type="password"
-          minLength={8}
-          maxLength={72}
-          autoComplete={screen === 'login' ? 'current-password' : 'new-password'}
-        />
-        <Button disabled={busy} className="w-full h-11 mt-1">
-          {screen === 'login' ? 'Đăng nhập' : 'Tạo tài khoản'}
-        </Button>
-        <Button type="button" variant="link" onClick={() => shop.open(screen === 'login' ? 'register' : 'login')}>
-          {screen === 'login' ? 'Chưa có tài khoản? Đăng ký ngay' : 'Đã có tài khoản? Đăng nhập'}
+      <form className="grid gap-4" onSubmit={submitAuth}>
+        {screen === 'register' && <Field label="Họ và tên" name="fullName" required minLength={2} maxLength={100} autoComplete="name" />}
+        <Field label="Email" name="email" type="email" required maxLength={254} autoComplete="email" />
+        <Field label="Mật khẩu" name="password" type="password" required minLength={8} maxLength={72}
+          autoComplete={screen === 'login' ? 'current-password' : 'new-password'} hint={screen === 'register' ? 'Ít nhất 8 ký tự' : undefined} />
+        {screen === 'login' && <button type="button" className="justify-self-start py-1 text-sm font-semibold text-primary hover:underline" onClick={() => shop.switchTo('forgot')}>Quên mật khẩu?</button>}
+        <Button disabled={busy} className="w-full h-12 text-base">{screen === 'login' ? 'Đăng nhập' : 'Tạo tài khoản'}</Button>
+        <Button type="button" variant="link" className="h-11" onClick={() => shop.switchTo(screen === 'login' ? 'register' : 'login')}>
+          {screen === 'login' ? 'Chưa có tài khoản? Đăng ký' : 'Đã có tài khoản? Đăng nhập'}
         </Button>
       </form>
     )
-  } else if (screen === 'account' && profile) {
-    body = (
-      <div className="flex flex-col gap-3">
-        <div className="rounded-lg bg-surface p-4 border border-outline-variant">
-          <div className="font-semibold text-on-surface">{profile.fullName}</div>
-          <div className="text-sm text-on-surface-variant">{profile.email}</div>
-        </div>
-        {(!!profile.stores?.length || profile.roles?.some(role => ['admin', 'technician'].includes(role))) && (
-          <Button className="w-full justify-start h-12 text-base" onClick={() => onNavigate('dashboard')}>
-            <LayoutDashboard size={17} /> Bảng điều hành
-          </Button>
-        )}
-        <Button variant="secondary" className="w-full justify-start h-12 text-base" onClick={() => onNavigate('tracking')}>
-          <Package size={17} /> Đơn hàng của tôi
-        </Button>
-        <Button variant="secondary" className="w-full justify-start h-12 text-base" onClick={() => onNavigate('cart')}>
-          <ShoppingBag size={17} /> Giỏ hàng và thanh toán
-        </Button>
-        <Button variant="ghost" className="w-full justify-start text-error" disabled={busy} onClick={shop.signOut}>
-          <LogOut size={17} /> Đăng xuất
-        </Button>
-      </div>
-    )
+  } else if (screen === 'forgot') {
+    body = <form key="forgot" className="grid gap-4" onSubmit={submit(form => shop.forgotPassword(value(form, 'email')))}>
+      <p className="text-on-surface-variant">Nhập email đã đăng ký để nhận mã đặt lại, có hiệu lực 30 phút.</p>
+      <Field label="Email" name="email" type="email" required maxLength={254} autoComplete="email" />
+      <Button disabled={busy} className="h-12 text-base">Lấy mã đặt lại</Button>
+      <Button type="button" variant="link" className="h-11" onClick={() => shop.switchTo('login')}>Quay lại đăng nhập</Button>
+    </form>
+  } else if (screen === 'reset') {
+    body = <form key="reset" className="grid gap-4" onSubmit={submit(form => shop.resetPassword(value(form, 'token'), String(form.get('password') ?? '')))}>
+      <p className="text-on-surface-variant">{shop.resetCode
+        ? 'Bản demo chưa gửi email nên mã được điền sẵn.'
+        : 'Nếu email đã đăng ký, bạn sẽ nhận được mã đặt lại.'}</p>
+      <Field label="Mã đặt lại" name="token" required minLength={32} maxLength={128} defaultValue={shop.resetCode} autoComplete="one-time-code" />
+      <Field label="Mật khẩu mới" name="password" type="password" required minLength={8} maxLength={72} autoComplete="new-password" hint="Ít nhất 8 ký tự" />
+      <Button disabled={busy} className="h-12 text-base">Đổi mật khẩu</Button>
+    </form>
+  } else {
+    body = <form key="verify" className="grid gap-4" onSubmit={submit(form => shop.verifyEmail(value(form, 'token')))}>
+      <p className="text-on-surface-variant">Nhập mã xác thực đã gửi cho bạn để kích hoạt tài khoản.</p>
+      <Field label="Mã xác thực" name="token" required minLength={32} maxLength={128} autoComplete="one-time-code" />
+      <Button disabled={busy} className="h-12 text-base">Xác thực</Button>
+    </form>
   }
 
   return (
@@ -110,10 +86,10 @@ export function ShopDialog({ shop, onNavigate }: { shop: ShopController; onNavig
       ref={ref}
       onClose={() => shop.open(undefined)}
       aria-labelledby="shop-dialog-title"
-      className="m-auto w-[460px] max-w-[94vw] max-h-[88vh] overflow-auto rounded-xl border border-outline-variant bg-surface-container-lowest p-6 shadow-xl"
+      className="m-auto w-[460px] max-w-[94vw] max-h-[88vh] overflow-auto rounded-2xl bg-white text-on-surface p-5 sm:p-7 shadow-xl"
     >
       <div className="flex items-center justify-between gap-2 mb-4">
-        <h2 id="shop-dialog-title" className="font-headline text-xl font-bold text-on-surface">
+        <h2 id="shop-dialog-title" className="shop-heading">
           {TITLES[screen]}
         </h2>
         <Button variant="ghost" size="icon" onClick={() => ref.current?.close()} aria-label="Đóng">
@@ -121,7 +97,7 @@ export function ShopDialog({ shop, onNavigate }: { shop: ShopController; onNavig
         </Button>
       </div>
       {message && (
-        <p role="alert" className="mb-3 rounded bg-error-container px-3 py-2 text-xs font-medium text-on-error-container">
+        <p role="alert" className="mb-4 rounded-xl bg-error-container p-3.5 text-[15px] text-on-error-container">
           {message}
         </p>
       )}

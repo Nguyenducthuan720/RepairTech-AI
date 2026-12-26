@@ -78,6 +78,15 @@ BEGIN
     INSERT INTO fault_part_mappings SELECT f.id,c.id,'DEMO-001' FROM faults f CROSS JOIN categories c
         WHERE (f.code,c.code) IN (('STORAGE_FAILURE','SSD'),('MEMORY_FAILURE','RAM'))
         ON CONFLICT DO NOTHING;
+    INSERT INTO faults(fault_category_id,code,name)
+        SELECT f.fault_category_id,n.code,n.name FROM faults f CROSS JOIN (VALUES
+            ('CHARGING_ISSUE','Lỗi sạc'),('PSU_POWER_FAILURE','Lỗi nguồn'),('WIFI_CONNECTIVITY','Lỗi Wi-Fi')) n(code,name)
+        WHERE f.code='BATTERY_FAILURE'
+        ON CONFLICT (code) DO NOTHING;
+    INSERT INTO fault_part_mappings SELECT f.id,c.id,'DEMO-001' FROM faults f CROSS JOIN categories c
+        WHERE (f.code,c.code) IN (('CHARGING_ISSUE','CHARGER'),('CHARGING_ISSUE','LAPTOP_BATTERY'),
+            ('PSU_POWER_FAILURE','PSU'),('PSU_POWER_FAILURE','CHARGER'))
+        ON CONFLICT DO NOTHING;
     INSERT INTO knowledge_documents(id,code,title,version,source_url,is_demo,reviewed_by,reviewed_at,status)
         VALUES (doc,'DEMO-001','Tình huống mô phỏng Book 15','1','https://demo.invalid/book-15',true,admin_id,now(),'approved');
     INSERT INTO knowledge_chunks(doc_id,chunk_no,content)

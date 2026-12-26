@@ -42,6 +42,20 @@ describe('PostgreSQL demo API', () => {
     await api().get('/api/v1/products/' + randomUUID()).expect(404);
   });
 
+  it('searches without accents and reports a corrected spelling', async () => {
+    const search = async (q: string) => (await api().get('/api/v1/products').query({ q, sort: 'relevance' }).expect(200)).body;
+    const [{ sku, name }] = (await search('BAT-45')).items;
+    const word = name.split(/\s+/).find((w: string) => /^[a-z]{5,}$/i.test(w));
+    if (word) {
+      const typo = word[1] + word[0] + word.slice(2);
+      const { correctedQuery, items } = await search(typo);
+      expect(correctedQuery).toBe(word.toLowerCase());
+      expect(items.length).toBeGreaterThan(0);
+    }
+    expect((await search(sku.toLowerCase())).correctedQuery).toBeUndefined();
+    expect(await search('zzqqxx')).toMatchObject({ total: 0, items: [] });
+  });
+
   it('filters by verified device model', async () => {
     const { body } = await api().get('/api/v1/device-models').expect(200);
     const model = body.find((d: { model: string }) => d.model === 'Tower X');

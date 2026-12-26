@@ -19,7 +19,7 @@ export function ScheduleAndContactStep({
 }) {
   return (
     <section className="bg-surface-container-lowest border border-outline-variant rounded-lg p-6 flex flex-col gap-4">
-      <h2 className="font-headline text-lg font-bold text-on-surface">3. Khu vực &amp; Thời gian dự kiến</h2>
+      <h2 className="font-headline text-lg font-bold text-on-surface">3. Khu vực và thời gian</h2>
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <label className="flex flex-col gap-1.5">
           <span className="font-label text-sm font-semibold text-on-surface">Ngày hẹn dự kiến</span>

@@ -84,6 +84,7 @@ export type AdminUser = {
   phone: string | null
   status: 'active' | 'locked' | 'archived' | string
   roles: string[]
+  shops: { providerId: string; name: string; position: 'owner' | 'manager' | 'staff' | 'technician' }[]
   createdAt: string
 }
 
@@ -202,16 +203,6 @@ export type AdminDispute = {
   createdAt: string
 }
 
-export type AdminAuditLog = {
-  id: string
-  actorId: string | null
-  entity: string
-  action: string
-  before: Record<string, unknown> | null
-  after: Record<string, unknown> | null
-  createdAt: string
-}
-
 export type BrandRef = { id: string; name: string }
 export type DeviceTypeRef = { id: string; code: string; name: string }
 
@@ -230,8 +221,11 @@ export const adminApi = {
   servicePrices: (providerId?: string) =>
     call<AdminServicePrice[]>('admin/service-prices' + (providerId ? '?providerId=' + encodeURIComponent(providerId) : '')),
 
-  users: (status?: string) =>
-    call<AdminUser[]>('admin/users' + (status ? '?status=' + encodeURIComponent(status) : '')),
+  users: (q = '') => call<AdminUser[]>('admin/users' + (q ? '?q=' + encodeURIComponent(q) : '')),
+  setAdmin: (id: string, enabled: boolean) => call(`admin/users/${id}/admin`, 'PUT', { enabled }),
+  assignShop: (id: string, providerId: string, position: 'manager' | 'technician') =>
+    call(`admin/users/${id}/shops`, 'POST', { providerId, position }),
+  removeFromShop: (id: string, providerId: string) => call(`admin/users/${id}/shops/${providerId}`, 'DELETE'),
   updateUserStatus: (id: string, status: 'active' | 'locked' | 'archived') =>
     call<{ id: string; status: string }>(`admin/users/${id}/status`, 'PATCH', { status }),
 
@@ -274,6 +268,8 @@ export const adminApi = {
     call('admin/faults', 'POST', payload),
   createFaultPartMapping: (payload: { faultId: string; categoryId: string; sourceRef: string }) =>
     call('admin/fault-part-mappings', 'POST', payload),
+  removeFaultPartMapping: (faultId: string, categoryId: string) =>
+    call(`admin/fault-part-mappings/${faultId}/${categoryId}`, 'DELETE'),
 
   knowledgeDocuments: (status?: string, page = 1) =>
     call<AdminKnowledgeDoc[]>(
@@ -293,7 +289,4 @@ export const adminApi = {
   disputes: () => call<AdminDispute[]>('disputes'),
   resolveDispute: (id: string, status: 'investigating' | 'resolved' | 'closed', resolution: string) =>
     call<{ id: string; status: string }>(`disputes/${id}`, 'PATCH', { status, resolution }),
-
-  auditLogs: (entity = '', limit = 60) =>
-    call<AdminAuditLog[]>(`admin/audit-logs?limit=${limit}${entity ? '&entity=' + encodeURIComponent(entity) : ''}`),
 }

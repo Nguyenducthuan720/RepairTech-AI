@@ -255,12 +255,22 @@ export class RepairService {
 
   async respondRecipient(userId: string, requestId: string, dto: RespondRecipientDto) {
     return withActor(this.db, userId, async tx => {
-      await assertProviderMember(tx, dto.providerId, userId, ['owner', 'manager', 'staff']);
+      const { providers: shop } = await assertProviderMember(tx, dto.providerId, userId, ['owner', 'manager']);
+      await this.lockOpenRequest(tx, requestId, true);
       const updated = await tx.request_recipients.updateMany({
         where: { request_id: requestId, provider_id: dto.providerId, status: { in: ['sent', 'received'] } },
         data: { status: dto.status },
       });
-      if (!updated.count) throw new NotFoundException('Không tìm thấy yêu cầu gửi tới đơn vị này');
+      if (!updated.count) throw new NotFoundException('Không tìm thấy yêu cầu đang chờ cửa hàng này trả lời');
+      if (dto.status === 'declined') {
+        const request = await tx.repair_requests.findUniqueOrThrow({
+          where: { id: requestId }, include: { request_recipients: { select: { status: true } } },
+        });
+        const waiting = request.request_recipients.some(r => r.status !== 'declined');
+        await this.notifications.notify(request.customer_id, 'repair_request_declined',
+          `${shop.name} không nhận sửa ${request.device_description}.` +
+          (waiting ? ' Các cửa hàng khác vẫn đang xem yêu cầu.' : ' Hãy hủy yêu cầu này và gửi lại tới cửa hàng khác.'), requestId, tx);
+      }
       return { requestId, providerId: dto.providerId, status: dto.status };
     });
   }
@@ -281,6 +291,10 @@ export class RepairService {
       });
       if (!recipient) throw new NotFoundException('Đơn vị chưa được gửi yêu cầu sửa chữa này');
       await this.lockOpenRequest(tx, requestId, true);
+      const { status: answer } = await tx.request_recipients.findUniqueOrThrow({
+        where: { request_id_provider_id: { request_id: requestId, provider_id: dto.providerId } }, select: { status: true },
+      });
+      if (answer === 'declined') throw new ConflictException('Cửa hàng đã từ chối yêu cầu này');
       const chosen = await tx.quotations.findFirst({
         where: { request_id: requestId, status: 'accepted', provider_id: { not: dto.providerId }, expires_at: { gt: new Date() } },
       });
@@ -555,7 +569,7 @@ export class RepairService {
         repair_order_items: true,
         repair_change_requests: { include: { repair_change_items: true }, orderBy: { created_at: 'desc' } },
         payments: true,
-        service_reviews: { select: { id: true } },
+        service_reviews: { select: { id: true, rating: true, comment: true } },
       },
     });
     if (!order) throw new NotFoundException('Không tìm thấy đơn sửa chữa');
@@ -588,7 +602,7 @@ export class RepairService {
       id: o.id, appointmentId: o.appointment_id, requestId: o.request_id,
       providerId: o.provider_id, customerId: o.customer_id,
       officialQuotationId: o.official_quotation_id, status: o.status,
-      reviewed: Boolean(o.service_reviews),
+      review: o.service_reviews ?? null,
       inspectionResult: o.inspection_result, testResult: o.test_result,
       acceptedAt: o.accepted_at, createdAt: o.created_at,
       startAt: o.appointments?.start_at, endAt: o.appointments?.end_at,
@@ -655,7 +669,7 @@ export class RepairService {
         repair_order_items: true,
         repair_change_requests: { include: { repair_change_items: true }, orderBy: { created_at: 'desc' } },
         payments: true,
-        service_reviews: { select: { id: true } },
+        service_reviews: { select: { id: true, rating: true, comment: true } },
       },
       orderBy: { created_at: 'desc' },
     });

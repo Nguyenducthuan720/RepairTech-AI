@@ -1,13 +1,15 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.module';
 import { asMoney, mapDbError, withActor } from '../../middleware/transaction.helper';
+import { dropMember, isAdmin, lockAccess, setMember, setTechnician, stopTechnician, syncShopRoles } from '../providers/staff';
+import { auditEntity, auditView } from './audit-view';
 import { InventoryGateway } from '../platform/inventory.gateway';
 import { NotificationsService } from '../notifications/notifications.module';
 import {
-  AuditQueryDto, CreateBrandDto, CreateDeviceModelDto, CreateFaultCategoryDto,
+  AssignShopDto, AuditQueryDto, CreateBrandDto, CreateDeviceModelDto, CreateFaultCategoryDto,
   CreateFaultDto, CreateFaultPartMappingDto, CreateKnowledgeDocumentDto,
-  UpdateUserStatusDto, UpsertCompatibilityDto,
+  UpdateUserStatusDto, UpsertCompatibilityDto, UserQueryDto,
 } from './admin.dto';
 
 @Injectable()
@@ -91,12 +93,23 @@ export class AdminService {
     });
   }
 
-  async listUsers(status?: string) {
+  async listUsers({ status, q }: UserQueryDto) {
+    const term = q?.trim();
+    const like = { contains: term, mode: 'insensitive' as const };
     const rows = await this.db.users.findMany({
-      where: status ? { status } : {},
+      where: {
+        ...(status ? { status } : {}),
+        ...(term ? { OR: [{ email: like }, { full_name: like }, { phone: like }] } : {}),
+      },
       select: {
         id: true, email: true, full_name: true, phone: true, status: true, created_at: true,
         user_roles: { select: { roles: { select: { code: true } } } },
+        provider_members: {
+          where: { active: true },
+          select: {
+            provider_id: true, member_role: true, providers: { select: { name: true } }, technicians: { select: { active: true } },
+          },
+        },
       },
       orderBy: { created_at: 'desc' },
       take: 200,
@@ -104,13 +117,75 @@ export class AdminService {
     return rows.map(u => ({
       id: u.id, email: u.email, fullName: u.full_name, phone: u.phone,
       status: u.status, roles: u.user_roles.map(r => r.roles.code), createdAt: u.created_at,
+      shops: u.provider_members.map(m => ({
+        providerId: m.provider_id, name: m.providers.name,
+        position: m.member_role === 'staff' && [m.technicians].flat().some(t => t?.active) ? 'technician' : m.member_role,
+      })),
     }));
+  }
+
+  /** Grants or withdraws administrator access (BR-057). Nobody can withdraw their own, so one admin always remains. */
+  async setAdmin(actorId: string, userId: string, enabled: boolean) {
+    if (actorId === userId) throw new ConflictException('Bạn không thể tự đổi quyền quản trị của mình');
+    return withActor(this.db, actorId, async tx => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended('admin-roles', 0))`;
+      await lockAccess(tx, userId);
+      // Another admin may have withdrawn this one's access while the request waited.
+      if (!await isAdmin(tx, actorId)) throw new ForbiddenException('Bạn không còn quyền quản trị');
+      const target = await tx.users.findUnique({ where: { id: userId } });
+      if (!target) throw new NotFoundException('Không tìm thấy tài khoản');
+      const role = await tx.roles.findUniqueOrThrow({ where: { code: 'admin' } });
+      if (enabled) {
+        if (target.status !== 'active') throw new ConflictException('Chỉ cấp quyền cho tài khoản đang hoạt động');
+        if (await tx.provider_members.count({ where: { user_id: userId, active: true } })) {
+          throw new ConflictException('Tài khoản này đang là người của cửa hàng. Hãy gỡ khỏi cửa hàng trước khi cấp quyền quản trị');
+        }
+        await tx.user_roles.createMany({ data: [{ user_id: userId, role_id: role.id }], skipDuplicates: true });
+      } else {
+        await tx.user_roles.deleteMany({ where: { user_id: userId, role_id: role.id } });
+      }
+      await this.notifications.notify(userId, 'access_changed',
+        enabled ? 'Bạn đã được cấp quyền quản trị.' : 'Quyền quản trị của bạn đã được thu lại.', undefined, tx);
+      return { id: userId, admin: enabled };
+    });
+  }
+
+  /** Makes an account a manager or technician of a verified shop, replacing its earlier position there. */
+  async assignShop(actorId: string, userId: string, { providerId, position }: AssignShopDto) {
+    return withActor(this.db, actorId, async tx => {
+      const [target, provider] = await Promise.all([
+        tx.users.findUnique({ where: { id: userId } }), tx.providers.findUnique({ where: { id: providerId } }),
+      ]);
+      if (!target) throw new NotFoundException('Không tìm thấy tài khoản');
+      if (!provider) throw new NotFoundException('Không tìm thấy cửa hàng');
+      if (target.status !== 'active') throw new ConflictException('Chỉ cấp quyền cho tài khoản đang hoạt động');
+      if (provider.status !== 'verified') throw new ConflictException('Cửa hàng chưa được xác minh');
+      await setMember(tx, providerId, userId, position === 'manager' ? 'manager' : 'staff');
+      if (position === 'technician') await setTechnician(tx, providerId, userId);
+      else await stopTechnician(tx, providerId, userId);
+      await syncShopRoles(tx, userId);
+      await this.notifications.notify(userId, 'access_changed',
+        `Bạn đã được thêm làm ${position === 'manager' ? 'quản lý' : 'kỹ thuật viên'} của ${provider.name}.`, providerId, tx);
+      return { id: userId, providerId, position };
+    });
+  }
+
+  async removeFromShop(actorId: string, userId: string, providerId: string) {
+    return withActor(this.db, actorId, async tx => {
+      await dropMember(tx, providerId, userId);
+      const { name } = await tx.providers.findUniqueOrThrow({ where: { id: providerId } });
+      await this.notifications.notify(userId, 'access_changed', `Bạn không còn là người của ${name}.`, providerId, tx);
+      return { id: userId, providerId, removed: true };
+    });
   }
 
   async updateUserStatus(adminId: string, userId: string, dto: UpdateUserStatusDto) {
     return withActor(this.db, adminId, async tx => {
       const existing = await tx.users.findUnique({ where: { id: userId } });
       if (!existing) throw new NotFoundException('Không tìm thấy tài khoản');
+      if (dto.status !== 'active' && await isAdmin(tx, userId)) {
+        throw new ConflictException('Hãy thu quyền quản trị của tài khoản này trước khi khóa');
+      }
       await tx.users.update({ where: { id: userId }, data: { status: dto.status } });
       if (dto.status !== 'active') {
         await tx.user_tokens.updateMany({
@@ -189,7 +264,7 @@ export class AdminService {
 
   async upsertCompatibility(adminId: string, dto: UpsertCompatibilityDto) {
     if (dto.status !== 'unknown' && !dto.sourceRef?.trim()) {
-      throw new BadRequestException('Cần sourceRef xác minh khi đặt trạng thái verified hoặc incompatible');
+      throw new BadRequestException('Cần nhập nguồn đối chiếu khi kết luận tương thích hoặc không tương thích');
     }
     return withActor(this.db, adminId, async tx => {
       const now = new Date();
@@ -198,7 +273,7 @@ export class AdminService {
         update: {
           status: dto.status,
           source_ref: dto.sourceRef?.trim() ?? null,
-          requirements: (dto.requirements ?? {}) as Prisma.InputJsonValue,
+          ...(dto.requirements ? { requirements: dto.requirements as Prisma.InputJsonValue } : {}),
           reviewed_by: dto.status === 'unknown' ? null : adminId,
           reviewed_at: dto.status === 'unknown' ? null : now,
         },
@@ -428,6 +503,14 @@ export class AdminService {
     })).catch(e => mapDbError(e, 'Không thể ánh xạ lỗi với nhóm linh kiện'));
   }
 
+  async removeFaultPartMapping(adminId: string, faultId: string, categoryId: string) {
+    return withActor(this.db, adminId, async tx => {
+      const { count } = await tx.fault_part_mappings.deleteMany({ where: { fault_id: faultId, category_id: categoryId } });
+      if (!count) throw new NotFoundException('Lỗi này chưa gắn với nhóm linh kiện đó');
+      return { faultId, categoryId, removed: true };
+    });
+  }
+
   async knowledgeDetail(id: string) {
     const doc = await this.db.knowledge_documents.findUnique({
       where: { id },
@@ -527,16 +610,14 @@ export class AdminService {
   async auditLogs(query: AuditQueryDto) {
     const rows = await this.db.audit_logs.findMany({
       where: {
-        ...(query.entity ? { entity: query.entity.trim() } : {}),
+        ...(query.kind ? { entity: auditEntity(query.kind) } : {}),
         ...(query.actorId ? { actor_id: query.actorId } : {}),
       },
+      include: { users: { select: { full_name: true } } },
       orderBy: { created_at: 'desc' },
       take: query.limit,
     });
-    return rows.map(l => ({
-      id: l.id, actorId: l.actor_id, entity: l.entity, action: l.action,
-      before: l.before_values, after: l.after_values, createdAt: l.created_at,
-    }));
+    return auditView(this.db, rows);
   }
 
   /**

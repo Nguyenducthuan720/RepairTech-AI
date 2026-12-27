@@ -86,6 +86,115 @@ describe('Admin trends, returns, claims and install offers', () => {
 
   afterAll(async () => { await app?.close(); });
 
+  it('describes audit entries without table names, column names or raw record ids', async () => {
+    const logs = async (kind = '') => (await api().get('/api/v1/admin/audit-logs?limit=200' + (kind && '&kind=' + kind)).set(admin.auth).expect(200)).body;
+    const stock = (await logs('stock')).find((l: { subject: string; action: string }) => l.subject === 'SSD trends' && l.action === 'UPDATE');
+    expect(stock).toMatchObject({ kind: 'stock', actor: 'Chu tiem trends' });
+    expect(stock.changes).toContainEqual({ label: 'Tồn kho', format: 'number', before: 0, after: 30 });
+    const role = (await logs('role')).find((l: { subject: string }) => l.subject === 'Admin trends');
+    expect(role.changes[0]).toMatchObject({ label: 'Vai trò', format: 'role' });
+
+    const all = await logs();
+    expect(all.length).toBeGreaterThan(0);
+    expect(all.every((l: { kind: string }) => l.kind !== 'other')).toBe(true);
+    for (const l of all) expect(Object.keys(l).sort()).toEqual(['action', 'actor', 'changes', 'createdAt', 'id', 'kind', 'subject']);
+    expect(JSON.stringify(all)).not.toMatch(/provider_id|product_id|on_hand|user_roles|repair_orders|payment_transactions/);
+    await api().get('/api/v1/admin/audit-logs?kind=users').set(admin.auth).expect(400);
+    await api().get('/api/v1/admin/audit-logs').set(customer.auth).expect(403);
+  });
+
+  it('lets an administrator grant and withdraw access by account (BR-057, BR-058)', async () => {
+    const [person, second] = [await user('Nguoi duoc cap'), await user('Admin hai', 'admin')];
+    const path = `/api/v1/admin/users/${person.id}`;
+    const roles = async () => (await api().get('/api/v1/auth/me').set(person.auth).expect(200)).body.roles.sort();
+    const assign = (position: string, by = admin) => api().post(path + '/shops').set(by.auth).send({ providerId: shopId, position });
+    const grant = (id: string, enabled: boolean, by = admin) => api().put(`/api/v1/admin/users/${id}/admin`).set(by.auth).send({ enabled });
+
+    await assign('manager', customer).expect(403);
+    await assign('manager', owner).expect(403);
+    await grant(person.id, true, person).expect(403);
+    await assign('owner').expect(400);
+
+    await assign('technician').expect(200);
+    expect(await roles()).toEqual(['customer', 'technician']);
+    await api().get('/api/v1/technician/dashboard').set(person.auth).expect(200);
+    await assign('manager').expect(200);
+    expect(await roles()).toEqual(['customer', 'seller', 'service_provider']);
+    await api().get('/api/v1/seller/orders').set(person.auth).expect(200);
+    const found = (await api().get('/api/v1/admin/users').query({ q: person.email }).set(admin.auth).expect(200)).body;
+    expect(found).toMatchObject([{ id: person.id, shops: [{ providerId: shopId, position: 'manager' }] }]);
+
+    await grant(person.id, true).expect(409);
+    await api().delete(`${path}/shops/${shopId}`).set(admin.auth).expect(200);
+    expect(await roles()).toEqual(['customer']);
+    await api().get('/api/v1/seller/orders').set(person.auth).expect(403);
+    await api().delete(`/api/v1/admin/users/${owner.id}/shops/${shopId}`).set(admin.auth).expect(409);
+
+    await grant(person.id, true).expect(200);
+    await api().get('/api/v1/admin/stats').set(person.auth).expect(200);
+    await assign('manager').expect(409);
+    await api().post(`/api/v1/providers/${shopId}/members`).set(owner.auth).send({ email: person.email, memberRole: 'manager' }).expect(409);
+    await api().patch(path + '/status').set(admin.auth).send({ status: 'locked' }).expect(409);
+    await grant(admin.id, false).expect(409);
+    await grant(person.id, false).expect(200);
+    await api().get('/api/v1/admin/stats').set(person.auth).expect(403);
+
+    // Two administrators withdrawing each other at once must leave one of them.
+    const third = await user('Admin ba', 'admin');
+    const results = await Promise.all([grant(third.id, false, second), grant(second.id, false, third)]);
+    expect(results.map(r => r.status).sort()).toEqual([200, 403]);
+  }, 20000);
+
+  it('gives a manager added by the shop owner the roles the shop needs (BR-058)', async () => {
+    const manager = await user('Quan ly moi');
+    await api().post(`/api/v1/providers/${shopId}/members`).set(owner.auth).send({ email: manager.email, memberRole: 'manager' }).expect(201);
+    await api().get('/api/v1/seller/orders').set(manager.auth).expect(200);
+  });
+
+  it('lets a shop decline a request once, tells the customer, and blocks a later quote (BR-059)', async () => {
+    const request = (await api().post('/api/v1/repair-requests').set(customer.auth).send({
+      deviceDescription: 'Dell tu choi', symptoms: 'Không lên nguồn', city: 'Ha Noi', providerIds: [shopId],
+    }).expect(201)).body;
+    const decline = (by = owner) => api().post(`/api/v1/repair-requests/${request.id}/recipients/respond`).set(by.auth)
+      .send({ providerId: shopId, status: 'declined' });
+    await decline(customer).expect(403);
+    await decline().expect(200);
+    await decline().expect(404);
+    const mine = (await api().get('/api/v1/repair-requests').set(customer.auth).expect(200)).body.find((r: { id: string }) => r.id === request.id);
+    expect(mine.recipients).toMatchObject([{ providerId: shopId, status: 'declined' }]);
+    const notes = (await api().get('/api/v1/notifications?limit=20').set(customer.auth).expect(200)).body.items;
+    expect(notes.some((n: { body: string }) => n.body.includes('không nhận sửa Dell tu choi'))).toBe(true);
+    await api().post(`/api/v1/repair-requests/${request.id}/quotations`).set(owner.auth).send({
+      providerId: shopId, durationMinutes: 60, warrantyTerms: '3 tháng', terms: 'Báo giá thử', expiresAt: new Date(Date.now() + 864e5).toISOString(),
+      items: [{ kind: 'labor', description: 'Công', unitPrice: 100000, quantity: 1 }],
+    }).expect(409);
+  });
+
+  it('keeps a pair\'s requirements when its conclusion changes, and links parts to a fault (BR-060)', async () => {
+    const model = await db.device_models.findFirstOrThrow();
+    const save = (body: object) => api().post('/api/v1/admin/compatibility').set(admin.auth).send({ productId: product.id, deviceModelId: model.id, ...body });
+    const before = await db.product_compatibility.findUnique({ where: { product_id_device_model_id: { product_id: product.id, device_model_id: model.id } } });
+    expect(before).toBeNull();
+    await save({ status: 'verified' }).expect(400);
+    await save({ status: 'verified', sourceRef: 'Trang hãng', requirements: { slot: 'M.2' } }).expect(201);
+    await save({ status: 'incompatible', sourceRef: 'Thử thực tế' }).expect(201);
+    expect(await db.product_compatibility.findUnique({ where: { product_id_device_model_id: { product_id: product.id, device_model_id: model.id } } }))
+      .toMatchObject({ status: 'incompatible', source_ref: 'Thử thực tế', requirements: { slot: 'M.2' } });
+
+    const group = (await api().post('/api/v1/admin/fault-categories').set(admin.auth).send({ name: 'Nhom ' + randomUUID().slice(0, 8) }).expect(201)).body;
+    const code = 'T_' + randomUUID().slice(0, 8).toUpperCase();
+    const fault = (await api().post('/api/v1/admin/faults').set(admin.auth).send({ faultCategoryId: group.id, code, name: 'Loi thu' }).expect(201)).body;
+    const { id: categoryId } = await db.categories.findFirstOrThrow({ where: { code: 'SSD' } });
+    const parts = async () => (await api().get('/api/v1/admin/faults').set(admin.auth).expect(200)).body.find((f: { code: string }) => f.code === code).partCategories;
+    await api().post('/api/v1/admin/fault-part-mappings').set(admin.auth).send({ faultId: fault.id, categoryId, sourceRef: 'QA' }).expect(201);
+    expect(await parts()).toMatchObject([{ code: 'SSD' }]);
+    await api().delete(`/api/v1/admin/fault-part-mappings/${fault.id}/${categoryId}`).set(customer.auth).expect(403);
+    await api().delete(`/api/v1/admin/fault-part-mappings/${fault.id}/${categoryId}`).set(admin.auth).expect(200);
+    expect(await parts()).toEqual([]);
+    await db.faults.delete({ where: { id: fault.id } });
+    await db.fault_categories.delete({ where: { id: group.id } });
+  });
+
   it('counts an order on the day it is placed and its revenue on the day it is completed', async () => {
     await api().get('/api/v1/admin/trends').set(owner.auth).expect(403);
     await api().get('/api/v1/admin/trends?days=12').set(admin.auth).expect(400);

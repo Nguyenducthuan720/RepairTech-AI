@@ -56,7 +56,7 @@ export function DisputesSection({ refreshKey, onGlobalRefresh }: { refreshKey: n
   return (
     <div className="space-y-6">
       <AdminSectionHeader
-        title="Khiếu nại & Tranh chấp"
+        title="Khiếu nại"
         description="Tiếp nhận, xác minh và ghi nhận phương án giải quyết tranh chấp đơn hàng hoặc dịch vụ sửa chữa."
       />
 

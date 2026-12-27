@@ -5,7 +5,7 @@ import { ApiError, catalogApi, money, partImageUrl } from '@/lib/shop-api'
 import type { Product } from '@/types/domain'
 import { Button } from '@/components/ui/button'
 import {
-  AdminAlert, AdminPanel, AdminSectionHeader, EmptyState, FilterChips, SkeletonRows, StatusBadge,
+  AdminAlert, AdminPanel, AdminSectionHeader, EmptyState, FilterChips, SkeletonRows, StatusBadge, partLabel,
 } from '@/pages/admin/components/AdminPrimitives'
 
 type ProductTab = 'pending' | 'published'
@@ -79,7 +79,7 @@ export function ProductsSection({ refreshKey, onGlobalRefresh }: { refreshKey: n
       <AdminAlert kind="error" message={err} />
 
       <AdminPanel
-        title={tab === 'pending' ? `Sản phẩm chờ duyệt & nháp (${pendingRows.length} dòng trang ${page})` : `Danh mục đang mở bán (${publishedTotal.toLocaleString('vi-VN')} SKU)`}
+        title={tab === 'pending' ? `Sản phẩm chờ duyệt & nháp (${pendingRows.length})` : `Danh mục đang mở bán (${publishedTotal.toLocaleString('vi-VN')} sản phẩm)`}
         toolbar={
           <>
             <FilterChips
@@ -97,7 +97,7 @@ export function ProductsSection({ refreshKey, onGlobalRefresh }: { refreshKey: n
                   type="search"
                   value={queryInput}
                   onChange={e => setQueryInput(e.target.value)}
-                  placeholder="Tìm mã SKU hoặc tên linh kiện…"
+                  placeholder="Tìm mã hàng hoặc tên linh kiện…"
                   className="h-9 w-56 rounded-lg border border-outline-variant bg-white pl-8 pr-3 text-xs focus:border-primary focus:outline-none"
                 />
               </div>
@@ -119,7 +119,7 @@ export function ProductsSection({ refreshKey, onGlobalRefresh }: { refreshKey: n
               <table className="w-full text-sm border-collapse">
                 <thead>
                   <tr className="bg-surface-container-low text-left text-xs text-on-surface-variant border-b border-outline-variant">
-                    <th className="py-2.5 px-5 font-semibold">Linh kiện / SKU</th>
+                    <th className="py-2.5 px-5 font-semibold">Linh kiện</th>
                     <th className="py-2.5 px-4 font-semibold">Nhóm · Hãng</th>
                     <th className="py-2.5 px-4 font-semibold">Nhà bán</th>
                     <th className="py-2.5 px-4 font-semibold text-right">Đơn giá</th>
@@ -144,7 +144,7 @@ export function ProductsSection({ refreshKey, onGlobalRefresh }: { refreshKey: n
                         </div>
                       </td>
                       <td className="py-3 px-4 whitespace-nowrap text-xs">
-                        <span className="font-mono font-semibold text-primary">{p.category}</span>
+                        <span className="font-semibold text-primary">{partLabel(p.category)}</span>
                         <span className="text-on-surface-variant"> · {p.brand}</span>
                       </td>
                       <td className="py-3 px-4 text-xs">
@@ -177,13 +177,13 @@ export function ProductsSection({ refreshKey, onGlobalRefresh }: { refreshKey: n
             </div>
           )
         ) : publishedRows.length === 0 ? (
-          <EmptyState title="Không tìm thấy linh kiện đang bán" hint="Thử tìm theo mã SKU hoặc tên dòng sản phẩm khác." />
+          <EmptyState title="Không tìm thấy linh kiện đang bán" hint="Thử tìm theo mã hàng hoặc tên dòng sản phẩm khác." />
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-sm border-collapse">
               <thead>
                 <tr className="bg-surface-container-low text-left text-xs text-on-surface-variant border-b border-outline-variant">
-                  <th className="py-2.5 px-5 font-semibold">Linh kiện / SKU</th>
+                  <th className="py-2.5 px-5 font-semibold">Linh kiện</th>
                   <th className="py-2.5 px-4 font-semibold">Nhóm · Hãng</th>
                   <th className="py-2.5 px-4 font-semibold">Nhà bán</th>
                   <th className="py-2.5 px-4 font-semibold text-right">Đơn giá</th>
@@ -207,7 +207,7 @@ export function ProductsSection({ refreshKey, onGlobalRefresh }: { refreshKey: n
                       </div>
                     </td>
                     <td className="py-2.5 px-4 text-xs whitespace-nowrap">
-                      <span className="font-mono font-semibold text-primary">{p.categoryCode}</span>
+                      <span className="font-semibold text-primary">{partLabel(p.categoryCode)}</span>
                       <span className="text-on-surface-variant"> · {p.brand}</span>
                     </td>
                     <td className="py-2.5 px-4 text-xs text-on-surface-variant">{p.seller}</td>

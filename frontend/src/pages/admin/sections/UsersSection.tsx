@@ -1,42 +1,50 @@
-import { useEffect, useMemo, useState } from 'react'
-import { Lock, Search, Unlock } from 'lucide-react'
-import { adminApi, type AdminUser } from '@/lib/admin-api'
+import { Fragment, useEffect, useMemo, useState } from 'react'
+import { Lock, Search, ShieldCheck, Unlock } from 'lucide-react'
+import { adminApi, type AdminProvider, type AdminUser } from '@/lib/admin-api'
 import { ApiError } from '@/lib/shop-api'
 import { Button } from '@/components/ui/button'
+import { UserAccess } from '@/pages/admin/sections/UserAccess'
 import {
-  AdminAlert, AdminPanel, AdminSectionHeader, EmptyState, FilterChips, formatDate, SkeletonRows, StatusBadge,
+  AdminAlert, AdminPanel, AdminSectionHeader, EmptyState, FilterChips, formatDate, SkeletonRows, StatusBadge, ROLE_LABELS,
 } from '@/pages/admin/components/AdminPrimitives'
 
 type StatusFilter = 'all' | 'active' | 'locked' | 'archived'
 
-const ROLE_LABELS: Record<string, string> = {
-  admin: 'Quản trị viên',
-  seller: 'Nhà bán hàng',
-  service_provider: 'Cửa hàng sửa chữa',
-  technician: 'Kỹ thuật viên',
-  customer: 'Khách hàng',
-}
-
-export function UsersSection({ refreshKey, onGlobalRefresh }: { refreshKey: number; onGlobalRefresh: () => void }) {
+export function UsersSection({ adminId, refreshKey, onGlobalRefresh }: { adminId: string; refreshKey: number; onGlobalRefresh: () => void }) {
   const [users, setUsers] = useState<AdminUser[]>([])
   const [loading, setLoading] = useState(true)
   const [filter, setFilter] = useState<StatusFilter>('all')
   const [roleFilter, setRoleFilter] = useState('all')
   const [search, setSearch] = useState('')
+  const [query, setQuery] = useState('')
+  const [shops, setShops] = useState<AdminProvider[]>([])
+  const [openId, setOpenId] = useState('')
   const [busyId, setBusyId] = useState('')
   const [notice, setNotice] = useState('')
   const [err, setErr] = useState('')
 
   useEffect(() => {
+    const timer = setTimeout(() => setQuery(search.trim()), 300)
+    return () => clearTimeout(timer)
+  }, [search])
+
+  useEffect(() => {
     let active = true
-    setLoading(true)
+    adminApi.providers()
+      .then(rows => { if (active) setShops(rows.filter(p => p.status === 'verified')) })
+      .catch(() => { if (active) setErr('Không tải được danh sách cửa hàng.') })
+    return () => { active = false }
+  }, [refreshKey])
+
+  useEffect(() => {
+    let active = true
     setErr('')
-    adminApi.users()
+    adminApi.users(query)
       .then(rows => { if (active) setUsers(rows) })
       .catch(e => { if (active) setErr(e instanceof ApiError ? e.message : 'Không tải được danh sách người dùng.') })
       .finally(() => { if (active) setLoading(false) })
     return () => { active = false }
-  }, [refreshKey])
+  }, [refreshKey, query])
 
   const counts = useMemo(() => {
     const c: Record<StatusFilter, number> = { all: users.length, active: 0, locked: 0, archived: 0 }
@@ -47,14 +55,12 @@ export function UsersSection({ refreshKey, onGlobalRefresh }: { refreshKey: numb
   }, [users])
 
   const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase()
     return users.filter(u => {
       if (filter !== 'all' && u.status !== filter) return false
       if (roleFilter !== 'all' && !u.roles.includes(roleFilter)) return false
-      if (q && !`${u.fullName} ${u.email} ${u.phone ?? ''}`.toLowerCase().includes(q)) return false
       return true
     })
-  }, [users, filter, roleFilter, search])
+  }, [users, filter, roleFilter])
 
   async function toggleStatus(user: AdminUser) {
     const nextStatus = user.status === 'active' ? 'locked' : 'active'
@@ -76,7 +82,7 @@ export function UsersSection({ refreshKey, onGlobalRefresh }: { refreshKey: numb
     <div className="space-y-6">
       <AdminSectionHeader
         title="Tài khoản & Phân quyền"
-        description="Quản lý tài khoản khách hàng, quản lý chi nhánh, kỹ thuật viên và quyền truy cập hệ thống."
+        description="Tìm tài khoản theo email rồi bấm Phân quyền để cấp quyền quản trị, quản lý hoặc kỹ thuật viên."
       />
 
       <AdminAlert kind="success" message={notice} />
@@ -93,7 +99,7 @@ export function UsersSection({ refreshKey, onGlobalRefresh }: { refreshKey: numb
                 value={search}
                 onChange={e => setSearch(e.target.value)}
                 placeholder="Tìm email, họ tên, SĐT…"
-                className="h-9 w-52 rounded-lg border border-outline-variant bg-white pl-8 pr-3 text-xs focus:border-primary focus:outline-none"
+                className="h-11 w-60 rounded-lg border border-outline-variant bg-white pl-8 pr-3 text-sm focus:border-primary focus:outline-none"
               />
             </div>
             <select
@@ -122,7 +128,7 @@ export function UsersSection({ refreshKey, onGlobalRefresh }: { refreshKey: numb
           </>
         }
       >
-        {loading ? (
+        {loading && !users.length ? (
           <SkeletonRows rows={6} />
         ) : filtered.length === 0 ? (
           <EmptyState title="Không tìm thấy tài khoản phù hợp" hint="Thử xóa bộ lọc vai trò hoặc thay đổi từ khóa tìm kiếm." />
@@ -140,7 +146,8 @@ export function UsersSection({ refreshKey, onGlobalRefresh }: { refreshKey: numb
               </thead>
               <tbody className="divide-y divide-outline-variant/60">
                 {filtered.map(u => (
-                  <tr key={u.id} className="hover:bg-surface-container-low/40">
+                  <Fragment key={u.id}>
+                  <tr className="hover:bg-surface-container-low/40">
                     <td className="py-3 px-5">
                       <p className="font-semibold text-on-surface">{u.fullName}</p>
                       <p className="text-xs text-on-surface-variant">{u.email}{u.phone ? ` · ${u.phone}` : ''}</p>
@@ -148,7 +155,7 @@ export function UsersSection({ refreshKey, onGlobalRefresh }: { refreshKey: numb
                     <td className="py-3 px-4">
                       <div className="flex flex-wrap gap-1">
                         {u.roles.length === 0 ? (
-                          <span className="text-xs text-on-surface-variant">Hệ thống</span>
+                          <span className="text-xs text-on-surface-variant">Chưa có vai trò</span>
                         ) : (
                           u.roles.map(r => (
                             <span
@@ -168,15 +175,28 @@ export function UsersSection({ refreshKey, onGlobalRefresh }: { refreshKey: numb
                     <td className="py-3 px-4"><StatusBadge status={u.status} /></td>
                     <td className="py-3 px-4 text-xs text-on-surface-variant tabular-nums whitespace-nowrap">{formatDate(u.createdAt)}</td>
                     <td className="py-3 px-5 text-right whitespace-nowrap">
+                      {u.status === 'active' && u.id !== adminId && (
+                        <Button size="sm" variant="outline" className="mr-2" aria-expanded={openId === u.id} onClick={() => setOpenId(openId === u.id ? '' : u.id)}>
+                          <ShieldCheck size={13} /> Phân quyền
+                        </Button>
+                      )}
                       {!u.roles.includes('admin') && u.status !== 'archived' ? (
                         <Button size="sm" variant="outline" disabled={busyId === u.id} onClick={() => toggleStatus(u)}>
                           {u.status === 'active' ? <><Lock size={13} /> Khóa</> : <><Unlock size={13} /> Mở khóa</>}
                         </Button>
                       ) : (
-                        <span className="text-xs text-on-surface-variant">Bảo vệ</span>
+                        u.id === adminId && <span className="text-xs text-on-surface-variant">Tài khoản của bạn</span>
                       )}
                     </td>
                   </tr>
+                  {openId === u.id && (
+                    <tr>
+                      <td colSpan={5} className="bg-surface-container-low p-5">
+                        <UserAccess user={u} shops={shops} onDone={text => { setErr(''); setNotice(text); onGlobalRefresh() }} />
+                      </td>
+                    </tr>
+                  )}
+                  </Fragment>
                 ))}
               </tbody>
             </table>

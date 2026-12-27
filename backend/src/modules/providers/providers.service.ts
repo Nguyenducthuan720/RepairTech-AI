@@ -4,6 +4,7 @@ import {
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.module';
 import { asMoney, assertProviderMember, mapDbError, withActor } from '../../middleware/transaction.helper';
+import { dropMember, setMember, setTechnician, syncShopRoles } from './staff';
 import { isOpenOn, shopHours } from '../repair/booking-window';
 import {
   AddMemberDto, AddTechnicianDto, CreateServicePriceDto, ProviderQueryDto,
@@ -169,15 +170,8 @@ export class ProvidersService {
       await assertProviderMember(tx, providerId, actorId, ['owner']);
       const target = await tx.users.findFirst({ where: { email: dto.email.toLowerCase(), status: 'active' } });
       if (!target) throw new NotFoundException('Không tìm thấy tài khoản hoạt động với email này');
-      const current = await tx.provider_members.findUnique({
-        where: { provider_id_user_id: { provider_id: providerId, user_id: target.id } },
-      });
-      if (current?.member_role === 'owner') throw new ConflictException('Không đổi vai trò của chủ cửa hàng được');
-      const member = await tx.provider_members.upsert({
-        where: { provider_id_user_id: { provider_id: providerId, user_id: target.id } },
-        update: { member_role: dto.memberRole, active: true },
-        create: { provider_id: providerId, user_id: target.id, member_role: dto.memberRole, active: true },
-      });
+      const member = await setMember(tx, providerId, target.id, dto.memberRole);
+      await syncShopRoles(tx, target.id);
       return { providerId: member.provider_id, userId: member.user_id, memberRole: member.member_role, active: member.active };
     });
   }
@@ -202,45 +196,16 @@ export class ProvidersService {
   async removeMember(actorId: string, providerId: string, userId: string) {
     return withActor(this.db, actorId, async tx => {
       await assertProviderMember(tx, providerId, actorId, ['owner']);
-      const [member] = await tx.$queryRaw<{ member_role: string }[]>`
-        SELECT member_role FROM provider_members
-        WHERE provider_id=${providerId}::uuid AND user_id=${userId}::uuid AND active FOR UPDATE`;
-      if (!member) throw new NotFoundException('Không tìm thấy nhân sự đang làm việc');
-      if (member.member_role === 'owner') throw new ConflictException('Không gỡ chủ cửa hàng được');
-      const visits = await tx.appointments.count({
-        where: { provider_id: providerId, technician_user_id: userId, status: { in: ['scheduled', 'in_progress'] } },
-      });
-      if (visits) throw new ConflictException(`Kỹ thuật viên còn ${visits} lịch hẹn chưa xong. Hãy hoàn tất hoặc hủy các lịch này trước.`);
-      await tx.technicians.updateMany({ where: { provider_id: providerId, user_id: userId }, data: { active: false } });
-      await tx.provider_members.update({
-        where: { provider_id_user_id: { provider_id: providerId, user_id: userId } }, data: { active: false },
-      });
+      await dropMember(tx, providerId, userId);
       return { providerId, userId, active: false };
     });
   }
 
   async addTechnician(actorId: string, providerId: string, dto: AddTechnicianDto) {
     return withActor(this.db, actorId, async tx => {
-      const membership = await assertProviderMember(tx, providerId, actorId, ['owner', 'manager']);
-      const profile = await tx.service_profiles.findUnique({ where: { provider_id: providerId } });
-      if (!profile) throw new BadRequestException('Đơn vị này chưa đăng ký hồ sơ dịch vụ sửa chữa');
-      const member = await tx.provider_members.findFirst({
-        where: { provider_id: providerId, user_id: dto.userId, active: true },
-      });
-      if (!member) throw new BadRequestException('Người dùng phải là nhân sự đang hoạt động của đơn vị');
-      const tech = await tx.technicians.upsert({
-        where: { provider_id_user_id: { provider_id: providerId, user_id: dto.userId } },
-        update: { active: true, ...(dto.skills ? { skills: dto.skills } : {}) },
-        create: { provider_id: providerId, user_id: dto.userId, active: true, skills: dto.skills ?? [] },
-      });
-      if (membership.providers.status === 'verified') {
-        const techRole = await tx.roles.findUniqueOrThrow({ where: { code: 'technician' } });
-        await tx.user_roles.upsert({
-          where: { user_id_role_id: { user_id: dto.userId, role_id: techRole.id } },
-          update: {},
-          create: { user_id: dto.userId, role_id: techRole.id },
-        });
-      }
+      await assertProviderMember(tx, providerId, actorId, ['owner', 'manager']);
+      const tech = await setTechnician(tx, providerId, dto.userId, dto.skills);
+      await syncShopRoles(tx, dto.userId);
       return { id: tech.id, providerId: tech.provider_id, userId: tech.user_id, active: tech.active, skills: tech.skills };
     }).catch(e => mapDbError(e, 'Không thể đăng ký kỹ thuật viên'));
   }

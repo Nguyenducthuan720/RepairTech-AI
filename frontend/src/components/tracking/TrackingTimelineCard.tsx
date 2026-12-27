@@ -100,7 +100,7 @@ export function TrackingTimelineCard({ order, disputes, expanded, onToggle, busy
               <strong className="text-lg sm:text-xl tabular-nums">{money(p.price*p.quantity)}</strong>
             </div>
             {expanded && order.status === 'completed' && <div className="w-full">
-              <ReviewForm target={{ orderItemId: p.id }} reviewed={p.reviewed} label="Đánh giá sản phẩm"/></div>}
+              <ReviewForm target={{ orderItemId: p.id }} review={p.review} label="Đánh giá sản phẩm"/></div>}
           </li>)}
       </ul>
       {!expanded && order.items.length > 1 && <button onClick={onToggle}
@@ -169,7 +169,7 @@ export function RepairTimeline({ repair, request, latest = true, disputes, busy,
       {repair?.testResult && <p><strong>Kết quả chạy thử</strong> · {repair.testResult}</p>}
       {repair?.items.map(i => <p key={i.id} className="flex justify-between gap-3"><span>{i.description} × {i.quantity}</span><strong>{money(i.subtotal)}</strong></p>)}
       {!!repair?.items.length && <p className="text-right text-lg font-semibold">Tổng chi phí <span className="text-primary ml-2">{money(repair.total)}</span></p>}
-      {repair?.status === 'completed' && <ReviewForm target={{ repairOrderId: repair.id }} reviewed={repair.reviewed} label="Đánh giá dịch vụ"/>}
+      {repair?.status === 'completed' && <ReviewForm target={{ repairOrderId: repair.id }} review={repair.review} label="Đánh giá dịch vụ"/>}
       <RepairActions repair={repair} request={request} latest={latest} busy={busy} run={run}/>
       {repair && <OrderProblem target={{ repairOrderId: repair.id }} disputes={disputes} busy={busy} run={run}
         canDispute={!['scheduled','cancelled'].includes(repair.status)}/>}

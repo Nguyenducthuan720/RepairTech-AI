@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import { categoryLabels } from '@/components/parts/CategorySidebar'
 import { cn } from '@/lib/utils'
 
 const DATE_TIME_FMT = new Intl.DateTimeFormat('vi-VN', {
@@ -74,19 +75,18 @@ const STATUS_STYLES: Record<string, { label: string; tone: string }> = {
 
 export const statusLabel = (status: string) => STATUS_STYLES[status]?.label ?? status
 
-export const ENTITIES: Record<string, string> = {
-  users: 'Tài khoản', user_roles: 'Vai trò', providers: 'Cửa hàng', provider_members: 'Nhân sự cửa hàng', products: 'Linh kiện',
-  inventories: 'Tồn kho', orders: 'Đơn linh kiện', quotations: 'Báo giá', quotation_items: 'Mục báo giá', appointments: 'Lịch hẹn',
-  repair_orders: 'Đơn sửa chữa', repair_change_requests: 'Phát sinh', payments: 'Thanh toán', payment_transactions: 'Giao dịch',
-  refunds: 'Hoàn tiền', product_reviews: 'Đánh giá linh kiện', service_reviews: 'Đánh giá dịch vụ', ai_feedback: 'Phản hồi AI',
+const PART_LABELS: Record<string, string> = {
+  ...categoryLabels, LAPTOP_BATTERY: 'Pin laptop', CHARGER: 'Sạc', KEYBOARD: 'Bàn phím', SCREEN: 'Màn hình',
 }
-const ACTIONS: Record<string, string> = { INSERT: 'Tạo mới', UPDATE: 'Cập nhật', DELETE: 'Xóa', HELPFUL: 'Hữu ích', NOT_HELPFUL: 'Chưa hữu ích' }
-export const entityLabel = (entity: string) => ENTITIES[entity] ?? entity
-/** Says what a log row changed, with the new status when it has one. */
-export function describeLog(log: { action: string; before: Record<string, unknown> | null; after: Record<string, unknown> | null }) {
-  const next = log.after?.status
-  const changed = typeof next === 'string' && next !== log.before?.status
-  return (ACTIONS[log.action] ?? log.action) + (changed ? ' · ' + statusLabel(next) : '')
+export const partLabel = (code: string) => PART_LABELS[code] ?? 'Khác'
+
+export const ROLE_LABELS: Record<string, string> = {
+  admin: 'Quản trị viên',
+  seller: 'Nhà bán hàng',
+  service_provider: 'Cửa hàng sửa chữa',
+  technician: 'Kỹ thuật viên',
+  customer: 'Khách hàng',
+  owner: 'Chủ cửa hàng', staff: 'Nhân viên',
 }
 
 export function StatusBadge({ status, label }: { status: string; label?: string }) {

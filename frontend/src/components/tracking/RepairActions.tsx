@@ -3,6 +3,7 @@ import { ApiError, money, paymentsApi, repairApi } from '@/lib/shop-api'
 import type { BookingSlot, Quotation, RepairOrderSummary, RepairRequestSummary } from '@/types/domain'
 import { Button } from '@/components/ui/button'
 import { QuoteComparison } from './QuoteComparison'
+import { ShopRating } from '@/components/repair/ShopRating'
 import { ConfirmAction } from '@/components/ui/ConfirmAction'
 
 /** Runs one API action, then reloads the page data. Resolves false when the action failed. */
@@ -79,10 +80,12 @@ function RequestActions({ request, busy, run }: { request: RepairRequestSummary;
   const accepted = chosen && new Date(chosen.expiresAt) > new Date() ? chosen : undefined
   const open = request.quotations.filter(q => q.status === 'sent' && new Date(q.expiresAt) > new Date())
   const shop = (q: Quotation) => request.recipients.find(r => r.providerId === q.providerId)?.providerName
+  const waiting = request.recipients.filter(r => r.status !== 'declined').length
   if (!['requested', 'quoted'].includes(request.status)) return null
   return <div className="space-y-4">
     {accepted ? <QuoteCard quote={accepted} shop={shop(accepted)}><SlotPicker quote={accepted} busy={busy} run={run}/></QuoteCard>
       : open.length ? <>{open.length > 1 && <QuoteComparison requestId={request.id}/>}{open.map(q => <QuoteCard key={q.id} quote={q} shop={shop(q)}>
+        <ShopRating providerId={q.providerId}/>
         <div className="flex flex-wrap gap-3">
           <Button className="h-12 text-base" disabled={busy}
             onClick={() => run(() => repairApi.acceptQuote(q.id), 'Đã chọn báo giá. Hãy chọn giờ hẹn.')}>Chọn báo giá này</Button>
@@ -90,8 +93,9 @@ function RequestActions({ request, busy, run }: { request: RepairRequestSummary;
             onClick={() => run(() => repairApi.rejectQuote(q.id), 'Đã từ chối báo giá.')}>Từ chối</Button>
         </div>
       </QuoteCard>)}</>
-      : <p className="text-on-surface-variant">{chosen ? 'Báo giá bạn chọn đã hết hạn. Cửa hàng cần gửi báo giá mới.' : request.recipients.length
-        ? `Đã gửi tới ${request.recipients.length} cửa hàng. Báo giá sẽ hiện ở đây.`
+      : <p className="text-on-surface-variant">{chosen ? 'Báo giá bạn chọn đã hết hạn. Cửa hàng cần gửi báo giá mới.' : waiting
+        ? `${waiting} cửa hàng đang xem yêu cầu. Báo giá sẽ hiện ở đây.`
+        : request.recipients.length ? 'Các cửa hàng đã từ chối yêu cầu này. Hãy hủy và gửi lại tới cửa hàng khác.'
         : 'Chưa có cửa hàng nào ở khu vực này nhận yêu cầu.'}</p>}
     <ConfirmAction label="Hủy yêu cầu" question="Hủy yêu cầu này? Bạn cần gửi yêu cầu mới nếu muốn sửa lại." confirmLabel="Xác nhận hủy"
       busy={busy} onConfirm={() => void run(() => repairApi.cancelRequest(request.id), 'Đã hủy yêu cầu.')}/>

@@ -3,6 +3,8 @@ import { ApiError, call, money, repairApi, trackingApi, type OpeningHours } from
 import { QuoteForm } from '@/components/repair/QuoteForm'
 import type { RepairOrderSummary, RepairRequestSummary } from '@/types/domain'
 import { Button } from '@/components/ui/button'
+import { ConfirmAction } from '@/components/ui/ConfirmAction'
+import { ShopRating } from '@/components/repair/ShopRating'
 import { SellerProducts } from '@/pages/dashboard/SellerProducts'
 import { ServicePrices } from '@/pages/dashboard/ServicePrices'
 import { ShopOrders, type SellerOrder } from '@/pages/dashboard/ShopOrders'
@@ -145,6 +147,7 @@ export function StoreWorkspace({
         <span>Đánh giá dịch vụ: <strong className="text-on-surface">{stats.serviceRating.count ? `${stats.serviceRating.average}/5 (${stats.serviceRating.count} lượt)` : 'Chưa có'}</strong></span>
         {detail && <span>Kỹ thuật viên: <strong className="text-on-surface">{detail.technicians.length}</strong> ({detail.city})</span>}
       </div>
+      {stats.serviceRating.count > 0 && <AdminPanel title="Khách nói về dịch vụ sửa chữa"><div className="px-5 py-3"><ShopRating providerId={providerId} /></div></AdminPanel>}
 
       </>}
 
@@ -160,22 +163,28 @@ export function StoreWorkspace({
             <EmptyState title="Chưa có yêu cầu sửa chữa" hint="Yêu cầu báo giá sửa chữa gửi tới cửa hàng sẽ hiển thị ở đây." />
           ) : (
             <ul className="divide-y divide-outline-variant/60">
-              {requests.slice(0, 12).map(r => (
+              {requests.slice(0, 12).map(r => {
+                const answer = r.recipients.find(p => p.providerId === providerId)?.status
+                return (
                 <li key={r.id} className="px-5 py-3.5 text-sm flex flex-wrap items-start justify-between gap-3">
                   <div className="min-w-0">
                     <p className="font-semibold text-on-surface">{r.deviceDescription} · {r.city}</p>
                     <p className="text-xs text-on-surface-variant mt-0.5 line-clamp-2">{r.symptoms}</p>
                   </div>
                   <div className="flex items-center gap-2">
-                    <StatusBadge status={r.status} />
-                    {['requested', 'quoted'].includes(r.status) && !r.quotations.some(q => q.status === 'accepted' && new Date(q.expiresAt) > new Date()) && quoting !== r.id && (
+                    {answer === 'declined' ? <StatusBadge status="rejected" label="Đã từ chối" /> : <StatusBadge status={r.status} />}
+                    {answer !== 'declined' && ['requested', 'quoted'].includes(r.status) && !r.quotations.some(q => q.status === 'accepted' && new Date(q.expiresAt) > new Date()) && quoting !== r.id && (
                       <Button size="sm" variant="outline" onClick={() => setQuoting(r.id)}>{r.quotations.length ? 'Gửi báo giá mới' : 'Báo giá'}</Button>
                     )}
                   </div>
+                  {quoting !== r.id && ['requested', 'quoted'].includes(r.status) && ['sent', 'received'].includes(answer ?? '') &&
+                    <ConfirmAction label="Từ chối" confirmLabel="Từ chối yêu cầu" busy={busyId === r.id}
+                      question="Khách sẽ được báo là cửa hàng không nhận máy này. Sau đó không báo giá lại được."
+                      onConfirm={() => void act(r.id, () => repairApi.declineRequest(r.id, providerId), 'Đã từ chối yêu cầu.')} />}
                   {quoting === r.id && <QuoteForm mode="quote" busy={busyId === r.id} onCancel={() => setQuoting('')}
                     onSubmit={({ quote }) => void act(r.id, () => repairApi.sendQuote(r.id, providerId, quote!), 'Đã gửi báo giá cho khách.')}/>}
                 </li>
-              ))}
+              )})}
             </ul>
           )}
         </AdminPanel>

@@ -1,16 +1,15 @@
 import { useEffect, useMemo, useState } from 'react'
 import { ArrowRight, CheckCircle2 } from 'lucide-react'
-import { adminApi, type AdminAuditLog, type AdminStats, type AdminTrends, type AiAdminMetrics, type TrendRange } from '@/lib/admin-api'
+import { adminApi, type AdminStats, type AdminTrends, type AiAdminMetrics, type TrendRange } from '@/lib/admin-api'
 import { ApiError, money } from '@/lib/shop-api'
 import { BarList, ColumnChart, type Point } from '@/components/ui/Charts'
 import { cn } from '@/lib/utils'
-import { Button } from '@/components/ui/button'
 import {
-  AdminAlert, AdminPanel, AdminSectionHeader, describeLog, EmptyState, entityLabel, FilterChips, formatDateTime, SkeletonRows, statusLabel,
+  AdminAlert, AdminPanel, AdminSectionHeader, FilterChips, formatDateTime, SkeletonRows, statusLabel,
 } from '@/pages/admin/components/AdminPrimitives'
 
 export type AdminSectionId =
-  | 'overview' | 'providers' | 'products' | 'orders' | 'disputes' | 'knowledge' | 'catalog-compat' | 'users' | 'audit'
+  | 'overview' | 'providers' | 'products' | 'orders' | 'disputes' | 'knowledge' | 'catalog-compat' | 'users'
 
 const RANGES: { value: string; label: string }[] = [
   { value: '7', label: '7 ngày' }, { value: '30', label: '30 ngày' }, { value: '90', label: '90 ngày' },
@@ -43,10 +42,9 @@ function Change({ now, before, days }: { now: number; before: number; days: numb
   </p>
 }
 
-export function OverviewSection({ stats, aiMetrics, recentLogs, loading, refreshKey, onJump }: {
+export function OverviewSection({ stats, aiMetrics, loading, refreshKey, onJump }: {
   stats: AdminStats | null
   aiMetrics: AiAdminMetrics | null
-  recentLogs: AdminAuditLog[]
   loading: boolean
   refreshKey: number
   onJump: (section: AdminSectionId) => void
@@ -135,33 +133,21 @@ export function OverviewSection({ stats, aiMetrics, recentLogs, loading, refresh
           </div>
         </div>}
 
-      <div className="grid gap-6 xl:grid-cols-2 items-start">
-        <AdminPanel title="Chất lượng AI" subtitle="Tính từ khi hệ thống hoạt động">
-          <dl className="divide-y divide-outline-variant/60 text-sm">
-            {([
-              ['Hội thoại', (aiMetrics?.conversations ?? 0).toLocaleString('vi-VN'), `${aiMetrics?.analyses ?? 0} lượt chẩn đoán`],
-              ['Khách thấy hữu ích', pct(aiMetrics?.feedback.helpfulRate), `${aiMetrics?.feedback.helpful ?? 0}/${aiMetrics?.feedback.total ?? 0} phản hồi`],
-              ['Linh kiện gợi ý đã xác minh tương thích', pct(aiMetrics?.recommendations.verifiedRate), `${aiMetrics?.recommendations.verifiedCompatible ?? 0}/${aiMetrics?.recommendations.total ?? 0} gợi ý`],
-              ['Chuyển thành yêu cầu sửa', pct(aiMetrics?.repairConversion.rate), `${aiMetrics?.repairConversion.repairRequestsFromAi ?? 0} yêu cầu`],
-              ['Thời gian trả lời thường gặp', aiMetrics?.latencyMs.p50 != null ? aiMetrics.latencyMs.p50 < 100 ? 'Dưới 0,1 giây' : (aiMetrics.latencyMs.p50 / 1000).toLocaleString('vi-VN', { maximumFractionDigits: 1 }) + ' giây' : 'Chưa có',
-                aiMetrics?.latencyMs.p95 != null ? `95% dưới ${(aiMetrics.latencyMs.p95 / 1000).toLocaleString('vi-VN', { maximumFractionDigits: 1 })} giây` : ''],
-            ] as const).map(([label, value, note]) => <div key={label} className="flex items-center justify-between gap-4 px-5 py-3">
-              <dt className="text-on-surface-variant">{label}</dt>
-              <dd className="shrink-0 text-right"><strong>{value}</strong><span className="block text-on-surface-variant">{note}</span></dd>
-            </div>)}
-          </dl>
-        </AdminPanel>
-
-        <AdminPanel title="Thay đổi gần đây" toolbar={<Button size="sm" variant="outline" onClick={() => onJump('audit')}>Xem nhật ký</Button>}>
-          {!recentLogs.length ? <EmptyState title="Chưa có thay đổi" hint="Các thao tác duyệt, khóa và cập nhật đơn sẽ hiện ở đây." />
-            : <ul className="divide-y divide-outline-variant/60 text-sm">
-              {recentLogs.slice(0, 7).map(log => <li key={log.id} className="flex flex-wrap justify-between gap-x-4 px-5 py-2.5">
-                <span><strong className="font-semibold">{entityLabel(log.entity)}</strong> · {describeLog(log)}</span>
-                <time dateTime={log.createdAt} className="text-on-surface-variant">{formatDateTime(log.createdAt)}</time>
-              </li>)}
-            </ul>}
-        </AdminPanel>
-      </div>
+      <AdminPanel title="Chất lượng AI" subtitle="Tính từ khi hệ thống hoạt động">
+        <dl className="divide-y divide-outline-variant/60 text-sm">
+          {([
+            ['Hội thoại', (aiMetrics?.conversations ?? 0).toLocaleString('vi-VN'), `${aiMetrics?.analyses ?? 0} lượt chẩn đoán`],
+            ['Khách thấy hữu ích', pct(aiMetrics?.feedback.helpfulRate), `${aiMetrics?.feedback.helpful ?? 0}/${aiMetrics?.feedback.total ?? 0} phản hồi`],
+            ['Linh kiện gợi ý đã xác minh tương thích', pct(aiMetrics?.recommendations.verifiedRate), `${aiMetrics?.recommendations.verifiedCompatible ?? 0}/${aiMetrics?.recommendations.total ?? 0} gợi ý`],
+            ['Chuyển thành yêu cầu sửa', pct(aiMetrics?.repairConversion.rate), `${aiMetrics?.repairConversion.repairRequestsFromAi ?? 0} yêu cầu`],
+            ['Thời gian trả lời thường gặp', aiMetrics?.latencyMs.p50 != null ? aiMetrics.latencyMs.p50 < 100 ? 'Dưới 0,1 giây' : (aiMetrics.latencyMs.p50 / 1000).toLocaleString('vi-VN', { maximumFractionDigits: 1 }) + ' giây' : 'Chưa có',
+              aiMetrics?.latencyMs.p95 != null ? `95% dưới ${(aiMetrics.latencyMs.p95 / 1000).toLocaleString('vi-VN', { maximumFractionDigits: 1 })} giây` : ''],
+          ] as const).map(([label, value, note]) => <div key={label} className="flex items-center justify-between gap-4 px-5 py-3">
+            <dt className="text-on-surface-variant">{label}</dt>
+            <dd className="shrink-0 text-right"><strong>{value}</strong><span className="block text-on-surface-variant">{note}</span></dd>
+          </div>)}
+        </dl>
+      </AdminPanel>
     </div>
   )
 }

@@ -1,10 +1,10 @@
-import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Query, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Put, Query, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { AuthGuard, AuthUser, CurrentUser, Roles } from '../../middleware/auth.guard';
 import {
-  AuditQueryDto, CreateBrandDto, CreateDeviceModelDto, CreateFaultCategoryDto,
+  AssignShopDto, AuditQueryDto, CreateBrandDto, CreateDeviceModelDto, CreateFaultCategoryDto,
   CreateFaultDto, CreateFaultPartMappingDto, CreateKnowledgeDocumentDto,
-  TrendsQueryDto, UpdateUserStatusDto, UpsertCompatibilityDto,
+  SetAdminDto, TrendsQueryDto, UpdateUserStatusDto, UpsertCompatibilityDto, UserQueryDto,
 } from './admin.dto';
 import { AdminService } from './admin.service';
 
@@ -44,7 +44,24 @@ export class AdminController {
   }
 
   @Get('users')
-  users(@Query('status') status?: string) { return this.admin.listUsers(status); }
+  users(@Query() query: UserQueryDto) { return this.admin.listUsers(query); }
+
+  @Put('users/:id/admin')
+  setAdmin(@CurrentUser() admin: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: SetAdminDto) {
+    return this.admin.setAdmin(admin.id, id, dto.enabled);
+  }
+
+  @Post('users/:id/shops') @HttpCode(200)
+  assignShop(@CurrentUser() admin: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: AssignShopDto) {
+    return this.admin.assignShop(admin.id, id, dto);
+  }
+
+  @Delete('users/:id/shops/:providerId')
+  removeFromShop(
+    @CurrentUser() admin: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Param('providerId', ParseUUIDPipe) providerId: string,
+  ) {
+    return this.admin.removeFromShop(admin.id, id, providerId);
+  }
 
   @Patch('users/:id/status')
   updateUserStatus(
@@ -128,6 +145,14 @@ export class AdminController {
   @Post('fault-part-mappings')
   createFaultPartMapping(@CurrentUser() admin: AuthUser, @Body() dto: CreateFaultPartMappingDto) {
     return this.admin.createFaultPartMapping(admin.id, dto);
+  }
+
+  @Delete('fault-part-mappings/:faultId/:categoryId')
+  removeFaultPartMapping(
+    @CurrentUser() admin: AuthUser,
+    @Param('faultId', ParseUUIDPipe) faultId: string, @Param('categoryId', ParseUUIDPipe) categoryId: string,
+  ) {
+    return this.admin.removeFaultPartMapping(admin.id, faultId, categoryId);
   }
 
   @Get('knowledge-documents')

@@ -4,11 +4,34 @@ import {
   ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsIn, IsInt, IsObject,
   IsOptional, IsString, IsUUID, Length, Matches, Max, MaxLength, Min,
 } from 'class-validator';
+import { AUDIT_KINDS } from './audit-view';
 
 export class UpdateUserStatusDto {
   @ApiProperty({ enum: ['active', 'locked', 'archived'] })
   @IsIn(['active', 'locked', 'archived'])
   status!: 'active' | 'locked' | 'archived';
+}
+
+export class SetAdminDto {
+  @ApiProperty() @IsBoolean()
+  enabled!: boolean;
+}
+
+export class AssignShopDto {
+  @ApiProperty() @IsUUID()
+  providerId!: string;
+
+  @ApiProperty({ enum: ['manager', 'technician'] }) @IsIn(['manager', 'technician'])
+  position!: 'manager' | 'technician';
+}
+
+export class UserQueryDto {
+  @ApiPropertyOptional({ enum: ['pending', 'active', 'locked', 'archived'] })
+  @IsOptional() @IsIn(['pending', 'active', 'locked', 'archived'])
+  status?: string;
+
+  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(120)
+  q?: string;
 }
 
 export class CreateBrandDto {
@@ -103,8 +126,8 @@ export class CreateKnowledgeDocumentDto {
 }
 
 export class AuditQueryDto {
-  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(60)
-  entity?: string;
+  @ApiPropertyOptional({ enum: AUDIT_KINDS }) @IsOptional() @IsIn(AUDIT_KINDS)
+  kind?: string;
 
   @ApiPropertyOptional() @IsOptional() @IsUUID()
   actorId?: string;

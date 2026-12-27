@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react'
 import {
-  BookOpenText, ClipboardList, Cpu, FileClock, LayoutDashboard, LogOut, Menu, PackageCheck,
+  BookOpenText, ClipboardList, Cpu, LayoutDashboard, LogOut, Menu, PackageCheck,
   RefreshCw, Scale, Store, Users, Wrench, X,
 } from 'lucide-react'
-import { adminApi, type AdminAuditLog, type AdminStats, type AiAdminMetrics } from '@/lib/admin-api'
+import { adminApi, type AdminStats, type AiAdminMetrics } from '@/lib/admin-api'
 import { ApiError, type Profile } from '@/lib/shop-api'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
@@ -17,7 +17,6 @@ import { UsersSection } from '@/pages/admin/sections/UsersSection'
 import { AiKnowledgeSection } from '@/pages/admin/sections/AiKnowledgeSection'
 import { CatalogCompatSection } from '@/pages/admin/sections/CatalogCompatSection'
 import { DisputesSection } from '@/pages/admin/sections/DisputesSection'
-import { AuditLogsSection } from '@/pages/admin/sections/AuditLogsSection'
 
 type NavGroup = {
   heading: string
@@ -42,7 +41,7 @@ const NAV_GROUPS: NavGroup[] = [
       { id: 'providers', label: 'Cửa hàng & Bảng giá', icon: Store, badge: s => s?.providers.pending || undefined },
       { id: 'products', label: 'Kiểm duyệt linh kiện', icon: PackageCheck, badge: s => s?.products.pending || undefined },
       { id: 'orders', label: 'Đơn hàng & Sửa chữa', icon: ClipboardList },
-      { id: 'disputes', label: 'Khiếu nại & Tranh chấp', icon: Scale, badge: s => s?.openDisputes || undefined },
+      { id: 'disputes', label: 'Khiếu nại', icon: Scale, badge: s => s?.openDisputes || undefined },
     ],
   },
   {
@@ -56,7 +55,6 @@ const NAV_GROUPS: NavGroup[] = [
     heading: 'Hệ thống',
     items: [
       { id: 'users', label: 'Tài khoản & Phân quyền', icon: Users },
-      { id: 'audit', label: 'Nhật ký kiểm toán', icon: FileClock },
     ],
   },
 ]
@@ -66,11 +64,10 @@ const SECTION_LABELS: Record<AdminSectionId, string> = {
   providers: 'Cửa hàng & Bảng giá',
   products: 'Kiểm duyệt linh kiện',
   orders: 'Đơn hàng & Sửa chữa',
-  disputes: 'Khiếu nại & Tranh chấp',
+  disputes: 'Khiếu nại',
   knowledge: 'Kho tri thức AI',
   'catalog-compat': 'Thiết bị & Tương thích',
   users: 'Tài khoản & Phân quyền',
-  audit: 'Nhật ký kiểm toán',
 }
 
 /** Each section has an address, so refresh and Back keep the admin's place. */
@@ -92,7 +89,6 @@ export function AdminPortal({
   const [refreshKey, setRefreshKey] = useState(0)
   const [stats, setStats] = useState<AdminStats | null>(null)
   const [aiMetrics, setAiMetrics] = useState<AiAdminMetrics | null>(null)
-  const [recentLogs, setRecentLogs] = useState<AdminAuditLog[]>([])
   const [bootLoading, setBootLoading] = useState(true)
   const [bootErr, setBootErr] = useState('')
 
@@ -103,13 +99,11 @@ export function AdminPortal({
     Promise.all([
       adminApi.stats(),
       adminApi.aiMetrics().catch(() => null),
-      adminApi.auditLogs('', 10).catch(() => []),
     ])
-      .then(([st, metrics, logs]) => {
+      .then(([st, metrics]) => {
         if (!active) return
         setStats(st)
         setAiMetrics(metrics)
-        setRecentLogs(logs)
       })
       .catch(e => {
         if (active) setBootErr(e instanceof ApiError ? e.message : 'Không tải được dữ liệu tổng quan quản trị.')
@@ -266,7 +260,6 @@ export function AdminPortal({
             <OverviewSection
               stats={stats}
               aiMetrics={aiMetrics}
-              recentLogs={recentLogs}
               loading={bootLoading}
               refreshKey={refreshKey}
               onJump={selectSection}
@@ -278,8 +271,7 @@ export function AdminPortal({
           {section === 'disputes' && <DisputesSection refreshKey={refreshKey} onGlobalRefresh={triggerRefresh} />}
           {section === 'knowledge' && <AiKnowledgeSection refreshKey={refreshKey} onGlobalRefresh={triggerRefresh} />}
           {section === 'catalog-compat' && <CatalogCompatSection refreshKey={refreshKey} onGlobalRefresh={triggerRefresh} />}
-          {section === 'users' && <UsersSection refreshKey={refreshKey} onGlobalRefresh={triggerRefresh} />}
-          {section === 'audit' && <AuditLogsSection refreshKey={refreshKey} />}
+          {section === 'users' && <UsersSection adminId={profile.id} refreshKey={refreshKey} onGlobalRefresh={triggerRefresh} />}
         </main>
       </div>
     </div>

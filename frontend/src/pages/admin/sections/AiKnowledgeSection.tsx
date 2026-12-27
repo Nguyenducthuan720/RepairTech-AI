@@ -65,7 +65,7 @@ export function AiKnowledgeSection({ refreshKey, onGlobalRefresh }: { refreshKey
     setErr('')
     try {
       const { searchable } = await adminApi.moderateKnowledge(doc.id, action)
-      setNotice(action === 'approve' ? `Đã duyệt tài liệu "${doc.title}" vào kho RAG.${searchable ? '' : ' Chưa tạo được vector nên tìm theo ngữ nghĩa chưa thấy bài này; hãy bật dịch vụ AI và Gemini rồi duyệt lại.'}` : `Đã lưu trữ tài liệu "${doc.title}".`)
+      setNotice(action === 'approve' ? `Đã duyệt tài liệu "${doc.title}" .${searchable ? '' : ' AI chưa tìm được bài này theo ý nghĩa. Hãy kiểm tra dịch vụ AI rồi duyệt lại.'}` : `Đã lưu trữ tài liệu "${doc.title}".`)
       if (expandedId === doc.id) {
         setExpandedId('')
         setDetail(null)
@@ -85,7 +85,7 @@ export function AiKnowledgeSection({ refreshKey, onGlobalRefresh }: { refreshKey
       .map(s => s.trim())
       .filter(Boolean)
     if (chunks.length === 0) {
-      setErr('Cần nhập ít nhất một đoạn nội dung tri thức.')
+      setErr('Cần nhập ít nhất một đoạn nội dung.')
       return
     }
     setBusyId('create-doc')
@@ -106,10 +106,10 @@ export function AiKnowledgeSection({ refreshKey, onGlobalRefresh }: { refreshKey
       setShowCreate(false)
       setStatus('draft')
       setPage(1)
-      setNotice('Đã thêm tài liệu tri thức mới ở trạng thái nháp. Bạn có thể kiểm tra và duyệt ngay.')
+      setNotice('Đã lưu bản nháp. Hãy đọc lại rồi duyệt.')
       onGlobalRefresh()
     } catch (e) {
-      setErr(e instanceof ApiError ? e.message : 'Không tạo được tài liệu tri thức.')
+      setErr(e instanceof ApiError ? e.message : 'Không lưu được tài liệu.')
     } finally {
       setBusyId('')
     }
@@ -118,8 +118,8 @@ export function AiKnowledgeSection({ refreshKey, onGlobalRefresh }: { refreshKey
   return (
     <div className="space-y-6">
       <AdminSectionHeader
-        title="Kho tri thức AI (RAG)"
-        description="Kiểm duyệt nội dung hướng dẫn chẩn đoán, xem từng đoạn embedding và bổ sung tài liệu kỹ thuật mới."
+        title="Kho tri thức AI"
+        description="Đọc và duyệt tài liệu hướng dẫn mà AI được dùng khi tư vấn cho khách."
         actions={
           <Button size="sm" onClick={() => setShowCreate(v => !v)}>
             <Plus size={14} /> {showCreate ? 'Đóng biểu mẫu' : 'Thêm tài liệu mới'}
@@ -131,10 +131,10 @@ export function AiKnowledgeSection({ refreshKey, onGlobalRefresh }: { refreshKey
       <AdminAlert kind="error" message={err} />
 
       {showCreate && (
-        <AdminPanel title="Tạo tài liệu tri thức mới (trạng thái nháp)" subtitle="Phân tách nhiều đoạn bằng một dòng trống để tự động cắt chunk.">
+        <AdminPanel title="Thêm tài liệu mới" subtitle="Tài liệu được lưu ở dạng bản nháp. AI chỉ dùng sau khi bạn duyệt.">
           <form onSubmit={handleCreate} className="p-5 grid grid-cols-1 sm:grid-cols-12 gap-4">
             <label className="sm:col-span-3 flex flex-col gap-1.5 text-xs font-semibold">
-              Mã tài liệu (code)
+              Mã tài liệu
               <input required pattern="^[A-Za-z0-9._-]+$" value={code} onChange={e => setCode(e.target.value)} placeholder="vd: kb-laptop-charging-01"
                 className="h-11 rounded-lg border border-outline-variant bg-white px-3 text-sm font-mono font-normal" />
             </label>
@@ -149,12 +149,12 @@ export function AiKnowledgeSection({ refreshKey, onGlobalRefresh }: { refreshKey
                 className="h-11 rounded-lg border border-outline-variant bg-white px-3 text-sm font-mono font-normal" />
             </label>
             <label className="sm:col-span-12 flex flex-col gap-1.5 text-xs font-semibold">
-              Đường dẫn nguồn tham chiếu (URL hãng / tài liệu gốc)
+              Đường dẫn tới tài liệu gốc
               <input required type="url" value={sourceUrl} onChange={e => setSourceUrl(e.target.value)} placeholder="https://support.microsoft.com/..."
                 className="h-11 rounded-lg border border-outline-variant bg-white px-3 text-sm font-normal" />
             </label>
             <label className="sm:col-span-12 flex flex-col gap-1.5 text-xs font-semibold">
-              Nội dung các đoạn tri thức (ngăn cách mỗi đoạn bằng 1 dòng trống)
+              Nội dung (cách mỗi đoạn bằng một dòng trống)
               <textarea required rows={5} value={chunksText} onChange={e => setChunksText(e.target.value)}
                 placeholder="Đoạn 1: Triệu chứng và bước kiểm tra an toàn ban đầu...&#10;&#10;Đoạn 2: Các nguyên nhân gốc cần loại trừ trước khi thay linh kiện..."
                 className="rounded-lg border border-outline-variant bg-white p-3 text-sm font-normal" />
@@ -168,14 +168,14 @@ export function AiKnowledgeSection({ refreshKey, onGlobalRefresh }: { refreshKey
       )}
 
       <AdminPanel
-        title={`Danh sách tài liệu (${docs.length} mục trang ${page})`}
-        subtitle="Chỉ các tài liệu đã duyệt (approved) mới được FastAPI RAG truy xuất khi tư vấn khách hàng."
+        title={`Danh sách tài liệu (${docs.length})`}
+        subtitle="AI chỉ trả lời khách dựa trên tài liệu đã duyệt."
         toolbar={
           <FilterChips
             value={status}
             onChange={v => { setStatus(v); setPage(1); setExpandedId('') }}
             options={[
-              { value: 'approved', label: 'Đã duyệt (RAG)' },
+              { value: 'approved', label: 'Đã duyệt' },
               { value: 'draft', label: 'Bản nháp' },
               { value: 'archived', label: 'Đã lưu trữ' },
             ]}
@@ -185,7 +185,7 @@ export function AiKnowledgeSection({ refreshKey, onGlobalRefresh }: { refreshKey
         {loading ? (
           <SkeletonRows rows={6} />
         ) : docs.length === 0 ? (
-          <EmptyState title="Không có tài liệu ở trạng thái này" hint="Chuyển tab trạng thái hoặc thêm tài liệu kỹ thuật mới ở nút phía trên." />
+          <EmptyState title="Không có tài liệu ở trạng thái này" hint="Chọn trạng thái khác hoặc bấm Thêm tài liệu mới." />
         ) : (
           <div className="divide-y divide-outline-variant/60">
             {docs.map(doc => {
@@ -232,16 +232,14 @@ export function AiKnowledgeSection({ refreshKey, onGlobalRefresh }: { refreshKey
                         <span>Nguồn: <a href={doc.sourceUrl} target="_blank" rel="noreferrer" className="text-primary underline break-all">{doc.sourceUrl}</a></span>
                       </div>
                       {detailLoading ? (
-                        <p className="text-xs text-on-surface-variant">Đang tải nội dung các đoạn tri thức…</p>
+                        <p className="text-xs text-on-surface-variant">Đang tải nội dung…</p>
                       ) : detail ? (
                         <div className="space-y-2">
                           {detail.knowledge_chunks.map(c => (
                             <div key={c.chunk_no} className="rounded-lg bg-white border border-outline-variant p-3.5 text-xs">
                               <div className="flex items-center justify-between text-on-surface-variant mb-1.5">
-                                <span className="font-mono font-semibold text-primary">Chunk #{c.chunk_no + 1}</span>
-                                <span className="font-mono">
-                                  {c.embedding_model ? `Embedding: ${c.embedding_model}` : 'Chưa tạo vector'}
-                                </span>
+                                <span className="font-semibold text-primary">Đoạn {c.chunk_no + 1}</span>
+                                {doc.status === 'approved' && !c.embedding_model && <span>AI chưa tìm được đoạn này theo ý nghĩa</span>}
                               </div>
                               <p className="text-on-surface leading-relaxed whitespace-pre-wrap">{c.content}</p>
                             </div>

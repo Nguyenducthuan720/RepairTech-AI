@@ -49,7 +49,7 @@ export type RepairOrderSummary = {
   requestId: string
   providerId: string
   status: string
-  reviewed: boolean
+  review: Review | null
   inspectionResult: string | null
   testResult: string | null
   acceptedAt: string | null
@@ -278,3 +278,5 @@ export type AiMessageResponse = {
   recommendations?: AiRecommendation[]
   sourceReferences?: { chunkId: string; documentCode: string; title: string; sourceUrl: string }[]
 }
+
+export type Review = { id: string; rating: number; comment: string | null }

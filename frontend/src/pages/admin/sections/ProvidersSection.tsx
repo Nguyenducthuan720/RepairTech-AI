@@ -4,7 +4,7 @@ import { adminApi, type AdminProvider, type AdminServicePrice } from '@/lib/admi
 import { ApiError, money } from '@/lib/shop-api'
 import { Button } from '@/components/ui/button'
 import {
-  AdminAlert, AdminPanel, AdminSectionHeader, EmptyState, FilterChips, formatDate, SkeletonRows, StatusBadge,
+  AdminAlert, AdminPanel, AdminSectionHeader, EmptyState, FilterChips, formatDate, SkeletonRows, StatusBadge, partLabel,
 } from '@/pages/admin/components/AdminPrimitives'
 
 type StatusFilter = 'all' | 'verified' | 'pending' | 'suspended' | 'rejected'
@@ -214,7 +214,7 @@ export function ProvidersSection({ refreshKey, onGlobalRefresh }: { refreshKey: 
                   {selectedTariffs.map(sp => (
                     <tr key={sp.id} className="hover:bg-surface-container-low/40">
                       <td className="py-2.5 px-5 font-medium text-on-surface">{sp.serviceName}</td>
-                      <td className="py-2.5 px-4 font-mono text-xs text-on-surface-variant">{sp.categoryCode ?? 'DICH_VU_LE'}</td>
+                      <td className="py-2.5 px-4 text-on-surface-variant">{sp.categoryCode ? partLabel(sp.categoryCode) : 'Dịch vụ riêng'}</td>
                       <td className="py-2.5 px-4 tabular-nums font-semibold text-primary whitespace-nowrap">
                         {money(sp.laborMin)} – {money(sp.laborMax)}
                       </td>

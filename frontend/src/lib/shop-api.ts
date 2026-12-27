@@ -1,7 +1,7 @@
 import type {
   AiMessageResponse, BookingSlot, Category, DeviceModel, PcBuildSuggestionResponse,
   Product, ProductCompatibility, ProductPage, QuoteItem, RepairOrderSummary, RepairRequestSummary,
-  ServiceItem, ServiceTypeDef, WarrantyItem,
+  ServiceItem, ServiceTypeDef, WarrantyItem, Review,
 } from '@/types/domain'
 
 export type Profile = {
@@ -22,7 +22,7 @@ export type Order = {
   shippingFee: number
   id: string; seller: string; status: string; createdAt: string; expiresAt: string | null; total: number
   address: { recipient: string; phone: string; address: string }
-  items: { id: string; productId: string; reviewed: boolean; name: string; quantity: number; price: number; sku: string; imageUrl?: string | null; categoryCode?: string }[]
+  items: { id: string; productId: string; review: Review | null; name: string; quantity: number; price: number; sku: string; imageUrl?: string | null; categoryCode?: string }[]
 }
 
 export const money = (amount: number | null | undefined) =>
@@ -228,6 +228,7 @@ type QuoteTerms = { terms: string; warrantyTerms: string; durationMinutes: numbe
 
 export const repairApi = {
   cancelRequest: (id: string) => call(`repair-requests/${id}/cancel`, 'POST'),
+  declineRequest: (id: string, providerId: string) => call(`repair-requests/${id}/recipients/respond`, 'POST', { providerId, status: 'declined' }),
   acceptQuote: (id: string) => call(`quotations/${id}/accept`, 'POST'),
   rejectQuote: (id: string) => call(`quotations/${id}/reject`, 'POST'),
   slots: (providerId: string, date: string, durationMinutes: number) =>
@@ -285,6 +286,8 @@ export type ReviewList = {
 }
 export const reviewsApi = {
   product: (id: string) => call<ReviewList>(`products/${id}/reviews`),
+  shop: (id: string) => call<ReviewList>(`providers/${id}/reviews`),
+  update: (kind: 'product' | 'service', id: string, body: { rating: number; comment: string }) => call(`reviews/${kind}/${id}`, 'PATCH', body),
   create: (body: { orderItemId?: string; repairOrderId?: string; rating: number; comment?: string }) => call('reviews', 'POST', body),
 }
 

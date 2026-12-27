@@ -88,7 +88,7 @@ export class OrdersService {
       include: {
         order_items: { include: {
           stock_reservations: { select: { expires_at: true } },
-          product_reviews: { select: { id: true } },
+          product_reviews: { select: { id: true, rating: true, comment: true } },
           products: { select: { image_url: true, categories: { select: { code: true } } } },
         } },
         checkout_groups: { select: checkoutSummary },
@@ -106,7 +106,7 @@ export class OrdersService {
       shippingFee: money(o.shipping_fee),
       total: money(o.order_items.reduce((sum, i) => sum + i.unit_price * BigInt(i.quantity), o.shipping_fee - o.discount)),
       items: o.order_items.map(i => ({
-        id: i.id, productId: i.product_id, reviewed: Boolean(i.product_reviews),
+        id: i.id, productId: i.product_id, review: i.product_reviews ?? null,
         name: i.product_name, sku: i.sku, price: money(i.unit_price), quantity: i.quantity,
         imageUrl: i.products.image_url, categoryCode: i.products.categories.code,
       })),

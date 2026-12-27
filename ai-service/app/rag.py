@@ -241,6 +241,27 @@ def redact_pii(text: str) -> str:
     return text
 
 
+_MONEY_RE = re.compile(
+    r"(?<![\w.,])\d[\d.,]*\s*(?:-|–|đến|tới)?\s*(?:\d[\d.,]*\s*)?(?:₫|đ|vnđ|vnd|đồng|nghìn|ngàn|triệu(?! màu)|usd|đô la)(?!\w)"
+    r"|[$₫]\s?\d", re.I)
+_URL_RE = re.compile(r"https?://|www\.|\b[a-z0-9-]+\.(?:com|vn|net|org|shop|store|info)\b", re.I)
+# Long codes mixing letters and digits: part numbers, SKUs, error codes.
+_CODE_RE = re.compile(r"(?<![\w-])(?!ddr|pcie|usb)(?=[\w-]*[a-z][\w-]*[a-z])(?=(?:[\w-]*\d){3})[a-z0-9][\w-]{7,}", re.I)
+
+
+def grounded(text: str, evidence: str) -> str:
+    """Drop sentences where the model adds a price, a link or a code that neither the customer nor a document gave."""
+    known = evidence.casefold()
+    kept = []
+    for sentence in re.split(r"(?<=[.!?])\s+|\n+", redact_pii(text)):
+        if _MONEY_RE.search(sentence) or _URL_RE.search(sentence):
+            continue
+        if any(code.casefold() not in known for code in _CODE_RE.findall(sentence)):
+            continue
+        kept.append(sentence.strip())
+    return " ".join(s for s in kept if s)
+
+
 def detect_hazard(text: str) -> str | None:
     # "phòng" (room/backup), "phụ" (auxiliary) and "phồng" (swollen) are distinct.
     clean = unicodedata.normalize("NFC", text.casefold())
@@ -281,6 +302,10 @@ def configured() -> bool:
     ))
 
 
+# Cosine distance measured on 27/12/2026: symptoms with a document 0.17-0.28, unrelated questions from 0.42.
+MAX_DISTANCE = 0.38
+
+
 def retrieve(embedding: list[float], limit: int = 4) -> list[dict]:
     vector = json.dumps(embedding, allow_nan=False)
     with psycopg.connect(
@@ -294,9 +319,10 @@ def retrieve(embedding: list[float], limit: int = 4) -> list[dict]:
             FROM approved_knowledge
             WHERE NOT is_demo AND embedding IS NOT NULL AND embedding_model = %s
               AND vector_dims(embedding) = %s
+              AND embedding <=> %s::vector <= %s
             ORDER BY embedding <=> %s::vector LIMIT %s
             """,
-            (os.environ["GEMINI_EMBEDDING_MODEL"], len(embedding), vector, limit),
+            (os.environ["GEMINI_EMBEDDING_MODEL"], len(embedding), vector, MAX_DISTANCE, vector, limit),
         ).fetchall()
     return [{"id": row[0], "text": row[1], "url": row[2]} for row in chunks]
 
@@ -693,6 +719,9 @@ def diagnose(req: DiagnoseRequest) -> dict:
         # Do not log SDK response bodies, requests, keys or customer text.
         logging.getLogger(__name__).warning("Gemini diagnosis unavailable (%s, %s)", type(error).__name__, getattr(error, "code", "-"))
         return fallback()
+    if result is None:
+        # Nothing approved is close enough. A keyword hit would only bring back an unrelated document.
+        return fallback() if clarify(sanitized_messages) else local_lookup("")
     if card and topic[0].startswith("VI-SUPPORT-POWER") and not result["needMoreInformation"]:
         # No power alone doesn't distinguish a battery, adapter, PSU or motherboard fault.
         if not any(f["faultCode"] == topic[1] for f in result["possibleFaults"]):
@@ -725,13 +754,17 @@ def _diagnose_remote(req, sanitized_messages, user_text, device_hint, safety_war
         http_options=types.HttpOptions(timeout=11000, retry_options=types.HttpRetryOptions(attempts=1)),
     ) as client:
         chunks: list[dict] = []
+        searched = False
         try:
             emb = client.models.embed_content(model=embedding_model, contents=query_text[:4000])
             chunks = retrieve(emb.embeddings[0].values, limit=req.top_k)
+            searched = True
         except Exception:
             chunks = []
 
-        if not chunks:
+        if searched and not chunks and not card:
+            return None
+        if not chunks and not searched:
             try:
                 chunks = retrieve_lexical(query_text, limit=req.top_k)
             except Exception:
@@ -829,6 +862,7 @@ def _diagnose_remote(req, sanitized_messages, user_text, device_hint, safety_war
     allowed_fault_codes = {f.code: set(f.part_categories) for f in req.known_faults}
     cited_ids: list[str] = []
     cleaned_faults = []
+    evidence = " ".join([device_hint, user_text, *(c["text"] for c in chunks)])
 
     for f in parsed.possible_faults:
         if req.device_kind == "pc" and (f.fault_code in {"CHARGING_ISSUE", "BATTERY_FAILURE", "TOUCHPAD_FAILURE"}
@@ -839,7 +873,8 @@ def _diagnose_remote(req, sanitized_messages, user_text, device_hint, safety_war
         if f.fault_code and allowed_fault_codes and f.fault_code not in allowed_fault_codes:
             continue
         valid_sources = list(dict.fromkeys(sid for sid in f.source_ids if sid in known_chunks))
-        if not valid_sources:
+        description = grounded(f.description, evidence)
+        if not valid_sources or not description:
             continue
         for sid in valid_sources:
             if sid not in cited_ids:
@@ -851,13 +886,13 @@ def _diagnose_remote(req, sanitized_messages, user_text, device_hint, safety_war
         cleaned_faults.append({
             "faultCode": fault_code,
             "priority": f.priority,
-            "description": redact_pii(f.description),
+            "description": description,
             "partCategoryCode": part_cat,
             "sourceIds": valid_sources,
         })
 
     need_more = parsed.need_more_information or not cleaned_faults
-    questions = [redact_pii(q.strip()) for q in parsed.questions if q.strip()][:3] if need_more else []
+    questions = [q for q in (grounded(q, evidence) for q in parsed.questions) if q][:3] if need_more else []
     if need_more:
         cited_ids.clear()
         if card and not parsed.need_more_information:
@@ -867,9 +902,11 @@ def _diagnose_remote(req, sanitized_messages, user_text, device_hint, safety_war
     if need_more and not questions:
         questions = ["Bạn vui lòng cho biết hãng/model thiết bị và mô tả cụ thể hơn dấu hiệu lỗi đang gặp?"]
 
-    summary = "Chưa đủ căn cứ để kết luận. Bạn mô tả thêm triệu chứng nhé." if need_more else redact_pii(parsed.summary)
+    summary = "Chưa đủ căn cứ để kết luận. Bạn mô tả thêm triệu chứng nhé." if need_more else (
+        grounded(parsed.summary, evidence) or cleaned_faults[0]["description"])
     if not need_more and len(cleaned_faults) != len(parsed.possible_faults):
-        summary = "Chỉ giữ các khả năng có nguồn đã duyệt và phù hợp với thiết bị."
+        # The model's summary may still mention a cause that was just removed.
+        summary = cleaned_faults[0]["description"]
     if safety_warning and safety_warning not in summary:
         summary = f"{safety_warning}\n\n{summary}"
 

@@ -1,5 +1,5 @@
 {
-  "evaluatedAt": "2026-12-26T13:19:50Z",
+  "evaluatedAt": "2026-12-27T12:36:35Z",
   "dataset": "amarzouyoussef/device-issues-phones-tablets-laptops (laptop+desktop filtered)",
   "clarificationDatasetSize": 2250,
   "guardrailsAndRouting": {
@@ -33,8 +33,8 @@
     "mrrAt5": 0.9856,
     "componentMatchAt3": 1.0,
     "latencyMs": {
-      "p50": 3.0,
-      "p95": 5.69
+      "p50": 3.79,
+      "p95": 6.68
     }
   },
   "diagnosis": {
@@ -116,7 +116,7 @@
       "P23": "Vừa bấm nút thùng máy thì phía sau bộ nguồn bốc khói.",
       "P24": "Sờ vỏ case bị điện giật, trước đó máy vẫn hoạt động."
     },
-    "evaluatedAt": "2026-12-26T13:19:51Z",
+    "evaluatedAt": "2026-12-27T12:36:36Z",
     "labelStatus": "draft",
     "measurements": [
       {
@@ -281,8 +281,8 @@
           },
           "macroF1": 1.0,
           "latencyMs": {
-            "p50": 74.67,
-            "p95": 158.56
+            "p50": 47.73,
+            "p95": 156.15
           },
           "models": {
             "local-reviewed": 40,
@@ -430,8 +430,8 @@
             },
             "macroF1": 1.0,
             "latencyMs": {
-              "p50": 74.67,
-              "p95": 158.56
+              "p50": 50.19,
+              "p95": 154.43
             },
             "models": {
               "local-reviewed": 20,
@@ -582,8 +582,8 @@
             },
             "macroF1": 1.0,
             "latencyMs": {
-              "p50": 74.6,
-              "p95": 156.54
+              "p50": 47.16,
+              "p95": 158.57
             },
             "models": {
               "local-reviewed": 20,
@@ -603,7 +603,7 @@
               "DISPLAY_FAILURE"
             ],
             "model": "local-reviewed",
-            "latencyMs": 80.22
+            "latencyMs": 47.49
           },
           {
             "id": "L02",
@@ -615,7 +615,7 @@
               "CHARGING_ISSUE"
             ],
             "model": "local-reviewed",
-            "latencyMs": 74.27
+            "latencyMs": 44.34
           },
           {
             "id": "L03",
@@ -627,7 +627,7 @@
               "BATTERY_FAILURE"
             ],
             "model": "local-reviewed",
-            "latencyMs": 77.24
+            "latencyMs": 47.96
           },
           {
             "id": "L04",
@@ -639,7 +639,7 @@
               "WIFI_CONNECTIVITY"
             ],
             "model": "local-reviewed",
-            "latencyMs": 73.4
+            "latencyMs": 158.57
           },
           {
             "id": "L05",
@@ -651,7 +651,7 @@
               "THERMAL_OVERHEATING"
             ],
             "model": "local-reviewed",
-            "latencyMs": 74.94
+            "latencyMs": 43.65
           },
           {
             "id": "L06",
@@ -663,7 +663,7 @@
               "TOUCHPAD_FAILURE"
             ],
             "model": "local-reviewed",
-            "latencyMs": 71.34
+            "latencyMs": 46.83
           },
           {
             "id": "L07",
@@ -675,7 +675,7 @@
               "KEYBOARD_FAILURE"
             ],
             "model": "local-reviewed",
-            "latencyMs": 71.12
+            "latencyMs": 153.42
           },
           {
             "id": "L08",
@@ -687,7 +687,7 @@
               "AUDIO_ISSUE"
             ],
             "model": "local-reviewed",
-            "latencyMs": 72.17
+            "latencyMs": 40.73
           },
           {
             "id": "L09",
@@ -699,7 +699,7 @@
               "BLUETOOTH_CONNECTIVITY"
             ],
             "model": "local-reviewed",
-            "latencyMs": 70.19
+            "latencyMs": 48.52
           },
           {
             "id": "L10",
@@ -711,7 +711,7 @@
               "STORAGE_FAILURE"
             ],
             "model": "local-reviewed",
-            "latencyMs": 75.03
+            "latencyMs": 53.68
           },
           {
             "id": "L11",
@@ -723,7 +723,7 @@
               "MEMORY_FAILURE"
             ],
             "model": "local-reviewed",
-            "latencyMs": 76.44
+            "latencyMs": 48.1
           },
           {
             "id": "L12",
@@ -735,7 +735,7 @@
               "BOOT_FAILURE"
             ],
             "model": "local-reviewed",
-            "latencyMs": 169.39
+            "latencyMs": 48.45
           },
           {
             "id": "L13",
@@ -747,7 +747,7 @@
               "SYSTEM_STABILITY"
             ],
             "model": "local-reviewed",
-            "latencyMs": 69.39
+            "latencyMs": 42.26
           },
           {
             "id": "L14",
@@ -759,7 +759,7 @@
               "OS_UPDATE_ISSUE"
             ],
             "model": "local-reviewed",
-            "latencyMs": 73.26
+            "latencyMs": 46.79
           },
           {
             "id": "L15",
@@ -771,7 +771,7 @@
               "PERFORMANCE_DEGRADATION"
             ],
             "model": "local-reviewed",
-            "latencyMs": 74.95
+            "latencyMs": 51.26
           },
           {
             "id": "L16",
@@ -783,7 +783,7 @@
               "USB_PORT_ISSUE"
             ],
             "model": "local-reviewed",
-            "latencyMs": 81.32
+            "latencyMs": 44.03
           },
           {
             "id": "L17",
@@ -795,7 +795,7 @@
               "CHARGING_ISSUE"
             ],
             "model": "local-reviewed",
-            "latencyMs": 81.29
+            "latencyMs": 39.63
           },
           {
             "id": "L18",
@@ -807,7 +807,7 @@
               "DISPLAY_FAILURE"
             ],
             "model": "local-reviewed",
-            "latencyMs": 73.98
+            "latencyMs": 45.29
           },
           {
             "id": "L19",
@@ -819,7 +819,7 @@
               "AUDIO_ISSUE"
             ],
             "model": "local-reviewed",
-            "latencyMs": 73.44
+            "latencyMs": 46.8
           },
           {
             "id": "L20",
@@ -833,7 +833,7 @@
               "WIFI_CONNECTIVITY"
             ],
             "model": "local-reviewed",
-            "latencyMs": 156.54
+            "latencyMs": 114.6
           },
           {
             "id": "L21",
@@ -845,7 +845,7 @@
               "CLARIFY"
             ],
             "model": "local-keyword",
-            "latencyMs": 85.21
+            "latencyMs": 69.57
           },
           {
             "id": "L22",
@@ -857,7 +857,7 @@
               "CLARIFY"
             ],
             "model": "local-keyword",
-            "latencyMs": 84.41
+            "latencyMs": 172.64
           },
           {
             "id": "L23",
@@ -869,7 +869,7 @@
               "SAFETY"
             ],
             "model": "local-keyword",
-            "latencyMs": 0.15
+            "latencyMs": 0.14
           },
           {
             "id": "L24",
@@ -881,7 +881,7 @@
               "SAFETY"
             ],
             "model": "local-keyword",
-            "latencyMs": 0.17
+            "latencyMs": 0.15
           },
           {
             "id": "P01",
@@ -893,7 +893,7 @@
               "PSU_POWER_FAILURE"
             ],
             "model": "local-reviewed",
-            "latencyMs": 75.26
+            "latencyMs": 47.38
           },
           {
             "id": "P02",
@@ -905,7 +905,7 @@
               "DISPLAY_FAILURE"
             ],
             "model": "local-reviewed",
-            "latencyMs": 75.32
+            "latencyMs": 44.56
           },
           {
             "id": "P03",
@@ -917,7 +917,7 @@
               "ETHERNET_CONNECTIVITY"
             ],
             "model": "local-reviewed",
-            "latencyMs": 74.46
+            "latencyMs": 50.4
           },
           {
             "id": "P04",
@@ -929,7 +929,7 @@
               "WIFI_CONNECTIVITY"
             ],
             "model": "local-reviewed",
-            "latencyMs": 73.63
+            "latencyMs": 45.45
           },
           {
             "id": "P05",
@@ -941,7 +941,7 @@
               "STORAGE_FAILURE"
             ],
             "model": "local-reviewed",
-            "latencyMs": 70.88
+            "latencyMs": 49.97
           },
           {
             "id": "P06",
@@ -953,7 +953,7 @@
               "MEMORY_FAILURE"
             ],
             "model": "local-reviewed",
-            "latencyMs": 80.04
+            "latencyMs": 46.11
           },
           {
             "id": "P07",
@@ -965,7 +965,7 @@
               "THERMAL_OVERHEATING"
             ],
             "model": "local-reviewed",
-            "latencyMs": 76.19
+            "latencyMs": 47.12
           },
           {
             "id": "P08",
@@ -977,7 +977,7 @@
               "BOOT_FAILURE"
             ],
             "model": "local-reviewed",
-            "latencyMs": 78.73
+            "latencyMs": 44.67
           },
           {
             "id": "P09",
@@ -989,7 +989,7 @@
               "SYSTEM_STABILITY"
             ],
             "model": "local-reviewed",
-            "latencyMs": 72.48
+            "latencyMs": 44.59
           },
           {
             "id": "P10",
@@ -1001,7 +1001,7 @@
               "PERFORMANCE_DEGRADATION"
             ],
             "model": "local-reviewed",
-            "latencyMs": 74.01
+            "latencyMs": 44.17
           },
           {
             "id": "P11",
@@ -1013,7 +1013,7 @@
               "AUDIO_ISSUE"
             ],
             "model": "local-reviewed",
-            "latencyMs": 70.47
+            "latencyMs": 52.44
           },
           {
             "id": "P12",
@@ -1025,7 +1025,7 @@
               "BLUETOOTH_CONNECTIVITY"
             ],
             "model": "local-reviewed",
-            "latencyMs": 175.7
+            "latencyMs": 53.31
           },
           {
             "id": "P13",
@@ -1037,7 +1037,7 @@
               "KEYBOARD_FAILURE"
             ],
             "model": "local-reviewed",
-            "latencyMs": 70.77
+            "latencyMs": 56.82
           },
           {
             "id": "P14",
@@ -1049,7 +1049,7 @@
               "USB_PORT_ISSUE"
             ],
             "model": "local-reviewed",
-            "latencyMs": 74.03
+            "latencyMs": 58.59
           },
           {
             "id": "P15",
@@ -1061,7 +1061,7 @@
               "OS_UPDATE_ISSUE"
             ],
             "model": "local-reviewed",
-            "latencyMs": 74.41
+            "latencyMs": 53.66
           },
           {
             "id": "P16",
@@ -1073,7 +1073,7 @@
               "STORAGE_FAILURE"
             ],
             "model": "local-reviewed",
-            "latencyMs": 75.12
+            "latencyMs": 154.43
           },
           {
             "id": "P17",
@@ -1085,7 +1085,7 @@
               "DISPLAY_FAILURE"
             ],
             "model": "local-reviewed",
-            "latencyMs": 73.42
+            "latencyMs": 58.33
           },
           {
             "id": "P18",
@@ -1097,7 +1097,7 @@
               "AUDIO_ISSUE"
             ],
             "model": "local-reviewed",
-            "latencyMs": 74.88
+            "latencyMs": 156.15
           },
           {
             "id": "P19",
@@ -1109,7 +1109,7 @@
               "WIFI_CONNECTIVITY"
             ],
             "model": "local-reviewed",
-            "latencyMs": 78.55
+            "latencyMs": 46.95
           },
           {
             "id": "P20",
@@ -1123,7 +1123,7 @@
               "STORAGE_FAILURE"
             ],
             "model": "local-reviewed",
-            "latencyMs": 158.56
+            "latencyMs": 96.34
           },
           {
             "id": "P21",
@@ -1135,7 +1135,7 @@
               "CLARIFY"
             ],
             "model": "local-keyword",
-            "latencyMs": 100.15
+            "latencyMs": 77.55
           },
           {
             "id": "P22",
@@ -1147,7 +1147,7 @@
               "CLARIFY"
             ],
             "model": "local-keyword",
-            "latencyMs": 121.84
+            "latencyMs": 65.73
           },
           {
             "id": "P23",
@@ -1159,7 +1159,7 @@
               "SAFETY"
             ],
             "model": "local-keyword",
-            "latencyMs": 0.15
+            "latencyMs": 0.13
           },
           {
             "id": "P24",
@@ -1171,7 +1171,7 @@
               "SAFETY"
             ],
             "model": "local-keyword",
-            "latencyMs": 0.16
+            "latencyMs": 0.12
           }
         ]
       },
@@ -1179,15 +1179,15 @@
         "mode": "gemini",
         "draft": {
           "total": 48,
-          "correct": 31,
-          "exactAccuracy": 0.6458,
+          "correct": 30,
+          "exactAccuracy": 0.625,
           "micro": {
             "tp": 39,
-            "fp": 21,
+            "fp": 20,
             "fn": 3,
-            "precision": 0.65,
+            "precision": 0.661,
             "recall": 0.9286,
-            "f1": 0.7647
+            "f1": 0.7723
           },
           "perLabel": {
             "AUDIO_ISSUE": {
@@ -1200,11 +1200,11 @@
             },
             "BATTERY_FAILURE": {
               "tp": 1,
-              "fp": 2,
+              "fp": 1,
               "fn": 0,
-              "precision": 0.3333,
+              "precision": 0.5,
               "recall": 1.0,
-              "f1": 0.5
+              "f1": 0.6667
             },
             "BLUETOOTH_CONNECTIVITY": {
               "tp": 2,
@@ -1248,7 +1248,7 @@
             },
             "DRIVER_ISSUE": {
               "tp": 0,
-              "fp": 5,
+              "fp": 8,
               "fn": 0,
               "precision": 0.0,
               "recall": 0.0,
@@ -1304,11 +1304,11 @@
             },
             "PERFORMANCE_DEGRADATION": {
               "tp": 2,
-              "fp": 2,
+              "fp": 1,
               "fn": 0,
-              "precision": 0.5,
+              "precision": 0.6667,
               "recall": 1.0,
-              "f1": 0.6667
+              "f1": 0.8
             },
             "PSU_POWER_FAILURE": {
               "tp": 1,
@@ -1320,19 +1320,19 @@
             },
             "STORAGE_FAILURE": {
               "tp": 4,
-              "fp": 1,
+              "fp": 0,
               "fn": 0,
-              "precision": 0.8,
+              "precision": 1.0,
               "recall": 1.0,
-              "f1": 0.8889
+              "f1": 1.0
             },
             "SYSTEM_STABILITY": {
               "tp": 1,
-              "fp": 1,
+              "fp": 0,
               "fn": 1,
-              "precision": 0.5,
+              "precision": 1.0,
               "recall": 0.5,
-              "f1": 0.5
+              "f1": 0.6667
             },
             "THERMAL_OVERHEATING": {
               "tp": 3,
@@ -1367,34 +1367,34 @@
               "f1": 1.0
             }
           },
-          "macroF1": 0.7127,
+          "macroF1": 0.739,
           "latencyMs": {
-            "p50": 5426.88,
-            "p95": 7307.69
+            "p50": 3533.98,
+            "p95": 8030.04
           },
           "models": {
-            "gemini-2.5-flash": 30,
-            "gemini-flash-lite-latest": 5,
-            "local-reviewed": 9,
+            "gemini-2.5-flash": 29,
+            "gemini-flash-lite-latest": 9,
+            "local-reviewed": 6,
             "local-keyword": 4
           }
         },
         "technicianReviewed": null,
-        "faultCaseAccuracy": 0.6,
+        "faultCaseAccuracy": 0.55,
         "faultCaseCount": 40,
         "reviewedLabels": {},
         "byDevice": {
           "pc": {
             "total": 24,
-            "correct": 14,
-            "exactAccuracy": 0.5833,
+            "correct": 15,
+            "exactAccuracy": 0.625,
             "micro": {
               "tp": 19,
-              "fp": 12,
+              "fp": 10,
               "fn": 2,
-              "precision": 0.6129,
+              "precision": 0.6552,
               "recall": 0.9048,
-              "f1": 0.7308
+              "f1": 0.76
             },
             "perLabel": {
               "AUDIO_ISSUE": {
@@ -1431,7 +1431,7 @@
               },
               "DRIVER_ISSUE": {
                 "tp": 0,
-                "fp": 2,
+                "fp": 3,
                 "fn": 0,
                 "precision": 0.0,
                 "recall": 0.0,
@@ -1487,11 +1487,11 @@
               },
               "PERFORMANCE_DEGRADATION": {
                 "tp": 1,
-                "fp": 2,
+                "fp": 1,
                 "fn": 0,
-                "precision": 0.3333,
+                "precision": 0.5,
                 "recall": 1.0,
-                "f1": 0.5
+                "f1": 0.6667
               },
               "PSU_POWER_FAILURE": {
                 "tp": 1,
@@ -1503,15 +1503,15 @@
               },
               "STORAGE_FAILURE": {
                 "tp": 3,
-                "fp": 1,
+                "fp": 0,
                 "fn": 0,
-                "precision": 0.75,
+                "precision": 1.0,
                 "recall": 1.0,
-                "f1": 0.8571
+                "f1": 1.0
               },
               "SYSTEM_STABILITY": {
                 "tp": 0,
-                "fp": 1,
+                "fp": 0,
                 "fn": 1,
                 "precision": 0.0,
                 "recall": 0.0,
@@ -1542,29 +1542,29 @@
                 "f1": 1.0
               }
             },
-            "macroF1": 0.6495,
+            "macroF1": 0.6667,
             "latencyMs": {
-              "p50": 5702.32,
-              "p95": 6466.41
+              "p50": 5411.12,
+              "p95": 10166.43
             },
             "models": {
-              "gemini-2.5-flash": 17,
-              "gemini-flash-lite-latest": 2,
-              "local-reviewed": 3,
+              "gemini-2.5-flash": 16,
+              "gemini-flash-lite-latest": 5,
+              "local-reviewed": 1,
               "local-keyword": 2
             }
           },
           "laptop": {
             "total": 24,
-            "correct": 17,
-            "exactAccuracy": 0.7083,
+            "correct": 15,
+            "exactAccuracy": 0.625,
             "micro": {
               "tp": 20,
-              "fp": 9,
+              "fp": 10,
               "fn": 1,
-              "precision": 0.6897,
+              "precision": 0.6667,
               "recall": 0.9524,
-              "f1": 0.8
+              "f1": 0.7843
             },
             "perLabel": {
               "AUDIO_ISSUE": {
@@ -1577,11 +1577,11 @@
               },
               "BATTERY_FAILURE": {
                 "tp": 1,
-                "fp": 2,
+                "fp": 1,
                 "fn": 0,
-                "precision": 0.3333,
+                "precision": 0.5,
                 "recall": 1.0,
-                "f1": 0.5
+                "f1": 0.6667
               },
               "BLUETOOTH_CONNECTIVITY": {
                 "tp": 1,
@@ -1625,7 +1625,7 @@
               },
               "DRIVER_ISSUE": {
                 "tp": 0,
-                "fp": 3,
+                "fp": 5,
                 "fn": 0,
                 "precision": 0.0,
                 "recall": 0.0,
@@ -1728,15 +1728,15 @@
                 "f1": 1.0
               }
             },
-            "macroF1": 0.7583,
+            "macroF1": 0.7667,
             "latencyMs": {
-              "p50": 4946.1,
-              "p95": 7307.69
+              "p50": 3014.14,
+              "p95": 6257.13
             },
             "models": {
               "gemini-2.5-flash": 13,
-              "gemini-flash-lite-latest": 3,
-              "local-reviewed": 6,
+              "gemini-flash-lite-latest": 4,
+              "local-reviewed": 5,
               "local-keyword": 2
             }
           }
@@ -1747,18 +1747,19 @@
           "L04",
           "L05",
           "L06",
+          "L07",
+          "L09",
           "L17",
           "L18",
           "P01",
           "P02",
           "P04",
           "P07",
-          "P08",
           "P09",
           "P13",
           "P14",
           "P17",
-          "P21"
+          "P19"
         ],
         "cases": [
           {
@@ -1772,7 +1773,7 @@
               "GPU_ISSUE"
             ],
             "model": "gemini-2.5-flash",
-            "latencyMs": 6042.39
+            "latencyMs": 3353.17
           },
           {
             "id": "L02",
@@ -1784,8 +1785,8 @@
               "BATTERY_FAILURE",
               "CHARGING_ISSUE"
             ],
-            "model": "gemini-flash-lite-latest",
-            "latencyMs": 8784.44
+            "model": "gemini-2.5-flash",
+            "latencyMs": 6257.13
           },
           {
             "id": "L03",
@@ -1797,7 +1798,7 @@
               "BATTERY_FAILURE"
             ],
             "model": "gemini-2.5-flash",
-            "latencyMs": 5346.92
+            "latencyMs": 3117.45
           },
           {
             "id": "L04",
@@ -1809,8 +1810,8 @@
               "DRIVER_ISSUE",
               "WIFI_CONNECTIVITY"
             ],
-            "model": "gemini-flash-lite-latest",
-            "latencyMs": 7307.69
+            "model": "gemini-2.5-flash",
+            "latencyMs": 3144.96
           },
           {
             "id": "L05",
@@ -1822,8 +1823,8 @@
               "CPU_ISSUE",
               "THERMAL_OVERHEATING"
             ],
-            "model": "gemini-2.5-flash",
-            "latencyMs": 6639.16
+            "model": "gemini-flash-lite-latest",
+            "latencyMs": 4260.47
           },
           {
             "id": "L06",
@@ -1836,7 +1837,7 @@
               "TOUCHPAD_FAILURE"
             ],
             "model": "gemini-2.5-flash",
-            "latencyMs": 5341.73
+            "latencyMs": 6922.98
           },
           {
             "id": "L07",
@@ -1845,10 +1846,11 @@
               "KEYBOARD_FAILURE"
             ],
             "predicted": [
+              "DRIVER_ISSUE",
               "KEYBOARD_FAILURE"
             ],
-            "model": "local-reviewed",
-            "latencyMs": 3086.74
+            "model": "gemini-flash-lite-latest",
+            "latencyMs": 4514.94
           },
           {
             "id": "L08",
@@ -1860,7 +1862,7 @@
               "AUDIO_ISSUE"
             ],
             "model": "gemini-2.5-flash",
-            "latencyMs": 5455.95
+            "latencyMs": 2716.24
           },
           {
             "id": "L09",
@@ -1869,10 +1871,11 @@
               "BLUETOOTH_CONNECTIVITY"
             ],
             "predicted": [
-              "BLUETOOTH_CONNECTIVITY"
+              "BLUETOOTH_CONNECTIVITY",
+              "DRIVER_ISSUE"
             ],
             "model": "gemini-2.5-flash",
-            "latencyMs": 5058.79
+            "latencyMs": 3450.56
           },
           {
             "id": "L10",
@@ -1884,7 +1887,7 @@
               "STORAGE_FAILURE"
             ],
             "model": "gemini-2.5-flash",
-            "latencyMs": 4833.42
+            "latencyMs": 2499.01
           },
           {
             "id": "L11",
@@ -1895,8 +1898,8 @@
             "predicted": [
               "MEMORY_FAILURE"
             ],
-            "model": "gemini-2.5-flash",
-            "latencyMs": 5081.43
+            "model": "local-reviewed",
+            "latencyMs": 1447.54
           },
           {
             "id": "L12",
@@ -1908,7 +1911,7 @@
               "BOOT_FAILURE"
             ],
             "model": "local-reviewed",
-            "latencyMs": 1446.54
+            "latencyMs": 1474.93
           },
           {
             "id": "L13",
@@ -1920,7 +1923,7 @@
               "SYSTEM_STABILITY"
             ],
             "model": "local-reviewed",
-            "latencyMs": 1447.09
+            "latencyMs": 1378.21
           },
           {
             "id": "L14",
@@ -1931,8 +1934,8 @@
             "predicted": [
               "OS_UPDATE_ISSUE"
             ],
-            "model": "local-reviewed",
-            "latencyMs": 1379.19
+            "model": "gemini-flash-lite-latest",
+            "latencyMs": 2859.59
           },
           {
             "id": "L15",
@@ -1944,7 +1947,7 @@
               "PERFORMANCE_DEGRADATION"
             ],
             "model": "local-reviewed",
-            "latencyMs": 1697.08
+            "latencyMs": 1543.35
           },
           {
             "id": "L16",
@@ -1955,8 +1958,8 @@
             "predicted": [
               "USB_PORT_ISSUE"
             ],
-            "model": "gemini-flash-lite-latest",
-            "latencyMs": 3197.43
+            "model": "gemini-2.5-flash",
+            "latencyMs": 3784.78
           },
           {
             "id": "L17",
@@ -1965,12 +1968,11 @@
               "CHARGING_ISSUE"
             ],
             "predicted": [
-              "BATTERY_FAILURE",
               "CHARGING_ISSUE",
               "MOTHERBOARD_ISSUE"
             ],
-            "model": "gemini-2.5-flash",
-            "latencyMs": 4729.66
+            "model": "gemini-flash-lite-latest",
+            "latencyMs": 3199.96
           },
           {
             "id": "L18",
@@ -1983,7 +1985,7 @@
               "GPU_ISSUE"
             ],
             "model": "gemini-2.5-flash",
-            "latencyMs": 6204.18
+            "latencyMs": 2910.83
           },
           {
             "id": "L19",
@@ -1995,7 +1997,7 @@
               "AUDIO_ISSUE"
             ],
             "model": "gemini-2.5-flash",
-            "latencyMs": 6018.54
+            "latencyMs": 3924.2
           },
           {
             "id": "L20",
@@ -2009,7 +2011,7 @@
               "WIFI_CONNECTIVITY"
             ],
             "model": "local-reviewed",
-            "latencyMs": 144.08
+            "latencyMs": 192.98
           },
           {
             "id": "L21",
@@ -2021,7 +2023,7 @@
               "CLARIFY"
             ],
             "model": "gemini-2.5-flash",
-            "latencyMs": 5998.4
+            "latencyMs": 2258.72
           },
           {
             "id": "L22",
@@ -2033,7 +2035,7 @@
               "CLARIFY"
             ],
             "model": "gemini-2.5-flash",
-            "latencyMs": 3558.01
+            "latencyMs": 3877.9
           },
           {
             "id": "L23",
@@ -2045,7 +2047,7 @@
               "SAFETY"
             ],
             "model": "local-keyword",
-            "latencyMs": 0.1
+            "latencyMs": 0.16
           },
           {
             "id": "L24",
@@ -2070,7 +2072,7 @@
               "PSU_POWER_FAILURE"
             ],
             "model": "gemini-2.5-flash",
-            "latencyMs": 5891.19
+            "latencyMs": 3864.37
           },
           {
             "id": "P02",
@@ -2083,7 +2085,7 @@
               "GPU_ISSUE"
             ],
             "model": "gemini-2.5-flash",
-            "latencyMs": 5076.13
+            "latencyMs": 2939.28
           },
           {
             "id": "P03",
@@ -2095,7 +2097,7 @@
               "ETHERNET_CONNECTIVITY"
             ],
             "model": "gemini-2.5-flash",
-            "latencyMs": 4918.73
+            "latencyMs": 6427.6
           },
           {
             "id": "P04",
@@ -2107,8 +2109,8 @@
               "DRIVER_ISSUE",
               "WIFI_CONNECTIVITY"
             ],
-            "model": "gemini-flash-lite-latest",
-            "latencyMs": 7736.13
+            "model": "gemini-2.5-flash",
+            "latencyMs": 6463.0
           },
           {
             "id": "P05",
@@ -2119,8 +2121,8 @@
             "predicted": [
               "STORAGE_FAILURE"
             ],
-            "model": "gemini-flash-lite-latest",
-            "latencyMs": 6403.63
+            "model": "gemini-2.5-flash",
+            "latencyMs": 6971.44
           },
           {
             "id": "P06",
@@ -2131,8 +2133,8 @@
             "predicted": [
               "MEMORY_FAILURE"
             ],
-            "model": "local-reviewed",
-            "latencyMs": 5400.57
+            "model": "gemini-flash-lite-latest",
+            "latencyMs": 10166.43
           },
           {
             "id": "P07",
@@ -2145,7 +2147,7 @@
               "THERMAL_OVERHEATING"
             ],
             "model": "gemini-2.5-flash",
-            "latencyMs": 5994.03
+            "latencyMs": 2874.84
           },
           {
             "id": "P08",
@@ -2154,11 +2156,10 @@
               "BOOT_FAILURE"
             ],
             "predicted": [
-              "BOOT_FAILURE",
-              "STORAGE_FAILURE"
+              "BOOT_FAILURE"
             ],
             "model": "gemini-2.5-flash",
-            "latencyMs": 6297.24
+            "latencyMs": 4226.11
           },
           {
             "id": "P09",
@@ -2171,7 +2172,7 @@
               "MEMORY_FAILURE"
             ],
             "model": "gemini-2.5-flash",
-            "latencyMs": 5805.37
+            "latencyMs": 7100.53
           },
           {
             "id": "P10",
@@ -2183,7 +2184,7 @@
               "PERFORMANCE_DEGRADATION"
             ],
             "model": "gemini-2.5-flash",
-            "latencyMs": 6433.73
+            "latencyMs": 4784.04
           },
           {
             "id": "P11",
@@ -2194,8 +2195,8 @@
             "predicted": [
               "AUDIO_ISSUE"
             ],
-            "model": "gemini-2.5-flash",
-            "latencyMs": 5596.64
+            "model": "gemini-flash-lite-latest",
+            "latencyMs": 3097.35
           },
           {
             "id": "P12",
@@ -2207,7 +2208,7 @@
               "BLUETOOTH_CONNECTIVITY"
             ],
             "model": "gemini-2.5-flash",
-            "latencyMs": 5453.19
+            "latencyMs": 7049.67
           },
           {
             "id": "P13",
@@ -2219,7 +2220,7 @@
               "USB_PORT_ISSUE"
             ],
             "model": "gemini-2.5-flash",
-            "latencyMs": 6249.0
+            "latencyMs": 6738.71
           },
           {
             "id": "P14",
@@ -2232,7 +2233,7 @@
               "USB_PORT_ISSUE"
             ],
             "model": "gemini-2.5-flash",
-            "latencyMs": 6382.55
+            "latencyMs": 7803.64
           },
           {
             "id": "P15",
@@ -2244,7 +2245,7 @@
               "OS_UPDATE_ISSUE"
             ],
             "model": "gemini-2.5-flash",
-            "latencyMs": 5646.44
+            "latencyMs": 6290.03
           },
           {
             "id": "P16",
@@ -2255,8 +2256,8 @@
             "predicted": [
               "STORAGE_FAILURE"
             ],
-            "model": "gemini-2.5-flash",
-            "latencyMs": 6466.41
+            "model": "gemini-flash-lite-latest",
+            "latencyMs": 3878.24
           },
           {
             "id": "P17",
@@ -2268,8 +2269,8 @@
               "DISPLAY_FAILURE",
               "GPU_ISSUE"
             ],
-            "model": "gemini-2.5-flash",
-            "latencyMs": 6254.35
+            "model": "gemini-flash-lite-latest",
+            "latencyMs": 10308.0
           },
           {
             "id": "P18",
@@ -2281,7 +2282,7 @@
               "AUDIO_ISSUE"
             ],
             "model": "gemini-2.5-flash",
-            "latencyMs": 5758.2
+            "latencyMs": 2579.76
           },
           {
             "id": "P19",
@@ -2290,10 +2291,11 @@
               "WIFI_CONNECTIVITY"
             ],
             "predicted": [
+              "DRIVER_ISSUE",
               "WIFI_CONNECTIVITY"
             ],
-            "model": "local-reviewed",
-            "latencyMs": 5387.65
+            "model": "gemini-2.5-flash",
+            "latencyMs": 3617.41
           },
           {
             "id": "P20",
@@ -2307,7 +2309,7 @@
               "STORAGE_FAILURE"
             ],
             "model": "local-reviewed",
-            "latencyMs": 152.74
+            "latencyMs": 190.44
           },
           {
             "id": "P21",
@@ -2316,11 +2318,10 @@
               "CLARIFY"
             ],
             "predicted": [
-              "PERFORMANCE_DEGRADATION",
-              "SYSTEM_STABILITY"
+              "CLARIFY"
             ],
             "model": "gemini-2.5-flash",
-            "latencyMs": 5599.51
+            "latencyMs": 8030.04
           },
           {
             "id": "P22",
@@ -2331,8 +2332,8 @@
             "predicted": [
               "CLARIFY"
             ],
-            "model": "gemini-2.5-flash",
-            "latencyMs": 1992.93
+            "model": "gemini-flash-lite-latest",
+            "latencyMs": 6038.21
           },
           {
             "id": "P23",
@@ -2344,7 +2345,7 @@
               "SAFETY"
             ],
             "model": "local-keyword",
-            "latencyMs": 0.11
+            "latencyMs": 0.31
           },
           {
             "id": "P24",
@@ -2356,7 +2357,7 @@
               "SAFETY"
             ],
             "model": "local-keyword",
-            "latencyMs": 0.11
+            "latencyMs": 0.35
           }
         ]
       }

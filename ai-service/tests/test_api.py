@@ -18,6 +18,7 @@ from app.rag import (
     analyze,
     detect_hazard,
     diagnose,
+    grounded,
     redact_pii,
 )
 
@@ -155,6 +156,31 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(len(res["possibleFaults"]), 1)
         self.assertEqual(res["possibleFaults"][0]["faultCode"], "BATTERY_FAILURE")
         self.assertEqual(res["sources"], [{"id": "chunk-1", "url": "https://superuser.com/q/1"}])
+
+    def test_model_text_loses_invented_prices_links_and_codes(self):
+        evidence = "Máy dùng RAM HMA81GS6CJR8N, báo lỗi 0x0000007B. Tệp nguồn dung lượng 512GB."
+        for bad in ("Thay pin hết 500.000 đ.", "Giá khoảng 1,2 triệu.", "Chi phí 300 - 500 nghìn.", "Chỉ $20 thôi.",
+                    "Tốn 850000VND.", "Mua tại http://shop-la.com nhé.", "Xem sua-may.vn để biết.", "Chọn mã ABC-12345-XYZ."):
+            with self.subTest(bad):
+                self.assertEqual(grounded("Hãy kiểm tra pin. " + bad, evidence), "Hãy kiểm tra pin.")
+        for good in ("RAM HMA81GS6CJR8N có thể lỗi.", "Mã 0x0000007B liên quan ổ đĩa.", "Dùng DDR5-4800 hoặc PCIe4.0x16.",
+                     "Pin còn 100%, máy nóng 90 độ.", "Màn 1920x1080 hiển thị 16 triệu màu.", "Nhấn F2 trong 5 giây, chọn chế độ 4K.",
+                     "Chạy lệnh powercfg /batteryreport.", "Thử 2 đến 3 lần rồi đo điện áp 12V."):
+            with self.subTest(good):
+                self.assertEqual(grounded(good, evidence), good)
+
+    @patch.dict(os.environ, {"GEMINI_API_KEY": "test", "GEMINI_MODEL": "gemini-test", "GEMINI_EMBEDDING_MODEL": "emb-test"})
+    @patch("app.rag.genai.Client")
+    @patch("app.rag.retrieve", return_value=[])
+    @patch("app.rag.retrieve_lexical")
+    def test_unrelated_question_never_reaches_the_model(self, lexical, _ret, client):
+        models = client.return_value.__enter__.return_value.models
+        models.embed_content.return_value.embeddings = [MagicMock(values=[0.1, 0.2])]
+        res = diagnose(DiagnoseRequest(device_kind="laptop", messages=[HistoryTurn(sender="user", content="Viết bài thơ về mùa thu")]))
+        models.generate_content.assert_not_called()
+        lexical.assert_not_called()
+        self.assertEqual((res["sources"], res["possibleFaults"]), ([], []))
+        self.assertIn("Chưa có tài liệu đã duyệt", res["summary"])
 
     @patch.dict(os.environ, {"GEMINI_API_KEY": "test", "GEMINI_MODEL": "gemini-test", "GEMINI_EMBEDDING_MODEL": "emb-test"})
     @patch("app.rag.genai.Client")

@@ -1,7 +1,10 @@
+# Demo stack on its own ports, so it can run beside the local development setup:
+# web http://localhost:8080 (API docs at /docs), PostgreSQL 127.0.0.1:5434.
+# Start it with ".\chay.cmd docker"; see infra/run.mjs.
 name: repairtech-thesis
 services:
   db:
-    image: pgvector/pgvector:pg17
+    image: pgvector/pgvector:pg19
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-repairtech_ai}
       POSTGRES_USER: ${POSTGRES_USER:-repairtech_owner}
@@ -9,11 +12,13 @@ services:
       API_DB_PASSWORD: ${API_DB_PASSWORD:?Set API_DB_PASSWORD}
       AI_DB_PASSWORD: ${AI_DB_PASSWORD:?Set AI_DB_PASSWORD}
       TZ: UTC
-    ports: ["127.0.0.1:5433:5432"]
+    ports: ["127.0.0.1:${DOCKER_DB_PORT:-5434}:5432"]
     volumes:
-      - db_data:/var/lib/postgresql/data
-      - ./database/repairtech_ai.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
-      - ./infra/postgres-roles.sql:/docker-entrypoint-initdb.d/02-roles.sql:ro
+      - db_data:/var/lib/postgresql
+      - ./infra/docker-init-db.sh:/docker-entrypoint-initdb.d/01-init.sh:ro
+      - ./database/repairtech_ai.sql:/setup/schema.sql:ro
+      - ./infra/postgres-roles.sql:/setup/roles.sql:ro
+      - ./.local/docker:/snapshot:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
       interval: 5s
@@ -24,7 +29,7 @@ services:
     image: redis:7-alpine
     command: ["redis-server", "--appendonly", "yes", "--maxmemory-policy", "noeviction"]
     volumes: ["redis_data:/data"]
-    ports: ["127.0.0.1:6379:6379"]
+    ports: ["127.0.0.1:${DOCKER_REDIS_PORT:-6380}:6379"]
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s
@@ -47,7 +52,6 @@ services:
       VNPAY_TMN_CODE: ${VNPAY_TMN_CODE:-}
       VNPAY_HASH_SECRET: ${VNPAY_HASH_SECRET:-}
       VNPAY_RETURN_URL: ${VNPAY_RETURN_URL:-}
-    ports: ["127.0.0.1:5180:5180"]
     volumes:
       - product_images:/app/images
       - ./backend/images/products:/app/catalog-photos:ro
@@ -62,13 +66,12 @@ services:
 
   web:
     build: ./frontend
-    ports: ["127.0.0.1:5173:80"]
+    ports: ["127.0.0.1:${DOCKER_WEB_PORT:-8080}:80"]
     depends_on:
       api: { condition: service_healthy }
 
   ai:
     build: ./ai-service
-    ports: ["127.0.0.1:8000:8000"]
     environment:
       AI_DATABASE_URL: postgresql://repairtech_ai_reader:${AI_DB_PASSWORD}@db:5432/${POSTGRES_DB:-repairtech_ai}
       REPAIRTECH_CONTAINER: "1"
@@ -78,6 +81,11 @@ services:
       GEMINI_EMBEDDING_MODEL: ${GEMINI_EMBEDDING_MODEL:-}
     depends_on:
       db: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as r; r.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
+      interval: 5s
+      timeout: 4s
+      retries: 15
 
   prometheus:
     image: prom/prometheus:v3.5.0

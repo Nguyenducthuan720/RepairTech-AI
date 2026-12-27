@@ -20,7 +20,9 @@ npm.cmd --prefix backend run build
 npm.cmd --prefix frontend run build         # tsc --noEmit && vite build
 ```
 
-`docker compose up -d` runs the whole stack instead; the `monitoring` profile adds Prometheus and Grafana.
+`.\chay.cmd` (`infra/run.mjs`) wraps all of this: `thuong` starts PostgreSQL, API, AI and web in one window; `docker` starts the Docker demo stack; `cap-nhat` rebuilds it from the current code and data; `tat` stops it. No argument shows a menu.
+
+The Docker stack uses its own ports (web and `/docs` on :8080, PostgreSQL on 127.0.0.1:5434) so it can run beside the local setup; `DOCKER_*_PORT` overrides them, as CI does. Its database is a copy, restored by `infra/docker-init-db.sh` from `.local/docker/repairtech_ai.dump` when the volume is empty, or built from the schema when there is no dump. The dump holds real accounts: never commit it. Code changes reach Docker only after `cap-nhat`, which discards data created there. The `monitoring` profile adds Prometheus and Grafana.
 
 ### Backend tests (Jest)
 

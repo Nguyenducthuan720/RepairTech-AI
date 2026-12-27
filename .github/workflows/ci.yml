@@ -5,6 +5,9 @@ permissions:
 jobs:
   verify:
     runs-on: ubuntu-latest
+    env:
+      DOCKER_DB_PORT: 5433
+      DOCKER_REDIS_PORT: 6379
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

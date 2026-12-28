@@ -1,8 +1,8 @@
-import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Query, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { AuthGuard, AuthUser, CurrentUser, Roles } from '../../middleware/auth.guard';
 import {
-  CreateDisputeDto, CreateReviewDto, CreateWarrantyRequestDto,
+  CreateDisputeDto, CreateReviewDto, CreateWarrantyRequestDto, IssuedWarrantiesQuery, LookupDto,
   ResolveDisputeDto, ResolveWarrantyDto, UpdateReviewDto,
 } from './after-sales.dto';
 import { AfterSalesService } from './after-sales.service';
@@ -15,6 +15,16 @@ export class AfterSalesController {
   @Get('warranties') @ApiBearerAuth() @UseGuards(AuthGuard) @Roles('customer')
   warranties(@CurrentUser() user: AuthUser) {
     return this.service.listWarranties(user.id);
+  }
+
+  @Post('lookup') @HttpCode(200)
+  lookup(@Body() dto: LookupDto) {
+    return this.service.lookup(dto.code, dto.phone);
+  }
+
+  @Get('providers/:id/warranties') @ApiBearerAuth() @UseGuards(AuthGuard) @Roles('seller', 'service_provider')
+  issuedWarranties(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Query() query: IssuedWarrantiesQuery) {
+    return this.service.issuedWarranties(user.id, id, query);
   }
 
   @Post('warranty-requests') @ApiBearerAuth() @UseGuards(AuthGuard) @Roles('customer')
@@ -33,7 +43,7 @@ export class AfterSalesController {
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: ResolveWarrantyDto,
   ) {
-    return this.service.resolveWarrantyRequest(user.id, id, dto.status, dto.resolution);
+    return this.service.resolveWarrantyRequest(user.id, id, dto);
   }
 
   @Post('reviews') @ApiBearerAuth() @UseGuards(AuthGuard) @Roles('customer')

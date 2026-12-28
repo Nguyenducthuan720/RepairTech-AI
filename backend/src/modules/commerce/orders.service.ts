@@ -5,6 +5,7 @@ import { assertNotOwnShop } from '../../middleware/transaction.helper';
 import { InventoryGateway } from '../platform/inventory.gateway';
 import { NotificationsService } from '../notifications/notifications.module';
 import { CartService, digest, money, Tx } from './cart.service';
+import { holdUntil, nextOpening, shopHours, vietnamTime } from '../repair/booking-window';
 import { checkoutSummary, lockSubject, settled } from './settlement';
 import { CheckoutDto } from './commerce.dto';
 
@@ -41,7 +42,13 @@ export class OrdersService {
         data: { customer_id: customer, shipping_address: address },
       });
       const orders = new Map<string, string>();
-      const expires = new Date(group.created_at.getTime() + 24 * 60 * 60 * 1000);
+      const shops = new Map((await tx.providers.findMany({
+        where: { id: { in: cart.items.map(i => i.providerId) } },
+        select: { id: true, name: true, service_profiles: { select: { opening_hours: true } } },
+      })).map(p => {
+        const hours = shopHours(p.service_profiles?.opening_hours);
+        return [p.id, { name: p.name, hours, expires: holdUntil(group.created_at, hours) }];
+      }));
       for (const item of cart.items) {
         let orderId = orders.get(item.providerId);
         if (!orderId) {
@@ -57,12 +64,18 @@ export class OrdersService {
           VALUES (${orderId}::uuid, ${item.providerId}::uuid, ${item.productId}::uuid, ${item.quantity}, ${item.price})
           RETURNING id`;
         await tx.stock_reservations.create({ data: {
-          order_item_id: line.id, product_id: item.productId, quantity: item.quantity, expires_at: expires,
+          order_item_id: line.id, product_id: item.productId, quantity: item.quantity,
+          expires_at: shops.get(item.providerId)!.expires,
         } });
       }
       for (const [providerId, orderId] of orders) {
+        const shop = shops.get(providerId)!;
         await this.notifications.notifyShop(providerId, 'order_new',
-          `Có đơn linh kiện mới #${orderId.slice(0, 8).toUpperCase()} chờ xác nhận trong 24 giờ.`, orderId, tx);
+          `Có đơn linh kiện mới #${orderId.slice(0, 8).toUpperCase()} chờ xác nhận trước ${vietnamTime(shop.expires)}.`, orderId, tx);
+        if (!await this.notifications.notifyClosed(customer, shop.name, orderId, shop.hours, shop.expires, tx)) {
+          await this.notifications.notify(customer, 'order_created',
+            `Đã gửi đơn #${orderId.slice(0, 8).toUpperCase()} tới ${shop.name}. Hàng được giữ cho bạn đến ${vietnamTime(shop.expires)}.`, orderId, tx);
+        }
       }
       await tx.payments.create({ data: { checkout_group_id: group.id, method: 'cod', amount: cart.total } });
       await tx.idempotency_keys.create({ data: {
@@ -95,14 +108,21 @@ export class OrdersService {
       },
     });
     const sellers = await this.db.providers.findMany({
-      where: { id: { in: rows.map(o => o.provider_id) } }, select: { id: true, name: true },
+      where: { id: { in: rows.map(o => o.provider_id) } }, select: { id: true, name: true, service_profiles: { select: { opening_hours: true } } },
     });
     const names = new Map(sellers.map(s => [s.id, s.name]));
+    const now = new Date();
+    const opensAt = new Map(sellers.map(s => {
+      const opens = nextOpening(now, shopHours(s.service_profiles?.opening_hours));
+      return [s.id, opens > now ? opens : null];
+    }));
     return rows.map(o => ({
       id: o.id, checkoutId: o.checkout_group_id, seller: names.get(o.provider_id),
       payment: o.status === 'cancelled' ? null : o.checkout_groups.payments[0] ?? null,
       status: o.status, createdAt: o.created_at, address: o.checkout_groups.shipping_address,
       expiresAt: o.status === 'pending' ? o.order_items[0]?.stock_reservations?.expires_at : null,
+      // Set only while the shop is closed and has yet to confirm.
+      shopOpensAt: o.status === 'pending' ? opensAt.get(o.provider_id) ?? null : null,
       shippingFee: money(o.shipping_fee),
       total: money(o.order_items.reduce((sum, i) => sum + i.unit_price * BigInt(i.quantity), o.shipping_fee - o.discount)),
       items: o.order_items.map(i => ({

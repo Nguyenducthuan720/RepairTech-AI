@@ -499,6 +499,12 @@ CREATE TABLE cart_items (
     seen_price bigint NOT NULL CHECK (seen_price >= 0),
     UNIQUE (cart_id,product_id)
 );
+CREATE TABLE favorites (
+    user_id uuid REFERENCES users,
+    product_id uuid REFERENCES products,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (user_id,product_id)
+);
 CREATE TABLE checkout_groups (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     customer_id uuid NOT NULL REFERENCES users,
@@ -745,10 +751,20 @@ CREATE TABLE warranty_requests (
     warranty_id uuid NOT NULL,
     customer_id uuid NOT NULL,
     description text NOT NULL,
-    status text NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','accepted','rejected','resolved')),
+    status text NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','accepted','ready','rejected','resolved')),
     resolution text,
+    due_on date,
+    outcome text CHECK (outcome IN ('repaired','replaced','refunded','no_fault')),
     created_at timestamptz NOT NULL DEFAULT now(),
     FOREIGN KEY (warranty_id,customer_id) REFERENCES warranties(id,customer_id)
+);
+CREATE TABLE warranty_request_events (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    warranty_request_id uuid NOT NULL REFERENCES warranty_requests,
+    status text NOT NULL,
+    note text NOT NULL,
+    due_on date,
+    created_at timestamptz NOT NULL DEFAULT clock_timestamp()
 );
 CREATE FUNCTION check_warranty() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN

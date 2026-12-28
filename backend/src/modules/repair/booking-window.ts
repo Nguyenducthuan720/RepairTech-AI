@@ -32,6 +32,47 @@ export function shopHours(value: unknown): ShopHours {
 
 export const isOpenOn = (hours: ShopHours, date: string) => hours.days.has(new Date(date + 'T00:00:00Z').getUTCDay());
 
+/** Opening periods from a moment onwards, as millisecond pairs. Endless: the caller stops. */
+function* openSpans(from: Date, hours: ShopHours) {
+  const today = Math.floor((from.getTime() / MINUTE + VIETNAM_OFFSET) / DAY);
+  for (let day = today; ; day++) {
+    if (!hours.days.has((day + 4) % 7)) continue; // 1970-01-01 was a Thursday
+    const start = (day * DAY + hours.open - VIETNAM_OFFSET) * MINUTE;
+    const end = (day * DAY + hours.close - VIETNAM_OFFSET) * MINUTE;
+    if (end > from.getTime()) yield [Math.max(start, from.getTime()), end];
+  }
+}
+
+/** The moment itself while the shop is open, otherwise when it opens again. */
+export const nextOpening = (at: Date, hours: ShopHours) => new Date(openSpans(at, hours).next().value![0]);
+
+export function openMinutesBetween(from: Date, to: Date, hours: ShopHours) {
+  let total = 0;
+  for (const [start, end] of openSpans(from, hours)) {
+    if (start >= to.getTime()) break;
+    total += Math.min(end, to.getTime()) - start;
+  }
+  return total / MINUTE;
+}
+
+const HOLD_MINUTES = DAY;
+const HOLD_OPEN_MINUTES = 240;
+
+/** How long stock waits for the shop: 24 hours, and at least four of its opening hours (BR-062). */
+export function holdUntil(from: Date, hours: ShopHours) {
+  const day = from.getTime() + HOLD_MINUTES * MINUTE;
+  let left = HOLD_OPEN_MINUTES * MINUTE;
+  for (const [start, end] of openSpans(from, hours)) {
+    if (end - start >= left) return new Date(Math.max(day, start + left));
+    left -= end - start;
+  }
+  return new Date(day);
+}
+
+export const vietnamTime = (at: Date) => at.toLocaleString('vi-VN', {
+  timeZone: 'Asia/Ho_Chi_Minh', hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit', year: 'numeric',
+});
+
 const label = (minutes: number) => `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`;
 
 // Matches the slots offered by GET /providers/:id/slots, which use the shop's own hours (BR-047).

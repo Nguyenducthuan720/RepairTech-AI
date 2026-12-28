@@ -1,5 +1,5 @@
 import { Check, ChevronDown, MapPin, Store, Wallet, Wrench } from 'lucide-react'
-import { money, type Dispute, type Order } from '@/lib/shop-api'
+import { money, paymentsApi, type Dispute, type Order, type PaymentMethod } from '@/lib/shop-api'
 import type { RepairOrderSummary, RepairRequestSummary } from '@/types/domain'
 import { Button } from '@/components/ui/button'
 import { PartImage } from '@/components/ui/PartImage'
@@ -14,7 +14,7 @@ export const orderLabels: Record<string, string> = {
   cancelled: 'Đã hủy', delivery_failed: 'Giao không thành công',
   return_requested: 'Đã yêu cầu trả hàng', returned: 'Đã trả hàng',
 }
-const repairLabels: Record<string,string> = {
+export const repairLabels: Record<string,string> = {
   requested: 'Chờ tiếp nhận', open: 'Đã tiếp nhận', quoted: 'Đã có báo giá',
   scheduled: 'Đã xếp lịch', inspecting: 'Đang kiểm tra', awaiting_approval: 'Chờ bạn duyệt báo giá',
   awaiting_additional_approval: 'Chờ bạn duyệt phát sinh',
@@ -76,6 +76,12 @@ export function TrackingTimelineCard({ order, disputes, expanded, onToggle, busy
   const count = order.items.reduce((sum,i) => sum+i.quantity,0)
   const shipping = order.shippingFee ?? 0
   const discount = order.items.reduce((sum,i) => sum+i.price*i.quantity,0) + shipping - order.total
+  // An online payment that was never finished. The shop cannot confirm the order until it is settled.
+  const unpaid = order.status === 'pending' && (!order.payment || (order.payment.method === 'vnpay_sandbox' && order.payment.status === 'pending'))
+  const pay = (method: PaymentMethod) => run(async () => {
+    const { paymentUrl } = await paymentsApi.initiate({ checkoutGroupId: order.checkoutId, method })
+    if (paymentUrl) window.location.assign(paymentUrl)
+  }, method === 'cod' ? 'Đã chuyển sang trả tiền khi nhận hàng.' : 'Đang mở VNPAY…')
   return (
     <article className="shop-sheet">
       <header className="flex flex-wrap gap-3 justify-between items-center pb-5 border-b border-slate-200">
@@ -85,6 +91,14 @@ export function TrackingTimelineCard({ order, disputes, expanded, onToggle, busy
         </div>
         <Status value={order.status} label={orderLabels[order.status] || order.status}/>
       </header>
+      {order.status === 'pending' && order.expiresAt && <p className="mt-4 text-on-surface-variant">
+        {!unpaid && order.shopOpensAt && `Cửa hàng đang ngoài giờ làm việc, mở lại lúc ${date(order.shopOpensAt)}. `}
+        Hàng được giữ cho bạn đến {date(order.expiresAt)}.</p>}
+      {unpaid && <div className="mt-4 rounded-xl bg-tertiary-container text-on-tertiary-container p-4 flex flex-wrap items-center gap-3">
+        <p className="flex-1 basis-52">Đơn chưa thanh toán trực tuyến nên cửa hàng chưa thể xác nhận.</p>
+        <Button className="h-12 text-base" disabled={busy} onClick={() => void pay('vnpay_sandbox')}>Thanh toán VNPAY</Button>
+        <Button variant="outline" className="h-12 text-base" disabled={busy} onClick={() => void pay('cod')}>Trả khi nhận hàng</Button>
+      </div>}
       {expanded && <Progress steps={['Đặt hàng','Chuẩn bị hàng','Vận chuyển','Đã nhận hàng']}
         current={progress} finished={order.status === 'completed'}/>}
       <ul className="divide-y divide-slate-100">

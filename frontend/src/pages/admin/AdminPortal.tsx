@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react'
 import {
   BookOpenText, ClipboardList, Cpu, LayoutDashboard, LogOut, Menu, PackageCheck,
-  RefreshCw, Scale, Store, Users, Wrench, X,
+  RefreshCw, Scale, ShieldCheck, Store, Users, Wrench, X,
 } from 'lucide-react'
 import { adminApi, type AdminStats, type AiAdminMetrics } from '@/lib/admin-api'
 import { ApiError, type Profile } from '@/lib/shop-api'
 import { Button } from '@/components/ui/button'
+import { NotificationBell } from '@/components/layout/NotificationBell'
 import { cn } from '@/lib/utils'
 import { ADMIN_PATH } from '@/lib/routes'
 import { AdminAlert } from '@/pages/admin/components/AdminPrimitives'
@@ -16,6 +17,7 @@ import { OrdersRepairsSection } from '@/pages/admin/sections/OrdersRepairsSectio
 import { UsersSection } from '@/pages/admin/sections/UsersSection'
 import { AiKnowledgeSection } from '@/pages/admin/sections/AiKnowledgeSection'
 import { CatalogCompatSection } from '@/pages/admin/sections/CatalogCompatSection'
+import { WarrantiesSection } from '@/pages/admin/sections/WarrantiesSection'
 import { DisputesSection } from '@/pages/admin/sections/DisputesSection'
 
 type NavGroup = {
@@ -41,6 +43,7 @@ const NAV_GROUPS: NavGroup[] = [
       { id: 'providers', label: 'Cửa hàng & Bảng giá', icon: Store, badge: s => s?.providers.pending || undefined },
       { id: 'products', label: 'Kiểm duyệt linh kiện', icon: PackageCheck, badge: s => s?.products.pending || undefined },
       { id: 'orders', label: 'Đơn hàng & Sửa chữa', icon: ClipboardList },
+      { id: 'warranties', label: 'Bảo hành', icon: ShieldCheck },
       { id: 'disputes', label: 'Khiếu nại', icon: Scale, badge: s => s?.openDisputes || undefined },
     ],
   },
@@ -64,6 +67,7 @@ const SECTION_LABELS: Record<AdminSectionId, string> = {
   providers: 'Cửa hàng & Bảng giá',
   products: 'Kiểm duyệt linh kiện',
   orders: 'Đơn hàng & Sửa chữa',
+  warranties: 'Bảo hành',
   disputes: 'Khiếu nại',
   knowledge: 'Kho tri thức AI',
   'catalog-compat': 'Thiết bị & Tương thích',
@@ -246,6 +250,7 @@ export function AdminPortal({
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
+            <NotificationBell className="relative inline-flex items-center justify-center size-11 rounded-lg border border-outline-variant text-on-surface hover:bg-surface-container-low" />
             <Button variant="outline" className="h-11" aria-label="Làm mới" onClick={triggerRefresh}>
               <RefreshCw size={14} /> <span className="hidden sm:inline">Làm mới</span>
             </Button>
@@ -268,6 +273,7 @@ export function AdminPortal({
           {section === 'providers' && <ProvidersSection refreshKey={refreshKey} onGlobalRefresh={triggerRefresh} />}
           {section === 'products' && <ProductsSection refreshKey={refreshKey} onGlobalRefresh={triggerRefresh} />}
           {section === 'orders' && <OrdersRepairsSection refreshKey={refreshKey} onGlobalRefresh={triggerRefresh} />}
+          {section === 'warranties' && <WarrantiesSection refreshKey={refreshKey} />}
           {section === 'disputes' && <DisputesSection refreshKey={refreshKey} onGlobalRefresh={triggerRefresh} />}
           {section === 'knowledge' && <AiKnowledgeSection refreshKey={refreshKey} onGlobalRefresh={triggerRefresh} />}
           {section === 'catalog-compat' && <CatalogCompatSection refreshKey={refreshKey} onGlobalRefresh={triggerRefresh} />}

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { ArrowLeft, CalendarClock, RefreshCw, Store } from 'lucide-react'
 import type { Profile } from '@/lib/shop-api'
 import { Button } from '@/components/ui/button'
@@ -27,6 +27,12 @@ export function DashboardPage({
 
   const [selectedOperator, setSelectedOperator] = useState('')
   const [refresh, setRefresh] = useState(0)
+  // A new order appears without pressing refresh.
+  useEffect(() => {
+    const reload = () => setRefresh(r => r + 1)
+    window.addEventListener('notifications:arrived', reload)
+    return () => window.removeEventListener('notifications:arrived', reload)
+  }, [])
   const current = operatorViews.find(v => v.id === selectedOperator) ?? operatorViews[0]
 
   if (!current) {

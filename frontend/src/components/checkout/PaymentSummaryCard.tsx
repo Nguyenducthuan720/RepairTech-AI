@@ -1,10 +1,11 @@
 import { ArrowRight, Banknote, QrCode, Truck } from 'lucide-react'
-import { money, type Cart, type PaymentMethod } from '@/lib/shop-api'
+import { useEffect, useState } from 'react'
+import { money, paymentsApi, type Cart, type PaymentMethod } from '@/lib/shop-api'
 import { Button } from '@/components/ui/button'
 
 const options = [
   { id: 'cod', title: 'Khi nhận hàng', detail: 'Trả tiền cho người giao hàng', icon: Banknote },
-  { id: 'vnpay_sandbox', title: 'VNPAY', detail: 'Quét mã QR hoặc dùng thẻ ATM', icon: QrCode },
+  { id: 'vnpay_sandbox', title: 'VNPAY', detail: 'Mã QR, thẻ ATM của các ngân hàng, Visa hoặc Mastercard', icon: QrCode },
 ] as const
 
 export function PaymentSummaryCard({ cart, method, onMethodChange, busy, submitting, error }: {
@@ -15,6 +16,8 @@ export function PaymentSummaryCard({ cart, method, onMethodChange, busy, submitt
   submitting: boolean
   error: string
 }) {
+  const [vnpay, setVnpay] = useState(true)
+  useEffect(() => { void paymentsApi.methods().then(m => setVnpay(m.vnpay)).catch(() => {}) }, [])
   const count = cart.items.reduce((sum,p) => sum+p.quantity,0)
   return (
     <aside className="shop-sheet lg:sticky lg:top-32">
@@ -35,16 +38,17 @@ export function PaymentSummaryCard({ cart, method, onMethodChange, busy, submitt
       </dl>
       <fieldset className="mt-6 min-w-0 space-y-3" disabled={busy}>
         <legend className="text-lg font-bold mb-4">Phương thức thanh toán</legend>
-        {options.map(({id,title,detail,icon: Icon}) => (
-          <label key={id} className="flex items-center gap-3 sm:gap-4 p-4 rounded-xl border border-slate-300 cursor-pointer has-checked:border-primary has-checked:bg-secondary-container/60 has-checked:ring-1 has-checked:ring-primary hover:border-primary">
+        {options.map(({id,title,detail,icon: Icon}) => {
+          const off = id === 'vnpay_sandbox' && !vnpay
+          return <label key={id} className={(off ? 'opacity-60 ' : '') + "flex items-center gap-3 sm:gap-4 p-4 rounded-xl border border-slate-300 cursor-pointer has-checked:border-primary has-checked:bg-secondary-container/60 has-checked:ring-1 has-checked:ring-primary hover:border-primary"}>
             <Icon className="shrink-0 text-primary" size={26} strokeWidth={1.8}/>
             <span className="flex-1"><span className="font-semibold text-[17px]">{title}</span>
-              <span className="block mt-0.5 text-[15px] text-on-surface-variant">{detail}</span>
+              <span className="block mt-0.5 text-[15px] text-on-surface-variant">{off ? 'Chưa kết nối cổng thanh toán' : detail}</span>
             </span>
             <input type="radio" className="size-5 accent-primary shrink-0" name="payment" value={id}
-              checked={method === id} onChange={() => onMethodChange(id)}/>
+              checked={method === id} disabled={off} onChange={() => onMethodChange(id)}/>
           </label>
-        ))}
+        })}
       </fieldset>
       {error && <p role="alert" className="text-error mt-5">{error}</p>}
       {!cart.canCheckout && <p className="text-tertiary mt-4">Kiểm tra giá và số lượng trong giỏ trước khi đặt hàng.</p>}

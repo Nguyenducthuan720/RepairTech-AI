@@ -9,6 +9,7 @@ import { NotificationsService } from '../notifications/notifications.module';
 import { ProvidersService } from '../providers/providers.service';
 import { serviceRates } from '../services/service-pricing';
 import { RepairService } from '../repair/repair.service';
+import { holdUntil, shopHours } from '../repair/booking-window';
 import { VnpaySandboxService } from '../payments/vnpay.service';
 
 export interface PreviewOrderInput {
@@ -185,7 +186,7 @@ export class AiWorkflowService {
       paymentMethod: input.paymentMethod,
       paymentGuidance: input.paymentMethod === 'vnpay_sandbox'
         ? 'Thanh toán trực tuyến qua VNPay Sandbox; hệ thống sẽ trả đường dẫn thanh toán có chữ ký sau khi bạn xác nhận.'
-        : 'Thanh toán tiền mặt khi nhận hàng (COD); tồn kho được giữ tạm 24 giờ sau khi bạn xác nhận.',
+        : 'Thanh toán tiền mặt khi nhận hàng (COD); tồn kho được giữ ít nhất 24 giờ sau khi bạn xác nhận.',
       notice: 'AI chỉ chuẩn bị bản xem trước từ dữ liệu thời gian thực. Đơn hàng chỉ được tạo khi bạn bấm xác nhận.',
     };
   }
@@ -246,7 +247,13 @@ export class AiWorkflowService {
         INSERT INTO order_items(order_id, provider_id, product_id, quantity, unit_price)
         VALUES (${order.id}::uuid, ${live.provider_id}::uuid, ${live.id}::uuid, ${input.quantity}, ${live.price})
         RETURNING id`;
-      const expires = new Date(group.created_at.getTime() + 24 * 60 * 60 * 1000);
+      const shop = await tx.providers.findUniqueOrThrow({
+        where: { id: live.provider_id }, select: { name: true, service_profiles: { select: { opening_hours: true } } },
+      });
+      const hours = shopHours(shop.service_profiles?.opening_hours);
+      const cod = input.paymentMethod === 'cod';
+      // Nothing for the shop to confirm until an online payment arrives.
+      const expires = cod ? holdUntil(group.created_at, hours) : new Date(group.created_at.getTime() + 24 * 60 * 60 * 1000);
       await tx.stock_reservations.create({
         data: { order_item_id: line.id, product_id: live.id, quantity: input.quantity, expires_at: expires },
       });
@@ -283,6 +290,7 @@ export class AiWorkflowService {
 
       await this.notifications.notifyShop(live.provider_id, 'order_new',
         `Có đơn linh kiện mới #${order.id.slice(0, 8).toUpperCase()} (${live.name}).`, order.id, tx);
+      if (cod) await this.notifications.notifyClosed(userId, shop.name, order.id, hours, expires, tx);
 
       return {
         checkoutId: group.id, orderId: order.id, paymentId: payment.id,

@@ -174,6 +174,22 @@ export class CatalogService {
     return serialize(row);
   }
 
+  /** Only products still on sale, with their current price and stock (BR-071). */
+  async favorites(userId: string) {
+    const rows = await this.db.$queryRaw<Product[]>`${columns}
+      JOIN favorites f ON f.product_id=p.id AND f.user_id=${userId}::uuid ORDER BY f.created_at DESC, p.id LIMIT 200`;
+    return rows.map(serialize);
+  }
+
+  async addFavorite(userId: string, productId: string) {
+    await this.detail(productId);
+    await this.db.favorites.createMany({ data: { user_id: userId, product_id: productId }, skipDuplicates: true });
+  }
+
+  async removeFavorite(userId: string, productId: string) {
+    await this.db.favorites.deleteMany({ where: { user_id: userId, product_id: productId } });
+  }
+
   async compare(rawIds: string) {
     const ids = [...new Set((typeof rawIds === 'string' ? rawIds : '').split(',').map(s => s.trim()).filter(Boolean))];
     if (ids.length < 2 || ids.length > 4 || ids.some(id => !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(id))) {

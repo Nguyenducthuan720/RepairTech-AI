@@ -21,6 +21,8 @@ export type Order = {
   payment: { method: string; status: string } | null
   shippingFee: number
   id: string; seller: string; status: string; createdAt: string; expiresAt: string | null; total: number
+  /** When a closed shop opens again, while it has yet to confirm this order. */
+  shopOpensAt: string | null
   address: { recipient: string; phone: string; address: string }
   items: { id: string; productId: string; review: Review | null; name: string; quantity: number; price: number; sku: string; imageUrl?: string | null; categoryCode?: string }[]
 }
@@ -196,7 +198,15 @@ export type PaymentDetail = {
   refunds: { id: string; reference: string; amount: number; reason: string; status: string; createdAt: string }[]
 }
 
+export type PaymentResult = {
+  status: 'paid' | 'failed' | 'late' | 'invalid'
+  amount?: number; checkoutId?: string | null; orderId?: string | null; repairOrderId?: string | null
+}
+
 export const paymentsApi = {
+  methods: () => call<{ vnpay: boolean }>('payments/methods'),
+  /** `search` is the signed query string VNPAY added to our address. */
+  result: (search: string) => call<PaymentResult>('payments/vnpay/return' + search),
   initiate: (
     payload: { checkoutGroupId?: string; repairOrderId?: string; method: PaymentMethod },
     idempotencyKey?: string,
@@ -303,11 +313,29 @@ export type StaffMember = { userId: string; fullName: string; email: string; mem
 export type WarrantyClaim = {
   id: string; providerId: string | null; subject: string; description: string; status: string; resolution: string | null
   customerName: string; customerPhone: string | null; createdAt: string; endsAt: string
+  warrantyCode: string; shopName?: string; dueOn: string | null; outcome: string | null; late: boolean
+  steps: import('@/types/domain').ClaimStep[]
+}
+export type ClaimAnswer = { status: 'accepted' | 'ready' | 'rejected' | 'resolved'; resolution: string; dueOn?: string; outcome?: string }
+export type IssuedWarranties = {
+  counts: { all: number; active: number; expiring: number; expired: number }; total: number; page: number; pageSize: number
+  items: { id: string; code: string; subject: string; sku: string | null; terms: string; startsAt: string; endsAt: string
+    active: boolean; customerName: string; customerPhone: string | null; claims: number }[]
+}
+export type LookupResult = { code: string; shop: { name: string; address: string } } & (
+  | { type: 'warranty'; subject: string; terms: string; startsAt: string; endsAt: string; active: boolean; claim: { status: string; dueOn: string | null } | null }
+  | { type: 'order'; status: string; createdAt: string; items: string[] }
+  | { type: 'repair'; status: string; createdAt: string; subject: string })
+export const lookupApi = (code: string, phone: string) => call<LookupResult[]>('lookup', 'POST', { code, phone })
+export const favoritesApi = {
+  list: () => call<Product[]>('favorites'),
+  add: (id: string) => call('favorites/' + id, 'PUT'),
+  remove: (id: string) => call('favorites/' + id, 'DELETE'),
 }
 export const sellerApi = {
   warrantyClaims: () => call<WarrantyClaim[]>('warranty-requests'),
-  answerClaim: (id: string, status: 'accepted' | 'rejected' | 'resolved', resolution: string) =>
-    call(`warranty-requests/${id}`, 'PATCH', { status, resolution }),
+  answerClaim: (id: string, answer: ClaimAnswer) => call(`warranty-requests/${id}`, 'PATCH', answer),
+  issuedWarranties: (providerId: string, params: URLSearchParams) => call<IssuedWarranties>(`providers/${providerId}/warranties?${params}`),
   updateStore: (id: string, body: { name: string; city: string; addressLine: string; returnPolicy?: string; specialties?: string[]; openingHours?: OpeningHours }) =>
     call(`providers/${id}`, 'PATCH', body),
   members: (id: string) => call<StaffMember[]>(`providers/${id}/members`),

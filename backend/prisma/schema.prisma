@@ -175,6 +175,17 @@ model cart_items {
   @@index([product_id])
 }
 
+model favorites {
+  user_id    String   @db.Uuid
+  product_id String   @db.Uuid
+  created_at DateTime @default(now()) @db.Timestamptz(6)
+  users      users    @relation(fields: [user_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  products   products @relation(fields: [product_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@id([user_id, product_id])
+  @@index([product_id])
+}
+
 model carts {
   id          String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   customer_id String       @unique @db.Uuid
@@ -496,6 +507,7 @@ model products {
   created_at             DateTime                 @default(now()) @db.Timestamptz(6)
   ai_recommendations     ai_recommendations[]
   cart_items             cart_items[]
+  favorites              favorites[]
   inventories            inventories?
   order_items            order_items[]
   product_compatibility  product_compatibility[]
@@ -870,6 +882,7 @@ model users {
   carts                 carts?
   checkout_groups       checkout_groups[]
   disputes              disputes[]
+  favorites             favorites[]
   idempotency_keys      idempotency_keys[]
   knowledge_documents   knowledge_documents[]
   notifications         notifications[]
@@ -913,8 +926,23 @@ model warranty_requests {
   description String
   status      String     @default("pending")
   resolution  String?
+  due_on      DateTime?  @db.Date
+  outcome     String?
   created_at  DateTime   @default(now()) @db.Timestamptz(6)
+  events      warranty_request_events[]
   warranties  warranties @relation(fields: [warranty_id, customer_id], references: [id, customer_id], onDelete: NoAction, onUpdate: NoAction)
 
   @@index([warranty_id])
+}
+
+model warranty_request_events {
+  id                  String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  warranty_request_id String            @db.Uuid
+  status              String
+  note                String
+  due_on              DateTime?         @db.Date
+  created_at          DateTime          @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+  warranty_requests   warranty_requests @relation(fields: [warranty_request_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([warranty_request_id])
 }

@@ -9,7 +9,7 @@ import {
 } from '@/pages/admin/components/AdminPrimitives'
 
 export type AdminSectionId =
-  | 'overview' | 'providers' | 'products' | 'orders' | 'disputes' | 'knowledge' | 'catalog-compat' | 'users'
+  | 'overview' | 'providers' | 'products' | 'orders' | 'warranties' | 'disputes' | 'knowledge' | 'catalog-compat' | 'users'
 
 const RANGES: { value: string; label: string }[] = [
   { value: '7', label: '7 ngày' }, { value: '30', label: '30 ngày' }, { value: '90', label: '90 ngày' },

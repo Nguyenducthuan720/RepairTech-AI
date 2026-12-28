@@ -1,16 +1,19 @@
 import { useEffect, useState } from 'react'
-import { Bell, LogIn, LogOut, MapPin, Store, UserRound } from 'lucide-react'
+import { Bell, Heart, LogIn, LogOut, MapPin, Store, UserRound } from 'lucide-react'
 import { accountApi, type Address, type Membership, type Notice } from '@/lib/shop-api'
 import type { ShopController } from '@/hooks/useShop'
-import type { PageRoute } from '@/types/domain'
+import type { PageRoute, Product } from '@/types/domain'
 import { useAction } from '@/hooks/useAction'
 import { Button } from '@/components/ui/button'
+import { useFavorites } from '@/hooks/useFavorites'
+import { ProductCard } from '@/components/parts/ProductCard'
 import { Field, Message } from '@/components/ui/Field'
 import { noticeTime } from '@/components/layout/NotificationBell'
 
 const TABS = [
   { id: 'ho-so', label: 'Hồ sơ', icon: UserRound },
   { id: 'dia-chi', label: 'Sổ địa chỉ', icon: MapPin },
+  { id: 'yeu-thich', label: 'Yêu thích', icon: Heart },
   { id: 'thong-bao', label: 'Thông báo', icon: Bell },
   { id: 'cua-hang', label: 'Cửa hàng', icon: Store },
 ] as const
@@ -19,11 +22,12 @@ type Tab = typeof TABS[number]['id']
 const PHONE = { pattern: '(0|\\+84)[0-9]{9,10}', title: 'Bắt đầu bằng 0 hoặc +84, theo sau là 9 đến 10 chữ số', type: 'tel', autoComplete: 'tel' }
 const text = (form: FormData, name: string) => String(form.get(name) ?? '').trim()
 
-export function AccountPage({ shop, tab, onTab, onNavigate }: {
+export function AccountPage({ shop, tab, onTab, onNavigate, onSelectProduct }: {
   shop: ShopController
   tab?: string
   onTab: (tab: string) => void
   onNavigate: (route: PageRoute) => void
+  onSelectProduct?: (product: Product) => void
 }) {
   const current: Tab = TABS.find(t => t.id === tab)?.id ?? 'ho-so'
   if (!shop.ready) return <div className="shop-page" role="status">Đang tải tài khoản…</div>
@@ -47,6 +51,7 @@ export function AccountPage({ shop, tab, onTab, onNavigate }: {
         </nav>
         {current === 'ho-so' && <ProfileTab shop={shop} />}
         {current === 'dia-chi' && <AddressTab />}
+        {current === 'yeu-thich' && <FavoriteTab shop={shop} onSelect={onSelectProduct} onBrowse={() => onNavigate('store')} />}
         {current === 'thong-bao' && <NoticeTab />}
         {current === 'cua-hang' && <StoreTab onOpen={() => onNavigate('dashboard')} canOpen={Boolean(shop.profile.stores?.length)} onRefresh={shop.reload} />}
       </div>
@@ -123,6 +128,19 @@ function AddressTab() {
         </li>)}</ul>}
     </section>
   )
+}
+
+function FavoriteTab({ shop, onSelect, onBrowse }: { shop: ShopController; onSelect?: (product: Product) => void; onBrowse: () => void }) {
+  const { items, loaded } = useFavorites()
+  return <section className="shop-sheet grid gap-5">
+    <h2 className="shop-heading">Sản phẩm yêu thích</h2>
+    {!loaded ? <p role="status">Đang tải…</p> : !items.length ? <div className="py-6">
+      <p className="text-on-surface-variant">Bấm hình trái tim ở sản phẩm để lưu vào đây.</p>
+      <Button className="mt-4 h-11" onClick={onBrowse}>Xem linh kiện</Button>
+    </div> : <div className="grid grid-cols-2 xl:grid-cols-3 gap-3">
+      {items.map(p => <div key={p.id} className="rounded-xl border border-outline-variant overflow-hidden"><ProductCard product={p} onSelect={p => onSelect?.(p)} onQuickAdd={p => shop.add({ id: p.id, price: p.price })} /></div>)}
+    </div>}
+  </section>
 }
 
 function NoticeTab() {

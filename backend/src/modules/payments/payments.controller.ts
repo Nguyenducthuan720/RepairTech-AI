@@ -34,17 +34,12 @@ export class PaymentsController {
 
   @Get('vnpay/return')
   vnpayReturn(@Query() query: Record<string, string>) {
-    try {
-      const verified = this.vnpay.verifyIpn(query as any);
-      return {
-        isVerified: verified.isVerified,
-        isSuccess: verified.isSuccess,
-        paymentId: verified.vnp_TxnRef,
-        amount: verified.vnp_Amount,
-      };
-    } catch {
-      return { isVerified: false, isSuccess: false };
-    }
+    return this.payments.handleVnpayReturn(query);
+  }
+
+  @Get('methods')
+  methods() {
+    return { vnpay: this.vnpay.configured };
   }
 
   @Get(':id') @ApiBearerAuth() @UseGuards(AuthGuard)

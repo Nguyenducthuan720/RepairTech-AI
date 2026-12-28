@@ -4,6 +4,7 @@ import type { PageRoute } from '@/types/domain'
 const PATHS: Record<Exclude<PageRoute, 'part-detail'>, string> = {
   home: '/', store: '/linh-kien', cart: '/gio-hang', ai: '/chan-doan', 'pc-build': '/build-pc',
   repair: '/dat-lich', tracking: '/don-hang', dashboard: '/dieu-hanh', account: '/tai-khoan',
+  'payment-result': '/thanh-toan', lookup: '/tra-cuu',
 }
 
 /** Administrators see their portal here instead of the storefront. */

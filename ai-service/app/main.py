@@ -1,5 +1,6 @@
 import os
 import secrets
+from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Header, HTTPException
 
@@ -16,9 +17,19 @@ from .rag import (
     detect_user_intent,
     diagnose,
     embed_texts,
+    gemini_client,
 )
 
-app = FastAPI(title="RepairTech AI", version="0.3.0")
+
+@asynccontextmanager
+async def lifespan(_app):
+    # Prepare the client now, so the first customer does not wait for it.
+    if os.getenv("GEMINI_API_KEY"):
+        gemini_client(os.environ["GEMINI_API_KEY"], 11000)
+    yield
+
+
+app = FastAPI(title="RepairTech AI", version="0.3.0", lifespan=lifespan)
 
 
 def _verify_token(x_service_token: str) -> None:

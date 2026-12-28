@@ -1,6 +1,7 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.module';
 import { Tx } from '../../middleware/transaction.helper';
+import { nextOpening, ShopHours, vietnamTime } from '../repair/booking-window';
 import { NotificationsQueryDto } from './notifications.dto';
 
 @Injectable()
@@ -31,6 +32,16 @@ export class NotificationsService {
     await tx.notifications.createMany({
       data: members.map(m => ({ user_id: m.user_id, kind, body, resource_id: resourceId })),
     });
+  }
+
+  /** Tells a customer who ordered outside opening hours when to expect an answer (BR-063). */
+  async notifyClosed(customerId: string, shop: string, orderId: string, hours: ShopHours, expires: Date, tx: Tx, now = new Date()) {
+    const opens = nextOpening(now, hours);
+    if (opens <= now) return false;
+    await this.notify(customerId, 'order_after_hours',
+      `${shop} đang ngoài giờ làm việc và mở lại lúc ${vietnamTime(opens)}. Đơn #${orderId.slice(0, 8).toUpperCase()} đã được ghi nhận, hàng giữ cho bạn đến ${vietnamTime(expires)}.`,
+      orderId, tx);
+    return true;
   }
 
   async notifyAdmins(kind: string, body: string, resourceId: string, tx: Tx) {

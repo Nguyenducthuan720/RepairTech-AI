@@ -7,7 +7,7 @@ import { digest } from '../commerce/cart.service';
 import { cancelPending } from '../commerce/orders.service';
 import { issueOrderWarranties } from '../commerce/seller-orders.service';
 import { lockSubject } from '../commerce/settlement';
-import { assertBookableSlot, shopHours } from './booking-window';
+import { assertBookableSlot, shopHours, holdUntil, vietnamTime } from './booking-window';
 import { cityKey, serviceRates } from '../services/service-pricing';
 import { InventoryGateway } from '../platform/inventory.gateway';
 import { NotificationsService } from '../notifications/notifications.module';
@@ -17,9 +17,6 @@ import {
   InspectRepairOrderDto, RespondRecipientDto, SubmitTestResultDto,
 } from './repair.dto';
 
-const vietnamTime = (at: Date) => at.toLocaleString('vi-VN', {
-  timeZone: 'Asia/Ho_Chi_Minh', hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit', year: 'numeric',
-});
 
 const code = (id: string) => '#' + id.slice(0, 8).toUpperCase();
 
@@ -1102,6 +1099,9 @@ export class RepairService {
         data: { request_id: repairReq.id, provider_id: provider.id, status: 'quoted' },
       });
       const quoteExpires = new Date(Date.now() + 24 * 60 * 60 * 1000);
+      const hours = shopHours(provider.service_profiles.opening_hours);
+      // Nothing for the shop to confirm until an online payment arrives.
+      const holdExpires = paymentMethod === 'cod' ? holdUntil(new Date(), hours) : quoteExpires;
       const quote = await tx.quotations.create({
         data: {
           request_id: repairReq.id, provider_id: provider.id, version: 1, kind: 'preliminary',
@@ -1159,7 +1159,7 @@ export class RepairService {
       await tx.stock_reservations.create({
         data: {
           order_item_id: orderItem.id, product_id: product.id, quantity: dto.quantity,
-          expires_at: quoteExpires,
+          expires_at: holdExpires,
         },
       });
       const partTotal = product.price * BigInt(dto.quantity);
@@ -1192,8 +1192,9 @@ export class RepairService {
         data: { ...identity, request_hash: reqHash, resource_id: repairOrder.id, response_status: 201 },
       });
       await this.notifications.notifyShop(provider.id, 'order_new',
-        `Khách mua ${product.name} kèm lắp đặt lúc ${vietnamTime(startAt)}. Hãy xác nhận đơn trong 24 giờ.`,
+        `Khách mua ${product.name} kèm lắp đặt lúc ${vietnamTime(startAt)}. Hãy xác nhận đơn trước ${vietnamTime(holdExpires)}.`,
         order.id, tx, { technicianId: tech.user_id });
+      if (paymentMethod === 'cod') await this.notifications.notifyClosed(customerId, provider.name, order.id, hours, holdExpires, tx);
       return {
         checkoutId: group.id, orderId: order.id, repairOrderId: repairOrder.id,
         appointmentId: appt.id, partTotal: asMoney(partTotal) ?? 0,

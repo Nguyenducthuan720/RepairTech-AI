@@ -1,5 +1,5 @@
 import {
-  Body, Controller, Get, Header, Param, ParseUUIDPipe, Patch, Post, Query, UploadedFile, UseGuards, UseInterceptors,
+  Body, Controller, Delete, Get, Header, HttpCode, Param, ParseUUIDPipe, Patch, Post, Put, Query, UploadedFile, UseGuards, UseInterceptors,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { ApiBearerAuth, ApiConsumes, ApiTags } from '@nestjs/swagger';
@@ -52,6 +52,18 @@ export class CatalogController {
   parts(@Param('id', ParseUUIDPipe) id: string, @Query() query: CatalogQuery) {
     return this.catalog.list(query, id);
   }
+
+  @Get('favorites')
+  @ApiBearerAuth() @UseGuards(AuthGuard)
+  favorites(@CurrentUser() user: AuthUser) { return this.catalog.favorites(user.id); }
+
+  @Put('favorites/:id') @HttpCode(204)
+  @ApiBearerAuth() @UseGuards(AuthGuard)
+  addFavorite(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) { return this.catalog.addFavorite(user.id, id); }
+
+  @Delete('favorites/:id') @HttpCode(204)
+  @ApiBearerAuth() @UseGuards(AuthGuard)
+  removeFavorite(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) { return this.catalog.removeFavorite(user.id, id); }
 
   @Get('seller/products')
   @ApiBearerAuth() @UseGuards(AuthGuard) @Roles('seller')

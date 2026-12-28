@@ -5,6 +5,7 @@ import request from 'supertest';
 import { AppModule } from '../src/app.module';
 import { configureApp } from '../src/setup';
 import { ExpiryService } from '../src/modules/platform/expiry.service';
+import { nextOpening, shopHours } from '../src/modules/repair/booking-window';
 import { PrismaService } from '../src/prisma/prisma.module';
 
 type User = { id: string; email: string; auth: { Authorization: string } };
@@ -257,6 +258,38 @@ describe('Admin trends, returns, claims and install offers', () => {
     expect(await db.warranties.count({ where: { order_items: { order_id: id } } })).toBe(1);
   }, 20000);
 
+  it('reminds the shop of a night order once it opens, then tells the admin and the customer (BR-063)', async () => {
+    // Opening hours that are never now, whenever this test runs.
+    const opening_hours = new Date(Date.now() + 7 * 36e5).getUTCHours() < 12 ? { start: '13:00', end: '20:00' } : { start: '05:00', end: '11:00' };
+    await db.service_profiles.update({ where: { provider_id: shopId }, data: { opening_hours } });
+    await api().post('/api/v1/cart/items').set(customer.auth)
+      .send({ productId: product.id, quantity: 1, price: product.price }).expect(201);
+    const cart = (await api().get('/api/v1/cart').set(customer.auth).expect(200)).body;
+    const { orders } = (await api().post('/api/v1/checkouts').set(customer.auth).set('Idempotency-Key', randomUUID()).send({
+      recipient: 'Khach Dem', phone: '0912345678', address: '12 Tran Phu, Ha Noi', version: cart.version,
+    }).expect(201)).body;
+    const id = orders[0].id as string;
+    const opens = nextOpening(new Date(), shopHours(opening_hours));
+    expect(orders[0].shopOpensAt).toBe(opens.toISOString());
+    expect(new Date(orders[0].expiresAt).getTime()).toBeGreaterThanOrEqual(opens.getTime() + 4 * 36e5);
+    expect(await told(customer, 'order_after_hours', id)).toBe(1);
+    const expiry = app.get(ExpiryService);
+    const at = (hours: number) => expiry.remindShops(new Date(opens.getTime() + hours * 36e5));
+    const counts = async () => [await told(owner, 'order_reminder', id), await told(owner, 'order_overdue', id),
+      await told(admin, 'order_overdue', id), await told(customer, 'order_overdue', id)];
+    await at(-0.1);
+    expect(await counts()).toEqual([0, 0, 0, 0]);
+    await at(0.1);
+    await at(0.2);
+    expect(await counts()).toEqual([1, 0, 0, 0]);
+    await at(2.1);
+    await at(3);
+    expect(await counts()).toEqual([1, 1, 1, 1]);
+    await api().post(`/api/v1/seller/orders/${id}/status`).set(owner.auth).send({ status: 'confirmed' }).expect(200);
+    expect((await api().get(`/api/v1/orders/${id}`).set(customer.auth).expect(200)).body.shopOpensAt).toBeNull();
+    await db.service_profiles.update({ where: { provider_id: shopId }, data: { opening_hours: {} } });
+  }, 20000);
+
   it('needs a reason to refuse a return, and passes it to the customer (BR-049)', async () => {
     const id = await delivered();
     await api().post(`/api/v1/orders/${id}/return-request`).set(customer.auth).send({ reason: 'Không vừa máy' }).expect(200);
@@ -276,7 +309,8 @@ describe('Admin trends, returns, claims and install offers', () => {
     expect(await told(owner, 'warranty_requested', first)).toBe(1);
     await claim().expect(409);
     const answer = (claimId: string, status: string, resolution?: string) =>
-      api().patch(`/api/v1/warranty-requests/${claimId}`).set(owner.auth).send({ status, resolution });
+      api().patch(`/api/v1/warranty-requests/${claimId}`).set(owner.auth)
+        .send({ status, resolution, ...(status === 'resolved' ? { outcome: 'replaced' } : {}) });
     await answer(first, 'resolved', 'Đã đổi').expect(409);
     await answer(first, 'accepted').expect(400);
     await answer(first, 'accepted', 'Mang ổ tới cửa hàng').expect(200);

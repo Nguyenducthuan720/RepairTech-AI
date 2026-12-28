@@ -1,4 +1,4 @@
-// One entry point for running RepairTech. Usage: .\chay.cmd [docker|thuong|cap-nhat|tat|trang-thai]
+// One entry point for running RepairTech. Usage: .\chay.cmd [docker|thuong|cap-nhat|tat|trang-thai|kiem-tra]
 import { spawn, spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync } from 'node:fs'
 import { connect } from 'node:net'
@@ -159,6 +159,7 @@ const actions = {
   'cap-nhat': () => docker(true),
   tat: () => run('docker', ['compose', 'stop']),
   'trang-thai': status,
+  'kiem-tra': () => { run('node', ['infra/kiem-tra.mjs'], { optional: true }) },
 }
 const menu = [
   ['docker', 'Chạy bằng Docker (dùng khi trình bày)'],
@@ -166,6 +167,7 @@ const menu = [
   ['cap-nhat', 'Cập nhật Docker theo code và dữ liệu mới nhất (dữ liệu tạo trong Docker sẽ mất)'],
   ['tat', 'Tắt Docker'],
   ['trang-thai', 'Xem phần nào đang chạy'],
+  ['kiem-tra', 'Kiểm tra cấu hình VNPAY'],
 ]
 let command = process.argv[2]
 if (!command) {

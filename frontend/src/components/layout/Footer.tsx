@@ -2,8 +2,8 @@ import type { PageRoute } from '@/types/domain'
 
 const GROUPS: { title: string; links: [PageRoute, string, string?][] }[] = [
   { title: 'Mua linh kiện', links: [['store', 'Tất cả linh kiện'], ['pc-build', 'Build PC theo ngân sách'], ['cart', 'Giỏ hàng']] },
-  { title: 'Sửa chữa', links: [['ai', 'Chẩn đoán AI'], ['repair', 'Đặt lịch sửa'], ['tracking', 'Tra cứu bảo hành', 'warranties']] },
-  { title: 'Tài khoản', links: [['tracking', 'Đơn hàng của tôi'], ['account', 'Hồ sơ và địa chỉ'], ['account', 'Mở cửa hàng', 'cua-hang']] },
+  { title: 'Sửa chữa', links: [['ai', 'Chẩn đoán AI'], ['repair', 'Đặt lịch sửa'], ['lookup', 'Tra cứu bảo hành, đơn hàng']] },
+  { title: 'Tài khoản', links: [['tracking', 'Đơn hàng của tôi'], ['account', 'Sản phẩm yêu thích', 'yeu-thich'], ['account', 'Hồ sơ và địa chỉ'], ['account', 'Mở cửa hàng', 'cua-hang']] },
 ]
 
 export function Footer({ onNavigate }: { onNavigate: (next: PageRoute, tab?: string) => void }) {

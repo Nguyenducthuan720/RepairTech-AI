@@ -1,4 +1,4 @@
-import { assertBookableSlot, shopHours } from '../src/modules/repair/booking-window';
+import { assertBookableSlot, holdUntil, nextOpening, openMinutesBetween, shopHours } from '../src/modules/repair/booking-window';
 import { warrantyPeriod } from '../src/modules/repair/repair.service';
 
 describe('Booking window (no database)', () => {
@@ -43,6 +43,31 @@ describe('Shop opening hours', () => {
     for (const value of [null, {}, { start: '19:00', end: '08:00' }, { start: 'sáng', days: 'mọi ngày' }]) {
       expect(shopHours(value)).toEqual({ open: 480, close: 1080, days: new Set([0, 1, 2, 3, 4, 5, 6]) });
     }
+  });
+});
+
+describe('Orders outside opening hours (BR-062, BR-063)', () => {
+  const vn = (text: string) => new Date(text + ':00+07:00');
+  const weekdays = shopHours({ start: '08:00', end: '18:00', days: 'T2-T7' }); // 2026-12-27 is a Sunday
+  const daily = shopHours(null);
+
+  it('finds the next opening', () => {
+    expect(nextOpening(vn('2026-12-29T00:10'), daily)).toEqual(vn('2026-12-29T08:00'));
+    expect(nextOpening(vn('2026-12-29T09:15'), daily)).toEqual(vn('2026-12-29T09:15'));
+    expect(nextOpening(vn('2026-12-29T18:00'), daily)).toEqual(vn('2026-12-30T08:00'));
+    expect(nextOpening(vn('2026-12-26T20:00'), weekdays)).toEqual(vn('2026-12-28T08:00'));
+  });
+
+  it('counts only opening minutes', () => {
+    expect(openMinutesBetween(vn('2026-12-28T23:59'), vn('2026-12-29T08:20'), daily)).toBe(20);
+    expect(openMinutesBetween(vn('2026-12-26T17:30'), vn('2026-12-28T08:30'), weekdays)).toBe(60);
+    expect(openMinutesBetween(vn('2026-12-27T01:00'), vn('2026-12-27T23:00'), weekdays)).toBe(0);
+  });
+
+  it('holds stock for 24 hours, and for at least four opening hours', () => {
+    expect(holdUntil(vn('2026-12-29T00:00'), daily)).toEqual(vn('2026-12-30T00:00'));
+    expect(holdUntil(vn('2026-12-26T17:55'), weekdays)).toEqual(vn('2026-12-28T11:55'));
+    expect(holdUntil(vn('2026-12-26T23:00'), weekdays)).toEqual(vn('2026-12-28T12:00'));
   });
 });
 

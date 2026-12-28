@@ -20,7 +20,7 @@ npm.cmd --prefix backend run build
 npm.cmd --prefix frontend run build         # tsc --noEmit && vite build
 ```
 
-`.\chay.cmd` (`infra/run.mjs`) wraps all of this: `thuong` starts PostgreSQL, API, AI and web in one window; `docker` starts the Docker demo stack; `cap-nhat` rebuilds it from the current code and data; `tat` stops it. No argument shows a menu.
+`.\chay.cmd` (`infra/run.mjs`) wraps all of this: `thuong` starts PostgreSQL, API, AI and web in one window; `docker` starts the Docker demo stack; `cap-nhat` rebuilds it from the current code and data; `tat` stops it; `kiem-tra` tests the VNPay settings. No argument shows a menu.
 
 The Docker stack uses its own ports (web and `/docs` on :8080, PostgreSQL on 127.0.0.1:5434) so it can run beside the local setup; `DOCKER_*_PORT` overrides them, as CI does. Its database is a copy, restored by `infra/docker-init-db.sh` from `.local/docker/repairtech_ai.dump` when the volume is empty, or built from the schema when there is no dump. The dump holds real accounts: never commit it. Code changes reach Docker only after `cap-nhat`, which discards data created there. The `monitoring` profile adds Prometheus and Grafana.
 
@@ -70,10 +70,12 @@ React SPA (`frontend`) → NestJS API (`backend`) → PostgreSQL, with NestJS ca
 - Use helpers from `src/middleware/transaction.helper.ts`: `withActor` for writes (sets `app.actor_id`, which the audit triggers read), `mapDbError` to turn trigger and constraint failures into 409s (it matches on the trigger's message text), `assertProviderMember` for store ownership, and `asMoney` for bigint VND.
 - `AuthGuard` + `@Roles` checks the role only; services must still check ownership. Customer commerce routes use `CustomerGuard`/`@CustomerId`.
 - Code touching orders, payments or stock holds must first call `lockSubject` (`modules/commerce/settlement.ts`), so all writers lock in the same order. Process multiple SKUs in `product_id` order.
+- VNPay results arrive by IPN or by the signed return address (`handleVnpayReturn`, needed because VNPay cannot call localhost); both go through `handleVnpayIpn`, which settles once.
 - Checkout, payment and confirmation writes use an `Idempotency-Key` header backed by the `idempotency_keys` table.
-- Only the customer, or `ExpiryService` after 7 days when paid, completes a delivered order; revenue counts orders that are both completed and paid. Bookable slots follow each shop's `opening_hours` (`modules/repair/booking-window.ts`).
+- Only the customer, or `ExpiryService` after 7 days when paid, completes a delivered order; revenue counts orders that are both completed and paid. A pending order holds stock with `holdUntil` (24 hours and at least four opening hours), and `ExpiryService.remindShops` chases unconfirmed orders during opening hours. Bookable slots follow each shop's `opening_hours` (`modules/repair/booking-window.ts`).
 - Customer actions a shop must act on go through `NotificationsService.notifyShop`; admin work goes through `notifyAdmins`.
 - There is no mail service. Email codes are returned by the API only with `DEV_AUTO_ACTIVATE=true`, logged to the console otherwise, and never exposed in production. Sign-in limits (`modules/auth/attempt-limiter.ts`) are per process.
+- Warranty claims move `pending → accepted → ready → resolved` (or `rejected`); each step also inserts a `warranty_request_events` row, and `ExpiryService.remindWarranties` chases late ones. `POST /lookup` is public: it must match code and phone, stay rate limited, and return no names, addresses or amounts.
 - Redis is optional. With `REDIS_URL`, reservation expiry runs through BullMQ and reads are cached; without it, `ExpiryService` uses an in-process timer and the cache is a pass-through.
 - The Socket.IO gateway is public and only emits `catalog:changed` as an invalidation signal. Never send data on it.
 
@@ -83,7 +85,7 @@ React SPA (`frontend`) → NestJS API (`backend`) → PostgreSQL, with NestJS ca
 
 1. If neither the conversation nor the message is safety-related, `parseShopping` (`modules/catalog/shopping-query.ts`) may treat it as a price/stock query, answered from PostgreSQL alone. These turns are filtered out of the diagnostic context.
 2. `parseBuildRequest` (`modules/services/build-request.ts`) runs before that for whole-PC requests, asks for a missing purpose or budget, and answers with `ServicesCatalogService.suggestPcBuild`, the same rules as the Build PC page. `buildNeeds` turns the customer's words into RAM/SSD/VRAM/GPU minimums; an unmet need must be stated, never claimed.
-3. Otherwise it calls `/internal/diagnose`. `ai-service/app/rag.py` checks hazards first, redacts PII, then uses approved knowledge through local topic rules, pgvector + Gemini, or lexical search as a fallback. Gemini is optional.
+3. Otherwise it calls `/internal/diagnose`. `ai-service/app/rag.py` checks hazards first, redacts PII, answers unrelated messages from `scope.py` without Gemini, then uses approved knowledge through local topic rules, pgvector + Gemini, or lexical search as a fallback. Gemini is optional. Calls share one client (`gemini_client`) and run through `first_answer`, which adds a backup model after 2.5 s and stops at 8 s (14 s without a reviewed card), so do not call the SDK directly in this path.
 4. When the customer tried the advice and it failed (`ai-service/app/followup.py`, no Gemini), the service returns `unresolved` and `replacementOptions` turns the last analysis into "replace the part" options plus a repair booking, skipping parts already swapped.
 5. The backend validates the response and matches faults to part categories, verified compatibility, stock and labor prices.
 

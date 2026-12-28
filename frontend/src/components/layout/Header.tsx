@@ -11,6 +11,7 @@ const NAV_ITEMS: { id: PageRoute; label: string }[] = [
   { id: 'pc-build', label: 'Build PC' },
   { id: 'repair', label: 'Đặt lịch sửa' },
   { id: 'tracking', label: 'Đơn hàng' },
+  { id: 'lookup', label: 'Tra cứu bảo hành' },
 ]
 
 const action = 'relative inline-flex items-center justify-center gap-2 h-11 min-w-11 px-2.5 rounded-lg text-sm font-medium text-white hover:bg-white/10 transition-colors focus-visible:outline-tag'

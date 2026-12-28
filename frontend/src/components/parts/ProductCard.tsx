@@ -1,6 +1,7 @@
 import { CheckCircle2, PlusCircle, ShoppingCart } from 'lucide-react'
 import { money } from '@/lib/shop-api'
 import type { Product } from '@/types/domain'
+import { FavoriteButton } from '@/hooks/useFavorites'
 import { PartImage } from '@/components/ui/PartImage'
 
 export function ProductCard({ product: p, onSelect, onQuickAdd, compared, onCompare }: {
@@ -13,7 +14,8 @@ export function ProductCard({ product: p, onSelect, onQuickAdd, compared, onComp
   const name = p.name.replace(/\s+\([^()]+\)$/, '')
   const canBuy = p.available > 0 && p.price != null && p.price > 0
   return (
-    <article className="group flex h-full min-w-0 flex-col bg-white p-3 sm:p-4">
+    <article className="group relative flex h-full min-w-0 flex-col bg-white p-3 sm:p-4">
+      <FavoriteButton product={p} className="absolute top-1.5 right-1.5 z-10" />
       <button type="button" onClick={() => onSelect(p)} className="text-left rounded-md">
         <PartImage imageUrl={p.imageUrl} categoryCode={p.categoryCode} alt=""
           className="w-full aspect-[5/4] object-contain p-1 mb-3 motion-safe:transition-transform duration-200 group-hover:scale-[1.03]" />

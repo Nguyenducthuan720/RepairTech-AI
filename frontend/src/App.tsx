@@ -17,6 +17,9 @@ import { AiDiagnosticPage } from '@/pages/AiDiagnosticPage'
 import { PcBuildPage } from '@/pages/PcBuildPage'
 import { BuildTabs, UPGRADE_TAB, UpgradeAdvisor } from '@/pages/UpgradeAdvisor'
 import { RepairBookingPage } from '@/pages/RepairBookingPage'
+import { LookupPage } from '@/pages/LookupPage'
+import { FavoritesProvider } from '@/hooks/useFavorites'
+import { PaymentResultPage } from '@/pages/PaymentResultPage'
 import { OrderTrackingPage } from '@/pages/OrderTrackingPage'
 import { AccountPage } from '@/pages/AccountPage'
 import { DashboardPage } from '@/pages/DashboardPage'
@@ -109,6 +112,7 @@ export function App() {
   }
 
   return (
+    <FavoritesProvider shop={shop}>
     <div className="min-h-screen flex flex-col bg-surface text-on-surface">
       <Header route={route} query={place.query ?? ''} onNavigate={navigate} shop={shop}
         onSearch={query => go({ route: 'store', query })} onSelectProduct={openProductDetail} />
@@ -137,7 +141,7 @@ export function App() {
           />
         )}
 
-        {route === 'account' && <AccountPage shop={shop} tab={place.tab} onTab={tab => navigate('account', tab)} onNavigate={navigate} />}
+        {route === 'account' && <AccountPage shop={shop} tab={place.tab} onTab={tab => navigate('account', tab)} onNavigate={navigate} onSelectProduct={openProductDetail} />}
 
         {route === 'store' && (
           <PartsStorePage
@@ -199,6 +203,10 @@ export function App() {
           : <PcBuildPage key={visit} shop={shop} preset={buildPreset} onOpenCart={() => navigate('cart')}
             tabs={<BuildTabs onChange={tab => navigate('pc-build', tab)} />} />)}
 
+        {route === 'lookup' && <LookupPage />}
+
+        {route === 'payment-result' && <PaymentResultPage shop={shop} onNavigate={navigate} />}
+
         {route === 'repair' && <RepairBookingPage models={catalog.models} shop={shop} />}
 
         {route === 'tracking' && <OrderTrackingPage key={shop.profile?.id + '-' + visit} shop={shop} onNavigate={navigate}
@@ -217,5 +225,6 @@ export function App() {
         />
       )}
     </div>
+    </FavoritesProvider>
   )
 }

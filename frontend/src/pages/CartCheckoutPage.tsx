@@ -1,8 +1,9 @@
 import { useEffect, useState, type FormEvent } from 'react'
-import { ArrowLeft, ArrowRight, CheckCircle2, ExternalLink, LogIn, ShoppingBag } from 'lucide-react'
+import { ArrowLeft, ArrowRight, CheckCircle2, LogIn, ShoppingBag } from 'lucide-react'
 import { accountApi, money, type Address, type PaymentMethod } from '@/lib/shop-api'
 import type { PageRoute } from '@/types/domain'
 import type { ShopController } from '@/hooks/useShop'
+import { noticeTime } from '@/components/layout/NotificationBell'
 import { Button } from '@/components/ui/button'
 import { CartItemsSection } from '@/components/checkout/CartItemsSection'
 import { ReceiverInfoSection } from '@/components/checkout/ReceiverInfoSection'
@@ -75,13 +76,14 @@ export function CartCheckoutPage({ shop, onNavigate, onTrack }: {
         </p>
         <div className="my-6 border-y border-slate-200 divide-y divide-slate-200">
           {completed.orders.map(o => <button key={o.id} className="py-4 text-left flex items-center flex-wrap gap-3 w-full hover:text-primary" onClick={() => onTrack(o.id)}>
-            <span className="flex-1 min-w-40"><strong>#{o.id.slice(0,8).toUpperCase()}</strong><span className="block text-on-surface-variant">{o.seller}</span></span>
+            <span className="flex-1 min-w-40"><strong>#{o.id.slice(0,8).toUpperCase()}</strong><span className="block text-on-surface-variant">{o.seller}</span>
+              {!online && o.shopOpensAt && <span className="block text-on-surface-variant">Cửa hàng đang nghỉ, sẽ xác nhận từ {noticeTime(o.shopOpensAt)}</span>}</span>
             <strong className="text-lg">{money(o.total)}</strong><ArrowRight size={18}/>
           </button>)}
         </div>
-        {completed.payment?.paymentUrl && <a href={completed.payment.paymentUrl} target="_blank" rel="noreferrer"
+        {completed.payment?.paymentUrl && <a href={completed.payment.paymentUrl}
           className="flex items-center justify-center gap-2 px-4 py-4 mb-3 rounded-xl bg-primary text-white text-lg font-semibold">
-          Thanh toán {money(completed.payment.amount)} <ExternalLink size={19}/></a>}
+          Thanh toán {money(completed.payment.amount)} <ArrowRight size={19}/></a>}
         <Button className="h-13 w-full text-base" variant={online ? 'secondary' : 'default'} onClick={() => onTrack(completed.orders[0]?.id)}>Theo dõi đơn hàng</Button>
         <button className="text-primary font-semibold mt-5 py-2" onClick={() => onNavigate('store')}>Tiếp tục mua sắm</button>
       </section>

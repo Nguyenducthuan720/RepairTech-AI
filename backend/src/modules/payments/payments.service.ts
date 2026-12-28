@@ -178,7 +178,8 @@ export class PaymentsService {
     const paymentId = String(verify.vnp_TxnRef ?? '');
     if (!/^[0-9a-f-]{36}$/i.test(paymentId)) return { RspCode: '01', Message: 'Order not found' };
 
-    const providerTxId = String(query.vnp_TransactionNo || `${paymentId}-${query.vnp_PayDate || 'ipn'}`);
+    // VNPay sends 0 when the customer leaves before paying. That is not an id, and every such payment shares it.
+    const providerTxId = Number(query.vnp_TransactionNo) ? String(query.vnp_TransactionNo) : `${paymentId}-${query.vnp_PayDate || 'ipn'}`;
     const callbackAmount = BigInt(Math.round(Number(verify.vnp_Amount)));
 
     return withActor(this.db, null, async tx => {
@@ -267,6 +268,28 @@ export class PaymentsService {
       await tx.payments.update({ where: { id: payment.id }, data: { status: 'failed' } });
       return { RspCode: '00', Message: 'Recorded failure' };
     });
+  }
+
+  /**
+   * The customer's browser brings back the same signed result as the IPN. VNPay cannot call a server on localhost,
+   * so whichever arrives first settles the payment and the other finds it done (BR-067).
+   */
+  async handleVnpayReturn(query: Record<string, string>) {
+    const { RspCode } = await this.handleVnpayIpn(query);
+    if (!['00', '02'].includes(RspCode)) return { status: 'invalid' as const };
+    const payment = await this.db.payments.findUniqueOrThrow({
+      where: { id: query.vnp_TxnRef },
+      include: {
+        checkout_groups: { include: { orders: { select: { id: true }, orderBy: { id: 'asc' } } } },
+        payment_transactions: { select: { status: true } },
+      },
+    });
+    const late = payment.payment_transactions.some(t => t.status === 'reconciliation_required');
+    return {
+      status: settled.includes(payment.status) ? 'paid' as const : late ? 'late' as const : 'failed' as const,
+      amount: asMoney(payment.amount) ?? 0, repairOrderId: payment.repair_order_id,
+      checkoutId: payment.checkout_group_id, orderId: payment.checkout_groups?.orders[0]?.id ?? null,
+    };
   }
 
   async confirmCash(actorId: string, paymentId: string, reference?: string, admin = false) {

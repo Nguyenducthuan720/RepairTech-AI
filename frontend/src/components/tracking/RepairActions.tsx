@@ -169,7 +169,7 @@ function OrderActions({ repair, request, busy, run }: {
     <Button className="h-12 text-base" disabled={busy} onClick={() => run(async () => {
       const { paymentUrl } = await paymentsApi.initiate({ repairOrderId: repair.id, method: 'vnpay_sandbox' })
       if (paymentUrl) window.location.assign(paymentUrl)
-    }, 'Đang mở VNPay…')}>Thanh toán VNPay</Button>
+    }, 'Đang mở VNPAY…')}>Thanh toán VNPAY</Button>
   </div>
   return null
 }

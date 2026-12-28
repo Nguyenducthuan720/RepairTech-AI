@@ -1,4 +1,4 @@
-export type PageRoute = 'home' | 'store' | 'part-detail' | 'cart' | 'ai' | 'pc-build' | 'repair' | 'tracking' | 'dashboard' | 'account'
+export type PageRoute = 'home' | 'store' | 'part-detail' | 'cart' | 'ai' | 'pc-build' | 'repair' | 'tracking' | 'dashboard' | 'account' | 'payment-result' | 'lookup'
 
 export type DiagnosticDraft = { deviceType: 'laptop' | 'pc'; model: string; symptom: string }
 
@@ -60,8 +60,14 @@ export type RepairOrderSummary = {
   items: { id: string; description: string; quantity: number; unitPrice: number; subtotal: number }[]
 }
 
+export type ClaimStep = { status: string; note: string; dueOn: string | null; at: string }
 export type WarrantyItem = {
   id: string
+  code: string
+  subject: string
+  sku: string | null
+  productId: string | null
+  shop?: { name: string; address: string }
   orderItemId: string | null
   repairOrderId: string | null
   terms: string
@@ -74,6 +80,9 @@ export type WarrantyItem = {
     status: string
     resolution: string | null
     createdAt: string
+    dueOn: string | null
+    outcome: string | null
+    steps: ClaimStep[]
   }[]
 }
 

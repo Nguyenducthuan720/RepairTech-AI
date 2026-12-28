@@ -3,6 +3,7 @@ import { PackageCheck, ShoppingCart, Store, Wrench } from 'lucide-react'
 import { money } from '@/lib/shop-api'
 import type { Product, ServiceItem } from '@/types/domain'
 import { Badge } from '@/components/ui/Badge'
+import { FavoriteButton } from '@/hooks/useFavorites'
 import { Button } from '@/components/ui/button'
 
 export type BuyMode = 'part_only' | 'with_tech'
@@ -52,9 +53,12 @@ export function PartPurchasePanel({
           </Badge>
         </div>
 
-        <h1 className="font-headline text-2xl sm:text-3xl font-bold text-on-surface leading-tight">
-          {product.name}
-        </h1>
+        <div className="flex items-start justify-between gap-3">
+          <h1 className="font-headline text-2xl sm:text-3xl font-bold text-on-surface leading-tight">
+            {product.name}
+          </h1>
+          <FavoriteButton product={product} className="border border-outline-variant" />
+        </div>
 
         {product.description && (
           <p className="text-sm text-on-surface-variant leading-relaxed">{product.description}</p>

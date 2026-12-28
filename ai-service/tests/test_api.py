@@ -1,5 +1,7 @@
 import json
 import os
+import threading
+import time
 import unicodedata
 import unittest
 from unittest.mock import MagicMock, patch
@@ -8,6 +10,7 @@ from fastapi.testclient import TestClient
 
 from app.main import app
 from app.rag import (
+    BACKUP_MODEL,
     BuildRequest,
     detect_user_intent,
     rank_builds,
@@ -18,6 +21,8 @@ from app.rag import (
     analyze,
     detect_hazard,
     diagnose,
+    first_answer,
+    gemini_client,
     grounded,
     redact_pii,
 )
@@ -25,6 +30,8 @@ from app.rag import (
 
 class ApiTests(unittest.TestCase):
     def setUp(self):
+        gemini_client.cache_clear()
+        self.addCleanup(gemini_client.cache_clear)
         self.client = TestClient(app)
         self.payload = {"device_model": "Test", "symptoms": "Không nhận pin"}
 
@@ -116,7 +123,7 @@ class ApiTests(unittest.TestCase):
         path = "/internal/pc-build"
         self.assertEqual(self.client.post(path, json=body).status_code, 401)
         for index, expected in [(1, "gemini"), (2, "catalog")]:
-            client.return_value.__enter__.return_value.models.generate_content.return_value.text = (
+            client.return_value.models.generate_content.return_value.text = (
                 '{"index":%d,"priorities":["gpu"]}' % index)
             response = self.client.post(path, json=body, headers={"X-Service-Token":"test"})
             self.assertEqual(response.json()["mode"], expected)
@@ -134,7 +141,7 @@ class ApiTests(unittest.TestCase):
     @patch("app.rag.retrieve")
     @patch("app.rag.retrieve_lexical")
     def test_diagnose_filters_hallucinated_sources(self, lex, retrieve, client):
-        models = client.return_value.__enter__.return_value.models
+        models = client.return_value.models
         models.embed_content.return_value.embeddings = [MagicMock(values=[0.1, 0.2])]
         retrieve.return_value = [{"id": "chunk-1", "text": "Battery failure guidance", "url": "https://superuser.com/q/1"}]
         lex.return_value = []
@@ -174,9 +181,9 @@ class ApiTests(unittest.TestCase):
     @patch("app.rag.retrieve", return_value=[])
     @patch("app.rag.retrieve_lexical")
     def test_unrelated_question_never_reaches_the_model(self, lexical, _ret, client):
-        models = client.return_value.__enter__.return_value.models
+        models = client.return_value.models
         models.embed_content.return_value.embeddings = [MagicMock(values=[0.1, 0.2])]
-        res = diagnose(DiagnoseRequest(device_kind="laptop", messages=[HistoryTurn(sender="user", content="Viết bài thơ về mùa thu")]))
+        res = diagnose(DiagnoseRequest(device_kind="laptop", messages=[HistoryTurn(sender="user", content="Viết bài thơ về máy tính")]))
         models.generate_content.assert_not_called()
         lexical.assert_not_called()
         self.assertEqual((res["sources"], res["possibleFaults"]), ([], []))
@@ -187,7 +194,7 @@ class ApiTests(unittest.TestCase):
     @patch("app.rag.retrieve", return_value=[])
     @patch("app.rag.retrieve_lexical", return_value=[])
     def test_diagnose_asks_followup_when_no_evidence(self, _lex, _ret, client):
-        models = client.return_value.__enter__.return_value.models
+        models = client.return_value.models
         models.embed_content.return_value.embeddings = [MagicMock(values=[0.1, 0.2])]
         res = diagnose(DiagnoseRequest(messages=[HistoryTurn(sender="user", content="Máy bị chậm")]))
         self.assertTrue(res["needMoreInformation"])
@@ -381,7 +388,7 @@ class ApiTests(unittest.TestCase):
     @patch("app.rag.retrieve", return_value=[dict(id="real", text="doc", url="https://example.invalid")])
     @patch("app.rag.genai.Client")
     def test_uncertain_output_wrong_device_and_fabricated_faults(self, sdk, _retrieve):
-        models = sdk.return_value.__enter__.return_value.models
+        models = sdk.return_value.models
         fault = dict(fault_code="MEMORY_FAILURE", part_category_code="RAM", description="Kiểm tra", source_ids=["real"])
         def ask(kind="pc", more=False, **changes):
             models.generate_content.return_value.text = json.dumps(dict(
@@ -402,7 +409,7 @@ class ApiTests(unittest.TestCase):
     @patch("app.rag.retrieve_lexical", return_value=[dict(id="real", text="Kiểm tra", url="https://example.invalid")])
     @patch("app.rag.genai.Client")
     def test_provider_errors_recover_without_sending_phone_or_email(self, sdk, _lex):
-        models = sdk.return_value.__enter__.return_value.models
+        models = sdk.return_value.models
         models.embed_content.side_effect = TimeoutError()
         req = DiagnoseRequest(device_model="test@example.invalid", messages=[dict(sender="user", content="Máy treo 0901 234 567")])
         for code in (404, 429, 503):
@@ -411,7 +418,7 @@ class ApiTests(unittest.TestCase):
             models.generate_content.side_effect = [error, MagicMock(text=json.dumps(dict(summary="Kiểm tra",
                 possible_faults=[dict(description="Kiểm tra", source_ids=["real"])])))]
             result = diagnose(req)
-            self.assertEqual(result["modelVersion"], "gemini-2.5-flash-lite")
+            self.assertEqual(result["modelVersion"], BACKUP_MODEL)
             self.assertFalse(result["needMoreInformation"])
             for args in (models.embed_content.call_args, models.generate_content.call_args):
                 self.assertNotIn("0901", args.kwargs["contents"])
@@ -421,10 +428,66 @@ class ApiTests(unittest.TestCase):
         models.generate_content.side_effect = [MagicMock(text="not json")]
         self.assertFalse(diagnose(req)["possibleFaults"])
 
+    @patch("app.rag.BACKUP_AFTER", 0.05)
+    def test_a_slow_model_is_raced_by_the_backup(self):
+        release, called = threading.Event(), []
+        self.addCleanup(release.set)
+
+        def reply(main, backup, limit=5):
+            def generate(model, **_):
+                called.append(model)
+                action = main if model == "main" else backup
+                return action() if callable(action) else action
+            called.clear()
+            client = MagicMock()
+            client.models.generate_content.side_effect = generate
+            return first_answer(client, "main", time.perf_counter() + limit)
+
+        def fail(error):
+            def run():
+                raise error
+            return run
+
+        self.assertEqual(reply("fast", "unused"), ("fast", "main"))
+        self.assertEqual(called, ["main"])
+        self.assertEqual(reply(release.wait, "backup"), ("backup", BACKUP_MODEL))
+        # The backup failing must not discard the main answer that is still on its way.
+        self.assertEqual(reply(lambda: time.sleep(0.2) or "late", fail(TimeoutError())), ("late", "main"))
+        # A rejected request is not repeated on another model.
+        with self.assertRaises(ValueError):
+            reply(fail(ValueError("bad request")), "backup")
+        self.assertEqual(called, ["main"])
+        # Neither answers: stop at the limit.
+        begin = time.perf_counter()
+        with self.assertRaises(TimeoutError):
+            reply(release.wait, release.wait, limit=0.2)
+        self.assertLess(time.perf_counter() - begin, 1)
+
+    @patch.dict(os.environ, {"AI_DATABASE_URL": "mock", "GEMINI_API_KEY": "test", "GEMINI_MODEL": "main",
+                             "GEMINI_EMBEDDING_MODEL": "emb"}, clear=True)
+    @patch("app.rag.approved_card", return_value=dict(id="doc", text="Quá nhiệt\nVệ sinh khe gió", url="https://example.invalid"))
+    @patch("app.rag.retrieve_lexical", return_value=[])
+    @patch.multiple("app.rag", EMBED_LIMIT=0.1, LIMIT_WITH_CARD=0.3, BACKUP_AFTER=0.05)
+    @patch("app.rag.genai.Client")
+    def test_a_dead_connection_soon_gives_the_reviewed_document(self, sdk, _lexical, _card):
+        release = threading.Event()
+        self.addCleanup(release.set)
+        for call in (sdk.return_value.models.embed_content, sdk.return_value.models.generate_content):
+            call.side_effect = lambda **_: release.wait()
+        begin = time.perf_counter()
+        answer = diagnose(DiagnoseRequest(device_kind="laptop", messages=[dict(sender="user", content="Máy rất nóng, quạt kêu to")]))
+        self.assertLess(time.perf_counter() - begin, 1)
+        self.assertEqual((answer["modelVersion"], answer["sources"][0]["id"]), ("local-reviewed", "doc"))
+
+    @patch("app.rag.genai.Client")
+    def test_questions_share_one_client(self, sdk):
+        self.assertIs(gemini_client("key", 1), gemini_client("key", 1))
+        sdk.assert_called_once()
+
     @patch.dict(os.environ, {"GEMINI_API_KEY": "test", "GEMINI_MODEL": "main"}, clear=True)
     @patch("app.rag.genai.Client")
     def test_ranker_invalid_outputs_use_catalog(self, sdk):
-        model = sdk.return_value.__enter__.return_value.models
+        model = sdk.return_value.models
         req = BuildRequest(purpose="office", budget=5000000, options=["PC A"], task="Gọi 0901 234 567")
         for raw in ("", "{}", "null", '{"index":false,"priorities":["gpu"]}',
                     '{"index":0,"priorities":[]}', '{"index":0,"priorities":["fake"]}'):

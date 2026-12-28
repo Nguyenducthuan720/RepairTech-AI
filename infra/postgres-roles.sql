@@ -35,6 +35,7 @@ GRANT UPDATE (on_hand, reserved) ON inventories TO repairtech_api;
 GRANT SELECT, INSERT ON carts, checkout_groups, orders, order_items, stock_reservations, idempotency_keys TO repairtech_api;
 GRANT SELECT, INSERT, DELETE ON cart_items TO repairtech_api;
 GRANT UPDATE (quantity, seen_price) ON cart_items TO repairtech_api;
+GRANT SELECT, INSERT, DELETE ON favorites TO repairtech_api;
 GRANT UPDATE (status, repair_order_id, shipping_fee, discount) ON orders TO repairtech_api;
 GRANT UPDATE (status) ON stock_reservations TO repairtech_api;
 
@@ -55,7 +56,7 @@ GRANT UPDATE (amount, status, refund_allocated, refunded) ON payments TO repairt
 GRANT UPDATE (status) ON payment_transactions, refunds TO repairtech_api;
 
 -- After-sales
-GRANT SELECT, INSERT ON warranties TO repairtech_api;
+GRANT SELECT, INSERT ON warranties, warranty_request_events TO repairtech_api;
 GRANT SELECT, INSERT, UPDATE ON warranty_requests, product_reviews, service_reviews, disputes TO repairtech_api;
 
 -- Notifications & append-only audit logs

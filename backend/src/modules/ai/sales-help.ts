@@ -1,8 +1,8 @@
 import { fold } from '../catalog/shopping-query';
 
 export type HelpTopic = 'order' | 'payment' | 'shipping' | 'cancel' | 'return' | 'warranty' | 'repair' | 'status';
-/** A button under the answer. `route` and `tab` are the web app's own page names. */
-export interface HelpAction { label: string; route: string; tab?: string }
+/** A button under the answer. `route` and `tab` are the web app's own page names; `task` starts a guided order or booking in the chat. */
+export interface HelpAction { label: string; route: string; tab?: string; task?: 'order' | 'book' }
 export interface HelpAnswer { summary: string; actions: HelpAction[] }
 
 /** Marks these turns in the history, so they never reach the diagnosis. */
@@ -37,7 +37,7 @@ const TOPICS: [HelpTopic, RegExp][] = [
 ];
 
 // "Máy còn bảo hành mà bật không lên" is a fault report. Returns and orders may still mention the fault.
-const FAULT = /\b(?:khong (?:len|nhan|vao|chay|bat|mo|sac|hien|hoat dong|ket noi)|hong|loi|treo|lag|giat|cham|nong|soc|keu|liet|sap|tut|man hinh (?:xanh|den)|tu (?:tat|khoi dong))\b/;
+export const FAULT = /\b(?:khong (?:len|nhan|vao|chay|bat|mo|sac|hien|hoat dong|ket noi)|hong|loi|treo|lag|giat|cham|nong|soc|keu|liet|sap|tut|man hinh (?:xanh|den)|tu (?:tat|khoi dong))\b/;
 const PRICED = /\b(?:duoi|tren|tam|khoang|toi da|gia)\b.{0,12}\d|\d ?(?:trieu|tr|k)\b/;
 
 export function parseHelp(message: string): HelpTopic | null {
@@ -49,6 +49,10 @@ export function parseHelp(message: string): HelpTopic | null {
   return topic;
 }
 
+export const TASK_ACTIONS: Record<'order' | 'book', HelpAction> = {
+  order: { label: 'Mua giúp tôi tại đây', route: 'ai', task: 'order' },
+  book: { label: 'Đặt lịch giúp tôi tại đây', route: 'ai', task: 'book' },
+};
 const page = (label: string, route: string, tab?: string): HelpAction => ({ label, route, tab });
 
 /** Fixed answers that state the rules the system really applies. Order status is read from the database instead. */
@@ -57,7 +61,7 @@ export const HELP: Record<Exclude<HelpTopic, 'status'>, HelpAnswer> = {
     summary: 'Đặt linh kiện gồm 5 bước:\n1. Tìm linh kiện, xem thông số và chọn đúng dòng máy.\n2. Bấm Thêm vào giỏ. Có thể mua từ nhiều cửa hàng trong một lần.\n'
       + '3. Mở giỏ hàng, đăng nhập, nhập người nhận, số điện thoại và địa chỉ.\n4. Chọn trả khi nhận hàng hoặc VNPAY rồi bấm đặt hàng.\n'
       + '5. Cửa hàng xác nhận, đóng gói và giao. Giao thành công thì đơn tự hoàn tất và phiếu bảo hành được cấp ngay.\nHàng được giữ cho bạn trong lúc chờ xác nhận.',
-    actions: [page('Xem linh kiện', 'store'), page('Mở giỏ hàng', 'cart')],
+    actions: [TASK_ACTIONS.order, page('Xem linh kiện', 'store'), page('Mở giỏ hàng', 'cart')],
   },
   payment: {
     summary: 'Có hai cách thanh toán:\n1. Trả tiền mặt khi nhận hàng (COD).\n2. Trực tuyến qua VNPAY, hiện chạy ở chế độ thử nghiệm nên không trừ tiền thật.\n'
@@ -89,6 +93,6 @@ export const HELP: Record<Exclude<HelpTopic, 'status'>, HelpAnswer> = {
     summary: 'Sửa máy gồm 6 bước:\n1. Đặt lịch: gửi yêu cầu, nhận báo giá dự kiến rồi chọn giờ hẹn.\n2. Kiểm tra: mang máy tới cửa hàng, hoặc kỹ thuật viên tới tận nơi trong 20 km ở TP.HCM, Đà Nẵng, Hà Nội.\n'
       + '3. Duyệt giá: bạn xem báo giá chính thức. Không sửa thì được miễn phí kiểm tra.\n4. Sửa chữa: có phát sinh thì phải được bạn duyệt.\n'
       + '5. Chạy thử: kỹ thuật viên ghi kết quả.\n6. Trả máy: bạn nghiệm thu, thanh toán và nhận phiếu bảo hành.\nHãy sao lưu dữ liệu trước khi mang máy tới.',
-    actions: [page('Đặt lịch sửa', 'repair'), page('Lịch sửa của tôi', 'tracking', 'repairs')],
+    actions: [TASK_ACTIONS.book, page('Đặt lịch sửa', 'repair'), page('Lịch sửa của tôi', 'tracking', 'repairs')],
   },
 };

@@ -344,6 +344,19 @@ describe('AI assistant cases', () => {
     await help(' ').expect(400);
   });
 
+  it('starts a guided order or booking on request, without creating anything (BR-084)', async () => {
+    const help = async (content: string) => (await api().post('/api/v1/ai/help').send({ content }).expect(200)).body;
+    const before = await Promise.all([db.orders.count(), db.repair_requests.count()]);
+    expect(await help('mua giúp tôi ram 16gb')).toMatchObject({ matched: true, task: { kind: 'order' }, products: expect.any(Array) });
+    expect(await help('đặt lịch giúp tôi, máy không lên nguồn')).toMatchObject({ task: { kind: 'book', prefill: { symptoms: 'máy không lên nguồn' } } });
+    expect((await help('lười quá đặt hộ đi')).actions).toHaveLength(2);
+    // A danger is answered before the request.
+    const danger = await help('đặt lịch giúp tôi, pin bị phồng');
+    expect(danger.summary).toContain('ngừng dùng');
+    expect(danger.task).toBeUndefined();
+    expect(await Promise.all([db.orders.count(), db.repair_requests.count()])).toEqual(before);
+  });
+
   it('makes an approved document searchable, and still approves when embedding fails', async () => {
     const create = async () => (await api().post('/api/v1/admin/knowledge-documents').set(admin.auth).send({
       code: 'KB-EMB-' + randomUUID().slice(0, 6), title: 'Vector', version: '1',

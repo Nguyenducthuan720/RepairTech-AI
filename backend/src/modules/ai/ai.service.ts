@@ -16,7 +16,8 @@ import { fold, parseShopping, requiresSafetyCheck } from '../catalog/shopping-qu
 import { BuildRequest, parseBuildRequest } from '../services/build-request';
 import { ServicesCatalogService } from '../services/services.service';
 import { AttemptLimiter } from '../auth/attempt-limiter';
-import { HELP, HELP_PREFIX, HelpAction, HelpAnswer, HelpTopic, parseHelp } from './sales-help';
+import { HELP, HELP_PREFIX, HelpAction, HelpAnswer, HelpTopic, parseHelp, TASK_ACTIONS } from './sales-help';
+import { type ChatTask, parseTask, TASK_ASK } from './chat-task';
 
 const SHOP_PREFIX = 'Tra cứu kho · ';
 const BUILD_ASK = SHOP_PREFIX + 'Build PC. ';
@@ -34,7 +35,7 @@ const REPAIR_STATUS: Record<string, string> = {
   awaiting_settlement: 'chờ thanh toán', completed: 'hoàn tất', cancelled: 'đã hủy',
 };
 const SAFETY_VI = 'Nếu máy có khói, mùi khét, pin phồng, rò điện hoặc dính nước: ngừng dùng, tắt máy và rút sạc nếu làm được an toàn, '
-  + 'không tự tháo máy và mang tới cửa hàng kiểm tra. Đăng nhập để được tư vấn chi tiết hơn.';
+  + 'không tự tháo máy và mang tới cửa hàng kiểm tra.';
 
 const DISCLAIMER_VI =
   'Kết quả tư vấn từ AI chỉ mang tính phân tích sơ bộ, không phải kết luận chắc chắn hay báo giá chính thức. ' +
@@ -132,9 +133,22 @@ export class AiService {
     }
   }
 
-  /** For visitors: the buying and repair rules, without an account, a database read or Gemini (BR-076). */
-  help(content: string): { matched: boolean; topic?: HelpTopic } & Partial<HelpAnswer> {
-    if (requiresSafetyCheck(content)) return { matched: true, summary: SAFETY_VI, actions: [{ label: 'Đặt lịch sửa', route: 'repair' }] };
+  /** The first turn of a guided order or booking (BR-084): products to choose from, or what is already known. */
+  private async startTask(task: ChatTask) {
+    const { shopping } = task.kind === 'order' ? task : { shopping: null };
+    const products = shopping && !shopping.clarify && !shopping.needsModel ? await this.catalog.shopping(shopping, null) : [];
+    const summary = products.length ? 'Các mẫu còn hàng, giá thấp trước. Bạn chọn mẫu nào?'
+      : shopping?.needsModel ? 'Để chọn đúng linh kiện lắp vừa máy, hãy hỏi trong mục Linh kiện theo dòng máy, hoặc ghi rõ thông số. Ví dụ: RAM DDR4 16GB.'
+        : shopping?.clarify ?? (shopping ? 'Chưa có mẫu còn hàng đúng yêu cầu. Bạn thử đổi thông số hoặc mức giá.' : TASK_ASK[task.kind]);
+    return { summary, products, task: { kind: task.kind, prefill: task.kind === 'book' ? task.prefill : undefined },
+      actions: task.kind === 'choose' ? [TASK_ACTIONS.order, TASK_ACTIONS.book] : [] };
+  }
+
+  /** For visitors: the buying and repair rules and public products, without an account or Gemini (BR-076). */
+  async help(content: string): Promise<{ matched: boolean; topic?: HelpTopic } & Partial<HelpAnswer>> {
+    if (requiresSafetyCheck(content)) return { matched: true, summary: SAFETY_VI, actions: [TASK_ACTIONS.book, { label: 'Đặt lịch sửa', route: 'repair' }] };
+    const task = parseTask(content);
+    if (task) return { matched: true, ...await this.startTask(task) };
     const topic = parseHelp(content);
     if (!topic) return { matched: false };
     if (topic !== 'status') return { matched: true, topic, ...HELP[topic] };
@@ -151,6 +165,18 @@ export class AiService {
     return {
       conversationId, userMessageId, assistantMessageId: assistant.id, intent: 'help', topic, modelVersion: 'rules',
       summary, actions: answer.actions, needMoreInformation: false, disclaimer: '',
+    };
+  }
+
+  private async replyWithTask(conversationId: string, userMessageId: string, task: ChatTask, hazard: boolean) {
+    const started = await this.startTask(task);
+    const summary = HELP_PREFIX + (hazard ? SAFETY_VI + '\n' : '') + started.summary;
+    const assistant = await this.db.ai_messages.create({
+      data: { conversation_id: conversationId, sender: 'assistant', content: summary },
+    });
+    return {
+      ...started, conversationId, userMessageId, assistantMessageId: assistant.id, intent: 'help', modelVersion: 'rules',
+      summary, needMoreInformation: false, disclaimer: '',
     };
   }
 
@@ -307,6 +333,9 @@ export class AiService {
     const failed = failedFix(text);
     const build = safetyContext || failed || requiresSafetyCheck(text) ? null : parseBuildRequest(text, earlier);
     if (build) return this.replyWithBuild(conversationId, userMsg.id, build, city);
+    const task = failed || requiresSafetyCheck(text) ? null : parseTask(text);
+    // After a reported hazard, a booking is still the right next step. Buying a part is not.
+    if (task && (!safetyContext || task.kind === 'book')) return this.replyWithTask(conversationId, userMsg.id, task, safetyContext);
     const help = safetyContext || failed || requiresSafetyCheck(text) ? null : parseHelp(text);
     if (help) return this.replyWithHelp(userId, conversationId, userMsg.id, help, text);
     const shopping = safetyContext || failed ? null : parseShopping(text);

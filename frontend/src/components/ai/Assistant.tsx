@@ -3,8 +3,11 @@ import { History, Maximize2, RotateCcw, X } from 'lucide-react'
 import { ConversationHistory } from '@/components/ai/ConversationHistory'
 import { Button } from '@/components/ui/button'
 import { aiApi, ApiError, type ConversationDetail } from '@/lib/shop-api'
-import type { AiMessageResponse, ChatDraft, DeviceModel, PageRoute, Product } from '@/types/domain'
+import type { AiMessageResponse, ChatAction, ChatDraft, DeviceModel, PageRoute, Product } from '@/types/domain'
 import type { ShopController } from '@/hooks/useShop'
+import { useChatTask } from '@/hooks/useChatTask'
+import { TITLE } from '@/lib/chat-task'
+import { ChatTaskCard } from '@/components/ai/ChatTaskCard'
 import { DiagnosticChatPanel, type ChatTurn } from '@/components/ai/DiagnosticChatPanel'
 import { RootCauseReportCard } from '@/components/ai/RootCauseReportCard'
 import { NextStepsPanel } from '@/components/ai/NextStepsPanel'
@@ -44,6 +47,27 @@ export function Assistant({ layout, models, shop, draft, onClose, onNavigate, on
   const askedDraft = useRef<ChatDraft>(undefined)
   const previousProfile = useRef(shop.profile)
   const session = useRef(0)
+  const model = models.find(m => m.id === modelId)
+  const analysed = messages.reduce((found, m, i) => m.response && !m.response.intent ? i : found, -1)
+  const chatTask = useChatTask({ shop, described: analysed > 0 ? messages[analysed - 1].text : undefined, onTurns: turns => setMessages(prev => [...prev, ...turns]),
+    device: { modelId: model?.id, name: model ? `${model.brand} ${model.model}` : deviceDesc.trim() || undefined } })
+  const working = busy || chatTask.busy
+
+  /** The answer already on screen may open a guided order or booking. */
+  function follow(res: Pick<AiMessageResponse, 'task' | 'products'>) {
+    if (res.task?.kind === 'order') chatTask.resume(res.products ?? [])
+    else if (res.task?.kind === 'book') chatTask.start('book', res.task.prefill)
+  }
+  function handleStart(kind: 'order' | 'book') {
+    setLatestResponse(null)
+    setError('')
+    chatTask.start(kind, {}, { user: kind === 'order' ? 'Mua giúp tôi' : 'Đặt lịch giúp tôi' })
+  }
+  function handleAction(action: ChatAction) {
+    if (action.href) window.location.assign(action.href)
+    else if (action.task) handleStart(action.task)
+    else onNavigate(action.route, action.tab)
+  }
 
   useEffect(() => {
     if (previousProfile.current && !shop.profile) {
@@ -62,7 +86,7 @@ export function Assistant({ layout, models, shop, draft, onClose, onNavigate, on
   useEffect(() => {
     if (!draft || !shop.ready || askedDraft.current === draft) return
     askedDraft.current = draft
-    if (busy) setSymptomText(draft.text)
+    if (working) setSymptomText(draft.text)
     else void handleSubmit(undefined, draft.text)
   }, [draft, shop.ready])
 
@@ -88,6 +112,7 @@ export function Assistant({ layout, models, shop, draft, onClose, onNavigate, on
 
   function resetConversation() {
     session.current += 1
+    chatTask.stop()
     setBusy(false)
     setReplyTo('')
     setErrorCode('')
@@ -102,8 +127,12 @@ export function Assistant({ layout, models, shop, draft, onClose, onNavigate, on
 
   async function handleSubmit(e?: FormEvent, quick?: string) {
     e?.preventDefault()
-    if (busy) return
+    if (working) return
     if (!shop.ready) return
+    if (chatTask.task && !draftCode.trim()) {
+      if (!quick) setSymptomText('')
+      return void chatTask.answer(quick ?? draftText)
+    }
     setNeedLogin(false)
     if (!shop.profile) return askWithoutAccount(quick)
 
@@ -157,6 +186,7 @@ export function Assistant({ layout, models, shop, draft, onClose, onNavigate, on
       if (requestSession !== session.current) return
       setLatestResponse(res)
       setMessages(prev => [...prev, { role: 'assistant', text: res.summary, response: res }])
+      follow(res)
     } catch (err) {
       if (requestSession !== session.current) return
       if (!quick) {
@@ -194,6 +224,7 @@ export function Assistant({ layout, models, shop, draft, onClose, onNavigate, on
       setMessages(prev => [...prev, { role: 'user', text }, { role: 'assistant', text: res.summary ?? '', response: {
         conversationId: '', intent: 'help', summary: res.summary ?? '', actions: res.actions, needMoreInformation: false, disclaimer: '',
       } }])
+      follow(res)
     } catch (err) {
       if (requestSession !== session.current) return
       setSymptomText(text)
@@ -301,15 +332,15 @@ export function Assistant({ layout, models, shop, draft, onClose, onNavigate, on
         : 'max-w-[1280px] w-full mx-auto px-4 sm:px-6 py-6 sm:py-8 flex flex-col gap-5'}>
       {panel ? <header className="shrink-0 flex items-center gap-0.5 bg-board text-white pl-4 pr-1.5 py-1.5">
         <h2 className="flex-1 text-lg font-bold">Trợ lý</h2>
-        {started && <button type="button" className={iconButton} disabled={busy} aria-label="Cuộc trò chuyện mới" title="Cuộc trò chuyện mới" onClick={newChat}><RotateCcw size={18} aria-hidden="true" /></button>}
-        {shop.profile && <button type="button" className={iconButton} disabled={busy} aria-label="Lịch sử" title="Lịch sử" onClick={() => setShowHistory(true)}><History size={18} aria-hidden="true" /></button>}
+        {started && <button type="button" className={iconButton} disabled={working} aria-label="Cuộc trò chuyện mới" title="Cuộc trò chuyện mới" onClick={newChat}><RotateCcw size={18} aria-hidden="true" /></button>}
+        {shop.profile && <button type="button" className={iconButton} disabled={working} aria-label="Lịch sử" title="Lịch sử" onClick={() => setShowHistory(true)}><History size={18} aria-hidden="true" /></button>}
         <button type="button" className={iconButton} aria-label="Mở toàn trang" title="Mở toàn trang" onClick={() => onNavigate('ai')}><Maximize2 size={18} aria-hidden="true" /></button>
         <button type="button" className={iconButton} aria-label="Đóng trợ lý" title="Đóng" onClick={onClose}><X size={21} aria-hidden="true" /></button>
       </header> : <header className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="shop-title">Trợ lý RepairTech</h1>
         <div className="flex flex-wrap gap-2">
-          {shop.profile && <Button variant="outline" className="h-11" disabled={busy} onClick={() => setShowHistory(true)}><History size={17} />Lịch sử</Button>}
-          {started && <Button variant="outline" className="h-11" disabled={busy} onClick={newChat}><RotateCcw size={17} />Cuộc mới</Button>}
+          {shop.profile && <Button variant="outline" className="h-11" disabled={working} onClick={() => setShowHistory(true)}><History size={17} />Lịch sử</Button>}
+          {started && <Button variant="outline" className="h-11" disabled={working} onClick={newChat}><RotateCcw size={17} />Cuộc mới</Button>}
         </div>
       </header>}
       {showHistory && <ConversationHistory onPick={openConversation} onClose={() => setShowHistory(false)} />}
@@ -355,8 +386,14 @@ export function Assistant({ layout, models, shop, draft, onClose, onNavigate, on
           visible={layout !== 'closed'}
           needLogin={needLogin}
           onAsk={question => void handleSubmit(undefined, question)}
-          onAction={action => onNavigate(action.route, action.tab)}
-          busy={busy}
+          onAction={handleAction}
+          onStart={handleStart}
+          onBuy={products => chatTask.start('order', { products }, { user: 'Đặt mua giúp tôi' })}
+          progress={chatTask.task && <div className="flex items-center justify-between gap-3 text-sm">
+            <span className="font-semibold">{TITLE[chatTask.task.kind]}</span>
+            <button type="button" className="min-h-11 px-2 font-semibold text-primary underline underline-offset-4 disabled:opacity-50" disabled={working} onClick={() => void chatTask.answer('Dừng')}>Dừng</button>
+          </div>}
+          busy={working}
           isLoggedIn={Boolean(shop.profile)}
           feedbackSent={feedbackSent}
           feedbackBusy={feedbackBusy}
@@ -366,7 +403,8 @@ export function Assistant({ layout, models, shop, draft, onClose, onNavigate, on
           onQuickAnswer={handleQuickAnswer}
           onStillBroken={() => void handleSubmit(undefined, 'Tôi đã thử các bước trên mà máy vẫn chưa được.')}
         >
-          {panel && showsResult && <div className="flex flex-col gap-3">
+          <ChatTaskCard control={chatTask} onLogin={() => shop.open('login')} />
+          {panel && !chatTask.task && showsResult && <div className="flex flex-col gap-3">
             {results}
             {result?.analysisId && <button type="button" className="self-start min-h-11 text-sm font-semibold text-primary underline underline-offset-4"
               onClick={() => onNavigate('ai')}>Xem phân tích đầy đủ</button>}

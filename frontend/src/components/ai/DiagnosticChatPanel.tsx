@@ -3,7 +3,7 @@ import {
   AlertTriangle, Bot, ExternalLink, Laptop, LogIn, Monitor, Send,
   Sparkles, Terminal, ThumbsDown, ThumbsUp, UserRound, X,
 } from 'lucide-react'
-import type { AiMessageResponse, ChatAction, DeviceModel } from '@/types/domain'
+import type { AiMessageResponse, ChatAction, DeviceModel, Product } from '@/types/domain'
 import { ModelPicker } from '@/components/ui/ModelPicker'
 import { Button } from '@/components/ui/button'
 
@@ -78,6 +78,10 @@ interface DiagnosticChatPanelProps {
   needLogin: boolean
   onAsk: (question: string) => void
   onAction: (action: ChatAction) => void
+  onStart: (kind: 'order' | 'book') => void
+  onBuy: (products: Product[]) => void
+  /** The guided order or booking in progress, with its way out. */
+  progress?: ReactNode
   children?: ReactNode
   deviceType: 'pc' | 'laptop'
   onDeviceTypeChange: (type: 'pc' | 'laptop') => void
@@ -112,6 +116,9 @@ export function DiagnosticChatPanel({
   needLogin,
   onAsk,
   onAction,
+  onStart,
+  onBuy,
+  progress,
   children,
   deviceType,
   onDeviceTypeChange,
@@ -246,8 +253,13 @@ export function DiagnosticChatPanel({
               </p>
             </div>
 
+            <div className="grid grid-cols-2 gap-2">
+              <Button type="button" className="h-12 px-2 text-[15px]" disabled={busy} onClick={() => onStart('order')}>Mua giúp tôi</Button>
+              <Button type="button" className="h-12 px-2 text-[15px]" disabled={busy} onClick={() => onStart('book')}>Đặt lịch giúp tôi</Button>
+            </div>
+
             <div>
-              <h3 className="text-sm font-semibold">Mua hàng và sửa chữa</h3>
+              <h3 className="text-sm font-semibold">Hỏi về mua hàng và sửa chữa</h3>
               <div className="mt-2 flex flex-wrap gap-2">
                 {HELP_QUESTIONS.map(([label, question]) => <button key={label} type="button" disabled={busy} onClick={() => onAsk(question)}
                   className="min-h-11 px-3.5 rounded-lg bg-surface-container-lowest border border-outline-variant text-sm font-medium hover:border-primary hover:text-primary transition-colors">{label}</button>)}
@@ -335,6 +347,10 @@ export function DiagnosticChatPanel({
                       {resp.actions.map(a => <button key={a.label} type="button" onClick={() => onAction(a)}
                         className="min-h-11 px-4 rounded-lg border border-primary text-primary text-sm font-semibold hover:bg-surface-container-low">{a.label}</button>)}
                     </div>}
+                    {isLatestAssistant && resp?.intent === 'shopping' && !!resp.products?.length && (
+                      <button type="button" disabled={busy} onClick={() => onBuy(resp.products!)}
+                        className="self-start min-h-11 px-4 rounded-lg border border-primary text-primary text-sm font-semibold hover:bg-surface-container-low disabled:opacity-50">Đặt mua giúp tôi</button>
+                    )}
                     {!compact && isLatestAssistant && resp?.intent === 'shopping' && !!resp.products?.length && (
                       <button type="button" className="text-primary text-sm font-semibold underline underline-offset-4 lg:hidden"
                         onClick={() => document.getElementById('diagnostic-result')?.scrollIntoView({ block: 'start' })}>
@@ -451,6 +467,7 @@ export function DiagnosticChatPanel({
 
       {/* Generous Bottom Chat Composer */}
       <form onSubmit={onSubmit} className="shrink-0 border-t border-outline-variant bg-surface-container-lowest p-3.5 sm:p-4 flex flex-col gap-2.5">
+        {progress}
         {replyTo && (
           <div className="flex items-center justify-between gap-2 px-3 py-1.5 rounded-lg bg-surface-container-low text-xs text-primary">
             <span className="truncate">
@@ -501,7 +518,7 @@ export function DiagnosticChatPanel({
               onChange={e => onSymptomTextChange(e.target.value)}
               onKeyDown={handleKeyDown}
               placeholder={
-                messages.length === 0
+                progress ? 'Nhập câu trả lời…' : messages.length === 0
                   ? 'Nhập câu hỏi của bạn…'
                   : 'Nhập câu trả lời hoặc câu hỏi khác…'
               }

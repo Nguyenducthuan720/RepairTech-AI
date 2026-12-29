@@ -1,7 +1,9 @@
 export type PageRoute = 'home' | 'store' | 'part-detail' | 'cart' | 'ai' | 'pc-build' | 'repair' | 'tracking' | 'dashboard' | 'account' | 'payment-result' | 'lookup'
 
 /** A button under an assistant answer. */
-export type ChatAction = { label: string; route: PageRoute; tab?: string }
+/** `task` starts a guided order or booking in the chat; `href` leaves the site, for VNPAY. */
+export type ChatAction = { label: string; route: PageRoute; tab?: string; task?: 'order' | 'book'; href?: string }
+export type StartedTask = { kind: 'order' | 'book' | 'choose'; prefill?: { symptoms?: string; mode?: 'on_site'; city?: string; time?: string } }
 /** A question sent to the assistant from another page. A new object asks again. */
 export type ChatDraft = { text: string }
 
@@ -283,6 +285,7 @@ export type AiMessageResponse = {
   /** 'help' is a fixed answer about buying or repairs, not a diagnosis. */
   intent?: 'shopping' | 'help'
   actions?: ChatAction[]
+  task?: StartedTask
   categoryCode?: string
   topic?: string
   products?: Product[]

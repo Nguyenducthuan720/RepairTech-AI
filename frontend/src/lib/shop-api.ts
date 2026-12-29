@@ -1,4 +1,4 @@
-import type { ChatAction, RepairGroup, RepairShop,
+import type { ChatAction, RepairGroup, RepairShop, StartedTask,
   AiMessageResponse, BookingSlot, Category, DeviceModel, PcBuildSuggestionResponse,
   Product, ProductCompatibility, ProductPage, QuoteItem, RepairOrderSummary, RepairRequestSummary,
   ServiceItem, ServiceTypeDef, WarrantyItem, Review,
@@ -126,7 +126,7 @@ export const servicesApi = {
     visitAddress?: string
     position?: { latitude: number; longitude: number }
     serialNumber?: string
-  }) => call<{ id: string; status: string; checklist: string[]; needsConsult: boolean }>('services/book', 'POST', payload),
+  }) => call<{ id: string; status: string; checklist: string[]; needsConsult: boolean; recipientCount: number }>('services/book', 'POST', payload),
   suggestPcBuild: (payload: {
     task?: string
     modernOnly?: boolean
@@ -170,9 +170,21 @@ export type UpgradeAdvice = {
   disclaimer: string
 }
 
+type QuickOrder = { productId: string; quantity: number; paymentMethod: PaymentMethod; addressId?: string; recipient?: string; phone?: string; address?: string }
+/** Live price and stock. The hash makes the server refuse the order if any of it changes before the customer confirms. */
+export type OrderPreview = {
+  confirmationHash: string; quantity: number; unitPrice: number; total: number; paymentMethod: PaymentMethod
+  product: { id: string; name: string; seller: string; warrantyMonths: number; available: number }
+  shippingAddress: { recipient: string; phone: string; address: string }
+}
+
 export const aiApi = {
   /** Works before signing in. */
-  help: (content: string) => call<{ matched: boolean; summary?: string; actions?: ChatAction[] }>('ai/help', 'POST', { content }),
+  help: (content: string) => call<{ matched: boolean; topic?: string; summary?: string; actions?: ChatAction[]; products?: Product[]; task?: StartedTask }>(
+    'ai/help', 'POST', { content }),
+  previewOrder: (body: QuickOrder) => call<OrderPreview>('ai/workflows/preview-order', 'POST', body),
+  confirmOrder: (body: QuickOrder & { confirmationHash: string }, key: string) =>
+    call<{ orderId: string; amount: number; paymentUrl: string | null }>('ai/workflows/confirm-order', 'POST', body, key),
   compareQuotes: (requestId: string) => call<QuoteComparison>(`ai/repair-requests/${requestId}/compare-quotations`, 'POST'),
   upgradeAdvice: (body: { deviceModelId: string; goal: string; budgetVnd?: number }) => call<UpgradeAdvice>('ai/upgrade-advisor', 'POST', body),
   createConversation: (payload: { deviceModelId?: string; deviceDescription?: string }) =>

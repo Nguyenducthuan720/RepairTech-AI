@@ -26,7 +26,7 @@ The Docker stack uses its own ports (web and `/docs` on :8080, PostgreSQL on 127
 
 ### Backend tests (Jest)
 
-`connection`, `vnpay`, `shopping-query`, `sales-help`, `product-search`, `build-request`, `on-site` and `booking-window` (`*.spec.ts` without `e2e`) need no database. The `*.e2e.spec.ts` suites write to a real, seeded `repairtech_test` database and require `DEV_AUTO_ACTIVATE=true`. Under `NODE_ENV=test` Nest ignores `.env`, so load it explicitly and override the URL. From `backend/`:
+`connection`, `vnpay`, `shopping-query`, `sales-help`, `product-search`, `build-request`, `chat-task`, `on-site` and `booking-window` (`*.spec.ts` without `e2e`) need no database. The `*.e2e.spec.ts` suites write to a real, seeded `repairtech_test` database and require `DEV_AUTO_ACTIVATE=true`. Under `NODE_ENV=test` Nest ignores `.env`, so load it explicitly and override the URL. From `backend/`:
 
 ```powershell
 $env:DATABASE_URL = node --env-file=../.env -p "process.env.DATABASE_URL.replace('/repairtech_ai','/repairtech_test')"
@@ -91,6 +91,7 @@ React SPA (`frontend`) → NestJS API (`backend`) → PostgreSQL, with NestJS ca
 1. If neither the conversation nor the message is safety-related, `parseShopping` (`modules/catalog/shopping-query.ts`) may treat it as a price/stock query, answered from PostgreSQL alone. These turns are filtered out of the diagnostic context.
 2. `parseBuildRequest` (`modules/services/build-request.ts`) runs before that for whole-PC requests, asks for a missing purpose or budget, and answers with `ServicesCatalogService.suggestPcBuild`, the same rules as the Build PC page. `buildNeeds` turns the customer's words into RAM/SSD/VRAM/GPU minimums; an unmet need must be stated, never claimed.
 3. `parseHelp` (`modules/ai/sales-help.ts`) answers buying and repair-process questions from fixed text, and order status from PostgreSQL, without Gemini. It runs after the build check and before the shopping check. These turns start with `HELP_PREFIX` and are also kept out of the diagnostic context. `POST /ai/help` gives guests the same fixed answers.
+   Before it, `parseTask` (`modules/ai/chat-task.ts`) spots "đặt giúp tôi" requests and starts a guided order or booking. The questions run in the browser (`lib/chat-task.ts`, `hooks/useChatTask.ts`), so phone numbers and addresses never enter the AI history. Orders go through `ai/workflows/preview-order` and `confirm-order`, bookings through `services/book`, and only the confirm button sends either.
 4. Otherwise it calls `/internal/diagnose`. `ai-service/app/rag.py` checks hazards first, redacts PII, answers unrelated messages from `scope.py` without Gemini, then uses approved knowledge through local topic rules, pgvector + Gemini, or lexical search as a fallback. Gemini is optional. Calls share one client (`gemini_client`) and run through `first_answer`, which adds a backup model after 2.5 s and stops at 8 s (14 s without a reviewed card), so do not call the SDK directly in this path.
 5. When the customer tried the advice and it failed (`ai-service/app/followup.py`, no Gemini), the service returns `unresolved` and `replacementOptions` turns the last analysis into "replace the part" options plus a repair booking, skipping parts already swapped.
 6. The backend validates the response and matches faults to part categories, verified compatibility, stock and labor prices.

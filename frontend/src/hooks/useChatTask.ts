@@ -1,0 +1,244 @@
+import { useEffect, useRef, useState } from 'react'
+import type { ChatTurn } from '@/components/ai/DiagnosticChatPanel'
+import type { ShopController } from '@/hooks/useShop'
+import { accountApi, aiApi, ApiError, money, servicesApi } from '@/lib/shop-api'
+import {
+  fold, fromSaved, isStop, nextStep, readAnswer, UNSURE_TIME,
+  type BookData, type Choice, type OrderData, type Step, type Task, type TaskKind,
+} from '@/lib/chat-task'
+import type { ChatAction, Product } from '@/types/domain'
+
+type Data = OrderData & BookData
+type Question = { text: string; choices?: Choice[]; preview?: Task['preview'] }
+const failure = (err: unknown) => err instanceof ApiError ? err.message : 'Mất kết nối. Hãy thử lại.'
+const pickable = (products: Product[]): Choice[] => products.map(p => ({
+  label: p.name, detail: `${money(p.price)} · còn ${p.available}`, value: { product: p },
+}))
+
+export function useChatTask({ shop, device, described, onTurns }: {
+  shop: ShopController
+  /** The machine already chosen for the conversation. */
+  device: { modelId?: string; name?: string }
+  /** The fault the customer already described to the assistant. */
+  described?: string
+  onTurns: (turns: ChatTurn[]) => void
+}) {
+  const [task, setTask] = useState<Task>()
+  const [busy, setBusy] = useState(false)
+  // Work that finishes after the customer stopped or changed the task must not speak any more.
+  const run = useRef(0)
+
+  const say = (text: string, actions?: ChatAction[]) => onTurns([{ role: 'assistant', text, response: {
+    conversationId: '', intent: 'help', summary: text, actions, needMoreInformation: false, disclaimer: '',
+  } }])
+  const heard = (text: string) => onTurns([{ role: 'user', text }])
+
+  async function question(kind: TaskKind, data: Data, step: Step): Promise<Question> {
+    const { profile } = shop
+    const phones = profile?.phone && readAnswer('phone', profile.phone, data)
+    switch (step) {
+      case 'product': return { text: data.products.length ? 'Bạn chọn mẫu nào?' : 'Bạn cần mua linh kiện nào? Ví dụ: RAM 16GB, SSD 1TB dưới 2 triệu, RTX 4060.', choices: pickable(data.products) }
+      case 'quantity': return { text: `Bạn mua mấy cái? Cửa hàng còn ${data.product!.available}.`,
+        choices: [1, 2].filter(n => n <= data.product!.available).map(quantity => ({ label: String(quantity), value: { quantity } })) }
+      case 'login': return { text: kind === 'order' ? 'Đăng nhập để mình ghi đơn đúng tài khoản của bạn. Các câu trả lời vẫn được giữ.'
+        : 'Đăng nhập để cửa hàng gửi báo giá cho bạn. Các câu trả lời vẫn được giữ.' }
+      case 'place': {
+        const saved = await accountApi.addresses().catch(() => [])
+        if (!saved.length) return question(kind, data, 'recipient')
+        return { text: 'Giao tới địa chỉ nào?', choices: [
+          ...saved.slice(0, 3).map(a => ({ label: `${a.addressLine}, ${a.city}`, detail: `${a.recipient} · ${a.phone}`, value: fromSaved(a) })),
+          { label: 'Địa chỉ khác', value: { newAddress: true } }] }
+      }
+      case 'recipient': return { text: 'Người nhận tên gì?', choices: profile?.fullName ? [{ label: profile.fullName, value: { newAddress: true, recipient: profile.fullName } }] : [] }
+      case 'phone': return { text: kind === 'order' ? 'Số điện thoại người nhận?' : 'Số điện thoại để cửa hàng liên hệ? Sau này bạn tra bảo hành bằng số này.',
+        choices: phones && 'patch' in phones ? [{ label: phones.patch.phone!, value: phones.patch }] : [] }
+      case 'address': return { text: 'Giao tới đâu? Ghi số nhà, đường, phường và tỉnh thành.' }
+      case 'method': return { text: 'Bạn thanh toán thế nào?', choices: [
+        { label: 'Trả tiền mặt khi nhận hàng', value: { method: 'cod' } }, { label: 'Trả trước qua VNPAY', detail: 'Bản thử nghiệm, không trừ tiền thật', value: { method: 'vnpay_sandbox' } }] }
+      case 'device': return { text: 'Máy của bạn là máy gì? Ví dụ: Dell Inspiron 15 3511.', choices: [
+        ...(device.name ? [{ label: device.name, value: { device: device.name, modelId: device.modelId } }] : []),
+        { label: 'Laptop, không rõ tên', value: { device: 'Laptop, chưa rõ tên máy' } }, { label: 'PC để bàn', value: { device: 'PC để bàn' } }] }
+      case 'symptoms': return { text: 'Máy bị gì? Tả ngắn gọn điều bạn thấy.', choices: [
+        ...(described ? [{ label: described.length > 90 ? described.slice(0, 90) + '…' : described, detail: 'Dùng mô tả bạn đã nhắn', value: { symptoms: described.slice(0, 1200) } }] : []),
+        ...['Không lên nguồn', 'Máy chậm, hay treo', 'Quạt kêu to, máy nóng', 'Vệ sinh, bảo dưỡng'].map(symptoms => ({ label: symptoms, value: { symptoms } }))] }
+      case 'mode': return { text: 'Bạn mang máy tới cửa hàng hay cần thợ tới nhà?', choices: [
+        { label: 'Mang máy tới cửa hàng', value: { mode: 'at_store' } }, { label: 'Sửa tận nơi', detail: 'Trong 20 km ở TP.HCM, Đà Nẵng, Hà Nội', value: { mode: 'on_site' } }] }
+      case 'visitAddress': return { text: 'Thợ tới địa chỉ nào? Ghi số nhà, đường, phường.' }
+      case 'city': {
+        const cities = [...new Set((await servicesApi.shops().catch(() => [])).map(s => s.city))].slice(0, 6)
+        return { text: 'Bạn ở tỉnh, thành phố nào?', choices: cities.map(city => ({ label: city, value: { city } })) }
+      }
+      case 'time': return { text: 'Bạn muốn sửa khi nào? Giờ hẹn chính thức chốt sau khi có báo giá.',
+        choices: [UNSURE_TIME, 'Ngày mai', 'Cuối tuần'].map(time => ({ label: time, value: { time } })) }
+      case 'confirm': return kind === 'book' ? { text: 'Bạn xem lại yêu cầu rồi bấm gửi nhé.' } : { text: 'Bạn xem lại đơn rồi bấm xác nhận nhé.',
+        preview: await aiApi.previewOrder(orderBody(data)) }
+    }
+  }
+
+  /** Asks for the next missing answer. `note` is said first in the same turn. */
+  async function advance(kind: TaskKind, data: Data, note = '') {
+    const turn = ++run.current
+    setBusy(true)
+    const step = nextStep(kind, data, Boolean(shop.profile))
+    try {
+      const q = await question(kind, data, step)
+      if (turn !== run.current) return
+      setTask({ kind, data, step, choices: q.choices ?? [], preview: q.preview, key: crypto.randomUUID() } as Task)
+      say([note, q.text].filter(Boolean).join('\n'))
+    } catch (err) {
+      if (turn !== run.current) return
+      // Only the order preview can fail here. A refusal means the part sold out or lost its price.
+      if (!(err instanceof ApiError) || err.status !== 409) return await advance(kind, { ...data, method: undefined }, failure(err))
+      const again: Data = { ...data, product: undefined, quantity: undefined, products: [] }
+      setTask({ kind, data: again, step: 'product', choices: [] } as Task)
+      say(`${failure(err)}\nBạn muốn chọn linh kiện khác không?`)
+    } finally {
+      if (turn === run.current) setBusy(false)
+    }
+  }
+
+  function start(kind: TaskKind, prefill: Partial<Data> = {}, options: { note?: string; user?: string } = {}) {
+    if (options.user) heard(options.user)
+    void advance(kind, { products: [], ...prefill }, options.note)
+  }
+
+  /** The server has already greeted and listed the products, so only the buttons are added. */
+  function resume(products: Product[]) {
+    run.current += 1
+    setTask({ kind: 'order', data: { products }, step: 'product', choices: pickable(products) })
+  }
+
+  function stop() {
+    run.current += 1
+    setBusy(false)
+    setTask(undefined)
+  }
+
+  function choose(choice: Choice) {
+    if (!task || busy) return
+    heard(choice.label)
+    void advance(task.kind, { ...task.data, ...choice.value as Partial<Data> } as Data)
+  }
+
+  function edit(step: Step) {
+    if (!task || busy) return
+    const data = { ...task.data } as Data
+    if (step === 'product') Object.assign(data, { product: undefined, quantity: undefined, products: [] })
+    else if (step === 'place') Object.assign(data, { addressId: undefined, newAddress: undefined, recipient: undefined, phone: undefined, address: undefined })
+    else if (step === 'mode') Object.assign(data, { mode: undefined, visitAddress: undefined })
+    else if (step === 'device') Object.assign(data, { device: undefined, modelId: undefined })
+    else Object.assign(data, { [step]: undefined })
+    void advance(task.kind, data)
+  }
+
+  async function answer(raw: string) {
+    const text = raw.trim()
+    if (!task || busy || !text) return
+    heard(text)
+    if (isStop(text)) {
+      stop()
+      say('Đã dừng. Chưa có đơn hay yêu cầu nào được gửi.')
+      return
+    }
+    const turn = ++run.current
+    setBusy(true)
+    try {
+      const data = task.data as Data
+      // A danger in the description comes before the booking; a side question is answered, then asked again.
+      if (task.step === 'symptoms' || task.step !== 'product' && text.endsWith('?')) {
+        const help = await aiApi.help(text)
+        if (turn !== run.current) return
+        const danger = help.matched && !help.topic && !help.task
+        if (danger && task.step === 'symptoms') return await advance(task.kind, { ...data, symptoms: text }, help.summary)
+        if (danger || help.matched && help.topic && text.endsWith('?')) {
+          say(help.summary ?? '')
+          return
+        }
+      }
+      if (task.step === 'product') return await search(text, data, turn)
+      if (task.step === 'confirm' || task.step === 'login') {
+        say(task.step === 'login' ? 'Bấm Đăng nhập bên dưới để tiếp tục.' : 'Đơn chỉ được gửi khi bạn bấm nút bên dưới. Cần đổi gì thì bấm Sửa ở dòng đó.')
+        return
+      }
+      const typed = fold(text)
+      const match = task.choices.find(c => fold(c.label) === typed) ?? (task.step === 'place' ? { value: { newAddress: true } } : undefined)
+      const read = match ? { patch: match.value as Partial<Data> } : readAnswer(task.step, text, data)
+      if ('error' in read) say(read.error)
+      else await advance(task.kind, { ...data, ...read.patch } as Data)
+    } catch (err) {
+      if (turn === run.current) say(failure(err))
+    } finally {
+      if (turn === run.current) setBusy(false)
+    }
+  }
+
+  async function search(text: string, data: Data, turn: number) {
+    const typed = fold(text)
+    const position = /^(?:cai |mau |so )?(?:thu )?([1-4])$/.exec(typed)?.[1]
+    const named = position ? data.products[Number(position) - 1] : data.products.find(p => fold(p.name) === typed)
+    if (named) return advance('order', { ...data, product: named })
+    const res = await aiApi.help('mua giúp tôi ' + text)
+    if (turn !== run.current) return
+    if (res.task) {
+      const products = res.products ?? []
+      setTask({ kind: 'order', data: { ...data, products }, step: 'product', choices: pickable(products) })
+    }
+    say(res.matched ? res.summary ?? '' : 'Mình chưa nhận ra linh kiện này. Hãy ghi loại và thông số, ví dụ: RAM 16GB.')
+  }
+
+  async function confirm() {
+    if (!task || busy || task.step !== 'confirm') return
+    const turn = ++run.current
+    const data = task.data as Data
+    setBusy(true)
+    try {
+      if (task.kind === 'order') {
+        const done = await aiApi.confirmOrder({ ...orderBody(data), confirmationHash: task.preview!.confirmationHash }, task.key!)
+        setTask(undefined)
+        say(`Đã đặt hàng. Mã đơn DH-${done.orderId.slice(0, 8).toUpperCase()}, tổng ${money(done.amount)}.\n` + (data.method === 'cod'
+          ? 'Cửa hàng sẽ xác nhận rồi giao. Bạn trả tiền khi nhận hàng.'
+          : done.paymentUrl ? 'Bấm Thanh toán VNPAY để hoàn tất.' : 'Chưa mở được VNPAY. Hãy mở đơn hàng để thanh toán lại.'), [
+          ...(done.paymentUrl ? [{ label: 'Thanh toán VNPAY', route: 'tracking' as const, href: done.paymentUrl }] : []),
+          { label: 'Theo dõi đơn hàng', route: 'tracking', tab: 'orders' }])
+      } else {
+        const phone = data.phone!
+        const done = await servicesApi.book({
+          serviceType: 'REPAIR', deviceModelId: data.modelId, deviceDescription: data.device!, city: data.city!, contactPhone: phone,
+          serviceMode: data.mode, visitAddress: data.mode === 'on_site' ? data.visitAddress : undefined,
+          notes: [data.symptoms, `Thời gian mong muốn: ${data.time}`, `SĐT: ${phone}`].join(' · '),
+        })
+        setTask(undefined)
+        say(`Đã gửi yêu cầu sửa #${done.id.slice(0, 8).toUpperCase()}. ` + (!done.recipientCount
+          ? `Hiện chưa có cửa hàng nào ở ${data.city}. Bạn có thể hủy yêu cầu rồi đặt lại ở thành phố khác.`
+          : `Cửa hàng sẽ gửi giá dự kiến, bạn đồng ý rồi chọn giờ hẹn.${done.needsConsult ? ' Địa chỉ của bạn cần xác nhận khoảng cách, cửa hàng sẽ gọi.' : ''}`),
+        [{ label: 'Xem yêu cầu sửa', route: 'tracking', tab: 'repairs' }])
+      }
+      if (shop.profile && !shop.profile.phone) void shop.reload().catch(() => {})
+    } catch (err) {
+      if (turn !== run.current) return
+      // A new price needs a new summary. Anything else can be retried with the same key.
+      if (task.kind === 'order' && err instanceof ApiError && err.status === 409) return await advance('order', data, failure(err))
+      say(failure(err))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  // Signing in continues the task; signing out drops it with the address and phone.
+  const account = shop.profile?.id
+  const seen = useRef(account)
+  useEffect(() => {
+    const before = seen.current
+    seen.current = account
+    if (before && !account) stop()
+    else if (!before && account && task?.step === 'login') void advance(task.kind, task.data as Data)
+  }, [account])
+
+  return { task, busy, start, resume, stop, choose, edit, answer, confirm }
+}
+
+const orderBody = (data: Data) => ({
+  productId: data.product!.id, quantity: data.quantity!, paymentMethod: data.method!,
+  ...(data.addressId ? { addressId: data.addressId } : { recipient: data.recipient!, phone: data.phone!, address: data.address! }),
+})
+export type ChatTaskController = ReturnType<typeof useChatTask>

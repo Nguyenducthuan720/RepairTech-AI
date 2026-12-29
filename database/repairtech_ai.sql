@@ -672,7 +672,8 @@ CREATE TABLE notifications (
     body text NOT NULL,
     resource_id uuid,
     created_at timestamptz NOT NULL DEFAULT now(),
-    read_at timestamptz
+    read_at timestamptz,
+    emailed_at timestamptz
 );
 CREATE INDEX inbox ON notifications(user_id,created_at DESC);
 CREATE TABLE audit_logs (

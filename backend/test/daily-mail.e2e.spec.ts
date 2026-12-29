@@ -2,14 +2,15 @@ import { Test } from '@nestjs/testing';
 import { INestApplication } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { AppModule } from '../src/app.module';
-import { DAILY_KIND, DailyMailService, Message } from '../src/modules/mail/daily-mail.service';
+import { DAILY_KIND, DailyMailService } from '../src/modules/mail/daily-mail.service';
+import { Mailer, Message } from '../src/modules/mail/mailer.service';
 import { PrismaService } from '../src/prisma/prisma.module';
 
 const SENDER = 'gui-thu@example.invalid';
 const at = (time: string) => new Date(`2031-05-20T${time}:00+07:00`);
 
 describe('Daily Gmail summary (BR-083)', () => {
-  let app: INestApplication, db: PrismaService, mail: DailyMailService;
+  let app: INestApplication, db: PrismaService, mail: DailyMailService, mailer: Mailer;
   let admin: string, owner: string, clerk: string, technician: string, customer: string, orderId: string;
   let box: Message[] = [];
   const working = { sendMail: async (m: Message) => { box.push(m); } };
@@ -26,6 +27,7 @@ describe('Daily Gmail summary (BR-083)', () => {
     await app.init();
     db = app.get(PrismaService);
     mail = app.get(DailyMailService);
+    mailer = app.get(Mailer);
     admin = await user(['customer', 'admin']);
     [owner, clerk, technician, customer] = [await user(['customer']), await user(['customer'], `${randomUUID()}@mail.repairtech-thesis.io`), await user(['customer']), await user(['customer'])];
     const shop = (await db.providers.create({ data: {
@@ -41,7 +43,7 @@ describe('Daily Gmail summary (BR-083)', () => {
     orderId = (await db.orders.create({ data: { checkout_group_id: group.id, customer_id: customer, provider_id: shop } })).id;
     await db.payments.create({ data: { checkout_group_id: group.id, method: 'cod', amount: 0n, status: 'unpaid' } });
   }, 40000);
-  beforeEach(() => { box = []; mail.use(working, SENDER); });
+  beforeEach(() => { box = []; mailer.use(working, SENDER); });
   afterAll(async () => { await app?.close(); });
 
   it('goes to admins and the staff who take orders, never to technicians or customers', async () => {
@@ -63,10 +65,10 @@ describe('Daily Gmail summary (BR-083)', () => {
 
   it('keeps nothing and tries again later when Gmail refuses', async () => {
     const recipients = jest.spyOn(mail, 'recipients').mockResolvedValue([{ id: owner }]);
-    mail.use({ sendMail: async () => { throw Object.assign(new Error('x'), { code: 'EAUTH' }); } }, SENDER);
+    mailer.use({ sendMail: async () => { throw Object.assign(new Error('x'), { code: 'EAUTH' }); } }, SENDER);
     expect(await mail.run(at('07:00'))).toBe(0);
     expect(await notices(owner)).toHaveLength(0);
-    mail.use(working, SENDER);
+    mailer.use(working, SENDER);
     expect(await mail.run(at('07:10'))).toBe(0);
     expect(await mail.run(at('07:16'))).toBe(1);
     expect(await mail.run(at('09:00'))).toBe(0);

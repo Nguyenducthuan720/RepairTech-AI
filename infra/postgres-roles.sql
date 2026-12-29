@@ -53,7 +53,7 @@ GRANT SELECT, INSERT, UPDATE ON claims, reviews TO repairtech_api;
 
 -- Notifications & append-only audit logs
 GRANT SELECT, INSERT ON notifications, audit_logs TO repairtech_api;
-GRANT UPDATE (read_at) ON notifications TO repairtech_api;
+GRANT UPDATE (read_at, emailed_at) ON notifications TO repairtech_api;
 
 -- Keep the snapshot trigger's row locks independent of catalog write permissions.
 ALTER FUNCTION public.capture_order_item() SET search_path = pg_catalog, public, pg_temp;

@@ -68,8 +68,8 @@ export class CreateProductDto {
   @ApiProperty() @IsUUID()
   categoryId!: string;
 
-  @ApiProperty() @IsUUID()
-  brandId!: string;
+  @ApiProperty() @IsString() @Length(1, 80) @Matches(/\S/)
+  brand!: string;
 
   @ApiProperty() @IsString() @Length(2, 64) @Matches(/^[A-Za-z0-9._-]+$/)
   sku!: string;

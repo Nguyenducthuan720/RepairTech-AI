@@ -5,8 +5,8 @@ import { RefundForm } from '@/components/shop/RefundForm'
 import { Button } from '@/components/ui/button'
 import { RefundsPanel } from '@/pages/admin/sections/RefundsPanel'
 import {
-  AdminAlert, AdminPanel, AdminSectionHeader, EmptyState, FilterChips, formatDateTime, SkeletonRows, StatusBadge,
-} from '@/pages/admin/components/AdminPrimitives'
+  Alert, Panel, SectionHeader, EmptyState, FilterChips, formatDateTime, SkeletonRows, StatusBadge,
+} from '@/components/portal/Primitives'
 
 type Tab = 'orders' | 'repairs' | 'refunds'
 
@@ -48,25 +48,25 @@ export function OrdersRepairsSection({ refreshKey, onGlobalRefresh }: { refreshK
 
   return (
     <div className="space-y-6">
-      <AdminSectionHeader
+      <SectionHeader
         title="Đơn hàng, sửa chữa và hoàn tiền"
         description="Theo dõi đơn của mọi cửa hàng và xác nhận các phiếu hoàn tiền."
       />
 
-      <AdminAlert kind="error" message={err} />
+      <Alert kind="error" message={err} />
 
       <FilterChips value={tab} onChange={v => { setTab(v); setStatusFilter('all'); setRefunding(undefined); setNotice('') }} options={[
         { value: 'orders', label: 'Đơn linh kiện', count: orders.length },
         { value: 'repairs', label: 'Đơn sửa chữa', count: repairs.length },
         { value: 'refunds', label: 'Hoàn tiền' },
       ]} />
-      <AdminAlert kind="success" message={notice} />
-      {refunding?.payment && <AdminPanel title={`Hoàn tiền đơn #${refunding.id.slice(0, 8).toUpperCase()}`} subtitle="Dùng khi một lần thanh toán gồm nhiều cửa hàng.">
+      <Alert kind="success" message={notice} />
+      {refunding?.payment && <Panel title={`Hoàn tiền đơn #${refunding.id.slice(0, 8).toUpperCase()}`} subtitle="Dùng khi một lần thanh toán gồm nhiều cửa hàng.">
         <RefundForm key={refunding.id} paymentId={refunding.payment.id} onCancel={() => setRefunding(undefined)}
           onDone={() => { setRefunding(undefined); setNotice('Đã lập phiếu. Mở mục Hoàn tiền để xác nhận sau khi chuyển.'); onGlobalRefresh() }} />
-      </AdminPanel>}
+      </Panel>}
 
-      {tab === 'refunds' ? <RefundsPanel refreshKey={refreshKey} onChanged={onGlobalRefresh} /> : <AdminPanel
+      {tab === 'refunds' ? <RefundsPanel refreshKey={refreshKey} onChanged={onGlobalRefresh} /> : <Panel
         title={tab === 'orders' ? `Đơn mua linh kiện (${filteredOrders.length})` : `Đơn dịch vụ sửa chữa (${filteredRepairs.length})`}
         toolbar={
           <>
@@ -111,8 +111,8 @@ export function OrdersRepairsSection({ refreshKey, onGlobalRefresh }: { refreshK
           filteredOrders.length === 0 ? (
             <EmptyState title="Chưa có đơn linh kiện nào" hint="Đơn hàng phát sinh từ giỏ hàng hoặc quy trình đặt hàng AI sẽ hiển thị tại đây." />
           ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-sm border-collapse">
+            <div className="relative overflow-x-auto">
+              <table className="admin-table w-full text-sm border-collapse">
                 <thead>
                   <tr className="bg-surface-container-low text-left text-xs text-on-surface-variant border-b border-outline-variant">
                     <th className="py-2.5 px-5 font-semibold">Mã đơn</th>
@@ -127,21 +127,21 @@ export function OrdersRepairsSection({ refreshKey, onGlobalRefresh }: { refreshK
                   {filteredOrders.map(o => (
                     <tr key={o.id} className="hover:bg-surface-container-low/40">
                       <td className="py-3 px-5 font-mono text-xs font-semibold">#{o.id.slice(0, 8).toUpperCase()}</td>
-                      <td className="py-3 px-4">
+                      <td data-label="Khách hàng" className="py-3 px-4">
                         <p className="font-medium text-on-surface">{o.customerName}</p>
                         <p className="text-xs text-on-surface-variant">{o.customerEmail}</p>
                       </td>
-                      <td className="py-3 px-4 text-xs">
+                      <td data-label="Cửa hàng" className="py-3 px-4 text-xs">
                         <p className="font-medium text-on-surface">{o.sellerName}</p>
                         <p className="text-on-surface-variant">{o.sellerCity} · {o.itemCount} mặt hàng</p>
                       </td>
-                      <td className="py-3 px-4 text-right font-semibold text-primary tabular-nums whitespace-nowrap">{money(o.total)}</td>
-                      <td className="py-3 px-4">
+                      <td data-label="Tổng tiền" className="py-3 px-4 text-right font-semibold text-primary tabular-nums whitespace-nowrap">{money(o.total)}</td>
+                      <td data-label="Trạng thái" className="py-3 px-4">
                         <StatusBadge status={o.status} label={o.status === 'pending' ? 'Chờ xác nhận' : undefined} />
                         {o.status === 'returned' && ['paid', 'refund_pending'].includes(o.payment?.status ?? '')
                           && <Button size="sm" variant="link" className="px-1" onClick={() => { setRefunding(o); setNotice('') }}>Hoàn tiền</Button>}
                       </td>
-                      <td className="py-3 px-5 text-right text-xs text-on-surface-variant tabular-nums whitespace-nowrap">
+                      <td data-label="Thời gian tạo" className="py-3 px-5 text-right text-xs text-on-surface-variant tabular-nums whitespace-nowrap">
                         {formatDateTime(o.createdAt)}
                       </td>
                     </tr>
@@ -153,8 +153,8 @@ export function OrdersRepairsSection({ refreshKey, onGlobalRefresh }: { refreshK
         ) : filteredRepairs.length === 0 ? (
           <EmptyState title="Chưa có đơn sửa chữa nào" hint="Các đơn sửa chữa sau khi khách duyệt báo giá và chọn lịch hẹn sẽ hiển thị tại đây." />
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm border-collapse">
+          <div className="relative overflow-x-auto">
+            <table className="admin-table w-full text-sm border-collapse">
               <thead>
                 <tr className="bg-surface-container-low text-left text-xs text-on-surface-variant border-b border-outline-variant">
                   <th className="py-2.5 px-5 font-semibold">Mã đơn / Thiết bị</th>
@@ -172,17 +172,17 @@ export function OrdersRepairsSection({ refreshKey, onGlobalRefresh }: { refreshK
                       <p className="font-mono text-xs font-semibold">#{r.id.slice(0, 8).toUpperCase()}</p>
                       <p className="text-xs text-on-surface-variant mt-0.5 max-w-xs truncate">{r.deviceDescription}</p>
                     </td>
-                    <td className="py-3 px-4">
+                    <td data-label="Khách hàng" className="py-3 px-4">
                       <p className="font-medium text-on-surface">{r.customerName}</p>
                       <p className="text-xs text-on-surface-variant">{r.customerEmail}</p>
                     </td>
-                    <td className="py-3 px-4 text-xs">
+                    <td data-label="Chi nhánh · KTV" className="py-3 px-4 text-xs">
                       <p className="font-medium text-on-surface">{r.providerName}</p>
                       <p className="text-on-surface-variant">{r.city} · KTV: {r.technicianName ?? 'Chưa gán'}</p>
                     </td>
-                    <td className="py-3 px-4 text-right font-semibold text-primary tabular-nums whitespace-nowrap">{money(r.finalTotal)}</td>
-                    <td className="py-3 px-4"><StatusBadge status={r.status} /></td>
-                    <td className="py-3 px-5 text-right text-xs text-on-surface-variant tabular-nums whitespace-nowrap">
+                    <td data-label="Tổng cuối" className="py-3 px-4 text-right font-semibold text-primary tabular-nums whitespace-nowrap">{money(r.finalTotal)}</td>
+                    <td data-label="Trạng thái" className="py-3 px-4"><StatusBadge status={r.status} /></td>
+                    <td data-label="Thời gian tạo" className="py-3 px-5 text-right text-xs text-on-surface-variant tabular-nums whitespace-nowrap">
                       {formatDateTime(r.createdAt)}
                     </td>
                   </tr>
@@ -191,7 +191,7 @@ export function OrdersRepairsSection({ refreshKey, onGlobalRefresh }: { refreshK
             </table>
           </div>
         )}
-      </AdminPanel>}
+      </Panel>}
     </div>
   )
 }

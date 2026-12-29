@@ -24,8 +24,7 @@ describe('Warranty management, public lookup and favorites', () => {
     const password = randomUUID();
     const { body } = await api().post('/api/v1/auth/register').send({ email, password, fullName }).expect(201);
     if (role) {
-      const { id } = await db.roles.findUniqueOrThrow({ where: { code: role } });
-      await db.user_roles.create({ data: { user_id: body.id, role_id: id } });
+      await db.users.update({ where: { id: body.id }, data: { roles: ['customer', role] } });
     }
     const login = await api().post('/api/v1/auth/login').send({ email, password }).expect(200);
     return { id: body.id, auth: { Authorization: `Bearer ${login.body.accessToken}` } };
@@ -54,9 +53,8 @@ describe('Warranty management, public lookup and favorites', () => {
     shopId = await shop(owner, 'Tiem bao hanh');
     await shop(stranger, 'Tiem khac');
     const category = await db.categories.findFirstOrThrow({ where: { code: 'SSD' } });
-    const brand = await db.brands.findFirstOrThrow();
     productId = (await api().post('/api/v1/products').set(owner.auth).send({
-      providerId: shopId, categoryId: category.id, brandId: brand.id, sku: 'BH-' + randomUUID().slice(0, 8),
+      providerId: shopId, categoryId: category.id, brand: 'QA', sku: 'BH-' + randomUUID().slice(0, 8),
       name: 'SSD bao hanh', description: 'SSD', price: 500000, warrantyMonths: 12, status: 'pending',
     }).expect(201)).body.id;
     await api().post(`/api/v1/admin/products/${productId}/approve`).set(admin.auth).expect(200);
@@ -68,7 +66,6 @@ describe('Warranty management, public lookup and favorites', () => {
     for (const status of ['confirmed', 'processing', 'shipping', 'delivered']) {
       await api().post(`/api/v1/seller/orders/${orderId}/status`).set(owner.auth).send({ status }).expect(200);
     }
-    await api().post(`/api/v1/orders/${orderId}/confirm-delivery`).set(customer.auth).expect(200);
     warrantyId = (await db.warranties.findFirstOrThrow({ where: { order_items: { order_id: orderId } } })).id;
   }, 40000);
   afterAll(async () => { await app?.close(); });
@@ -124,6 +121,32 @@ describe('Warranty management, public lookup and favorites', () => {
     await lookup(code, PHONE).expect(200); // others are not locked out
   }, 20000);
 
+  it('lists certificates by phone alone, masked and limited (BR-075)', async () => {
+    const byPhone = (phone: string) => api().post('/api/v1/lookup').send({ phone });
+    const { body } = await byPhone('+84 ' + PHONE.slice(1)).expect(200);
+    expect(body).toEqual([expect.objectContaining({ type: 'warranty', kind: 'part', subject: 'SSD bao hanh', active: true,
+      code: 'BH-' + warrantyId.slice(0, 4).toUpperCase() + '••••', shop: { name: 'Tiem bao hanh', address: '10 Cau Giay, Ha Noi' } })]);
+    expect(body[0]).not.toHaveProperty('terms');
+    expect(JSON.stringify(body)).not.toMatch(new RegExp(`Khach|Tran Phu|500000|${PHONE}|${warrantyId.slice(0, 8)}`, 'i'));
+    await byPhone('abc').expect(400);
+    const unknown = '0922' + String(Math.floor(Math.random() * 1e6)).padStart(6, '0');
+    for (let i = 0; i < 10; i++) await byPhone(unknown).expect(404);
+    await byPhone(unknown).expect(429);
+    await byPhone(PHONE).expect(200);
+  }, 20000);
+
+  it('keeps the booking phone for later lookups without replacing a saved one (BR-077)', async () => {
+    const guest = await user('Khach dat lich');
+    const book = (contactPhone: string) => api().post('/api/v1/repair-requests').set(guest.auth)
+      .send({ deviceDescription: 'Dell XPS', symptoms: 'Pin nhanh hết', city: 'Ha Noi', providerIds: [shopId], contactPhone });
+    const phone = async () => (await db.users.findUniqueOrThrow({ where: { id: guest.id } })).phone;
+    await book('12').expect(400);
+    await book('0933111222').expect(201);
+    expect(await phone()).toBe('0933111222');
+    await book('0933111333').expect(201);
+    expect(await phone()).toBe('0933111222');
+  }, 20000);
+
   it('warns once before cover ends and chases late claims once (BR-070)', async () => {
     const run = () => app.get(ExpiryService).remindWarranties();
     // The API role cannot backdate rows, so a certificate near its end is inserted instead.
@@ -140,7 +163,7 @@ describe('Warranty management, public lookup and favorites', () => {
     await step(waiting, { status: 'accepted', dueOn: dayFromNow(0) }).expect(200);
     await run();
     expect(await told(owner, 'warranty_late', waiting)).toBe(0);
-    await db.warranty_requests.update({ where: { id: waiting }, data: { due_on: new Date(dayFromNow(-1)) } });
+    await db.claims.update({ where: { id: waiting }, data: { due_on: new Date(dayFromNow(-1)) } });
     await run();
     await run();
     expect([await told(owner, 'warranty_late', waiting), await told(admin, 'warranty_late', waiting)]).toEqual([1, 1]);

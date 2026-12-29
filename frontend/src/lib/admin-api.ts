@@ -158,11 +158,6 @@ export type AdminFault = {
   }[]
 }
 
-export type AdminFaultCategory = {
-  id: string
-  name: string
-}
-
 export type AdminKnowledgeDoc = {
   id: string
   code: string
@@ -173,7 +168,6 @@ export type AdminKnowledgeDoc = {
   isDemo: boolean
   status: 'draft' | 'approved' | 'archived' | string
   reviewedAt: string | null
-  chunkCount: number
 }
 
 export type AdminKnowledgeDetail = {
@@ -183,11 +177,8 @@ export type AdminKnowledgeDetail = {
   version: string
   source_url: string
   status: string
-  knowledge_chunks: {
-    chunk_no: number
-    content: string
-    embedding_model: string | null
-  }[]
+  content: string
+  embedding_model: string | null
 }
 
 export type AdminDispute = {
@@ -202,9 +193,6 @@ export type AdminDispute = {
   resolution: string | null
   createdAt: string
 }
-
-export type BrandRef = { id: string; name: string }
-export type DeviceTypeRef = { id: string; code: string; name: string }
 
 export const adminApi = {
   stats: () => call<AdminStats>('admin/stats'),
@@ -223,7 +211,7 @@ export const adminApi = {
 
   users: (q = '') => call<AdminUser[]>('admin/users' + (q ? '?q=' + encodeURIComponent(q) : '')),
   setAdmin: (id: string, enabled: boolean) => call(`admin/users/${id}/admin`, 'PUT', { enabled }),
-  assignShop: (id: string, providerId: string, position: 'manager' | 'technician') =>
+  assignShop: (id: string, providerId: string, position: 'manager' | 'staff' | 'technician') =>
     call(`admin/users/${id}/shops`, 'POST', { providerId, position }),
   removeFromShop: (id: string, providerId: string) => call(`admin/users/${id}/shops/${providerId}`, 'DELETE'),
   updateUserStatus: (id: string, status: 'active' | 'locked' | 'archived') =>
@@ -251,20 +239,15 @@ export const adminApi = {
     requirements?: Record<string, unknown>
   }) => call('admin/compatibility', 'POST', payload),
 
-  brands: () => call<BrandRef[]>('brands'),
-  deviceTypes: () => call<DeviceTypeRef[]>('device-types'),
-  createBrand: (name: string) => call<BrandRef>('admin/brands', 'POST', { name }),
   createDeviceModel: (payload: {
-    deviceTypeId: string
-    brandId: string
+    deviceType: string
+    brand: string
     model: string
     sourceRef: string
   }) => call('admin/device-models', 'POST', payload),
 
   faults: () => call<AdminFault[]>('admin/faults'),
-  faultCategories: () => call<AdminFaultCategory[]>('admin/fault-categories'),
-  createFaultCategory: (name: string) => call<AdminFaultCategory>('admin/fault-categories', 'POST', { name }),
-  createFault: (payload: { faultCategoryId: string; code: string; name: string }) =>
+  createFault: (payload: { category: string; code: string; name: string }) =>
     call('admin/faults', 'POST', payload),
   createFaultPartMapping: (payload: { faultId: string; categoryId: string; sourceRef: string }) =>
     call('admin/fault-part-mappings', 'POST', payload),
@@ -281,7 +264,7 @@ export const adminApi = {
     title: string
     version: string
     sourceUrl: string
-    chunks: string[]
+    content: string
   }) => call('admin/knowledge-documents', 'POST', payload),
   moderateKnowledge: (id: string, action: 'approve' | 'archive') =>
     call<{ id: string; status: string; searchable?: boolean }>(`admin/knowledge-documents/${id}/${action}`, 'POST'),

@@ -149,11 +149,9 @@ def draft_rows(conn: psycopg.Connection) -> list[tuple[str, str, str, dict, str]
 def insert_drafts(conn: psycopg.Connection) -> list[str]:
     added = []
     for code, title, url, metadata, content in draft_rows(conn):
-        doc = conn.execute("""INSERT INTO knowledge_documents(code,title,version,source_url,metadata,is_demo,status)
-            VALUES (%s,%s,'1',%s,%s,false,'draft') ON CONFLICT (code,version) DO NOTHING RETURNING id""",
-            (code, title, url, json.dumps(metadata, ensure_ascii=False))).fetchone()
-        if doc:
-            conn.execute("INSERT INTO knowledge_chunks(doc_id,chunk_no,content) VALUES (%s,0,%s)", (doc[0], content))
+        if conn.execute("""INSERT INTO knowledge_documents(code,title,version,source_url,metadata,is_demo,status,content)
+            VALUES (%s,%s,'1',%s,%s,false,'draft',%s) ON CONFLICT (code,version) DO NOTHING""",
+            (code, title, url, json.dumps(metadata, ensure_ascii=False), content)).rowcount:
             added.append(code)
     return added
 

@@ -3,8 +3,10 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Prisma } from '@prisma/client';
+import { randomUUID } from 'node:crypto';
+import { Recommendation, recommendationsOf } from '../../middleware/lines';
 import { PrismaService } from '../../prisma/prisma.module';
-import { asMoney, withActor } from '../../middleware/transaction.helper';
+import { asMoney, Tx, withActor } from '../../middleware/transaction.helper';
 import { CartService } from '../commerce/cart.service';
 import { RepairService } from '../repair/repair.service';
 import { AiWorkflowService } from './ai-workflow.service';
@@ -14,9 +16,25 @@ import { fold, parseShopping, requiresSafetyCheck } from '../catalog/shopping-qu
 import { BuildRequest, parseBuildRequest } from '../services/build-request';
 import { ServicesCatalogService } from '../services/services.service';
 import { AttemptLimiter } from '../auth/attempt-limiter';
+import { HELP, HELP_PREFIX, HelpAction, HelpAnswer, HelpTopic, parseHelp } from './sales-help';
 
 const SHOP_PREFIX = 'Tra cứu kho · ';
 const BUILD_ASK = SHOP_PREFIX + 'Build PC. ';
+/** Shopping and sales-help turns say nothing about the fault, so they stay out of the diagnosis. */
+const isSideTurn = (content: string) => content.startsWith(SHOP_PREFIX) || content.startsWith(HELP_PREFIX);
+
+const ORDER_STATUS: Record<string, string> = {
+  pending: 'chờ cửa hàng xác nhận', confirmed: 'đã xác nhận', processing: 'đang đóng gói', shipping: 'đang giao',
+  delivered: 'đã giao, chờ bạn xác nhận', delivery_failed: 'giao chưa thành công', return_requested: 'đang chờ trả hàng',
+  returned: 'đã trả hàng', completed: 'hoàn tất', cancelled: 'đã hủy',
+};
+const REPAIR_STATUS: Record<string, string> = {
+  scheduled: 'đã xếp lịch', inspecting: 'đang kiểm tra', awaiting_approval: 'chờ bạn duyệt giá', repairing: 'đang sửa',
+  awaiting_additional_approval: 'chờ bạn duyệt phát sinh', testing: 'đang chạy thử', awaiting_acceptance: 'sửa xong, chờ bạn nghiệm thu',
+  awaiting_settlement: 'chờ thanh toán', completed: 'hoàn tất', cancelled: 'đã hủy',
+};
+const SAFETY_VI = 'Nếu máy có khói, mùi khét, pin phồng, rò điện hoặc dính nước: ngừng dùng, tắt máy và rút sạc nếu làm được an toàn, '
+  + 'không tự tháo máy và mang tới cửa hàng kiểm tra. Đăng nhập để được tư vấn chi tiết hơn.';
 
 const DISCLAIMER_VI =
   'Kết quả tư vấn từ AI chỉ mang tính phân tích sơ bộ, không phải kết luận chắc chắn hay báo giá chính thức. ' +
@@ -114,6 +132,49 @@ export class AiService {
     }
   }
 
+  /** For visitors: the buying and repair rules, without an account, a database read or Gemini (BR-076). */
+  help(content: string): { matched: boolean; topic?: HelpTopic } & Partial<HelpAnswer> {
+    if (requiresSafetyCheck(content)) return { matched: true, summary: SAFETY_VI, actions: [{ label: 'Đặt lịch sửa', route: 'repair' }] };
+    const topic = parseHelp(content);
+    if (!topic) return { matched: false };
+    if (topic !== 'status') return { matched: true, topic, ...HELP[topic] };
+    return { matched: true, topic, summary: 'Đăng nhập để xem tình trạng đơn của bạn. Nếu có mã đơn, bạn có thể tra cứu bằng mã và số điện thoại.',
+      actions: [{ label: 'Tra cứu bằng mã', route: 'lookup' }, { label: 'Đơn hàng của tôi', route: 'tracking' }] };
+  }
+
+  private async replyWithHelp(userId: string, conversationId: string, userMessageId: string, topic: HelpTopic, text: string) {
+    const answer = topic === 'status' ? await this.orderStatus(userId, text) : HELP[topic];
+    const summary = HELP_PREFIX + answer.summary;
+    const assistant = await this.db.ai_messages.create({
+      data: { conversation_id: conversationId, sender: 'assistant', content: summary },
+    });
+    return {
+      conversationId, userMessageId, assistantMessageId: assistant.id, intent: 'help', topic, modelVersion: 'rules',
+      summary, actions: answer.actions, needMoreInformation: false, disclaimer: '',
+    };
+  }
+
+  /** The latest orders and repairs of this customer only. */
+  private async orderStatus(userId: string, text: string): Promise<HelpAnswer> {
+    const wanted = text.toLowerCase().match(/\b(?:dh|sc)-([0-9a-f]{8})\b/)?.[1];
+    const query = { where: { customer_id: userId }, orderBy: { created_at: 'desc' as const }, take: wanted ? 200 : 3 };
+    const [orders, repairs] = await Promise.all([
+      this.db.orders.findMany({ ...query, select: { id: true, status: true, order_items: { select: { product_name: true }, take: 1 } } }),
+      this.db.repair_orders.findMany({ ...query, select: { id: true, status: true, repair_requests: { select: { device_description: true } } } }),
+    ]);
+    const mine = (id: string) => !wanted || id.startsWith(wanted);
+    const line = (kind: string, id: string, name: string, status: string) => `${kind}-${id.slice(0, 8).toUpperCase()} · ${name}: ${status}`;
+    const parts = orders.filter(o => mine(o.id)).map(o => line('DH', o.id, o.order_items[0]?.product_name ?? 'Linh kiện', ORDER_STATUS[o.status] ?? o.status));
+    const visits = repairs.filter(r => mine(r.id)).map(r => line('SC', r.id, r.repair_requests.device_description, REPAIR_STATUS[r.status] ?? r.status));
+    const actions: HelpAction[] = [
+      ...(parts.length || !visits.length ? [{ label: 'Mở đơn linh kiện', route: 'tracking', tab: 'orders' }] : []),
+      ...(visits.length ? [{ label: 'Mở đơn sửa chữa', route: 'tracking', tab: 'repairs' }] : []),
+    ];
+    const found = [...parts, ...visits];
+    return { actions, summary: found.length ? (wanted ? '' : 'Các đơn gần nhất của bạn:\n') + found.join('\n')
+      : wanted ? 'Không tìm thấy mã này trong các đơn của bạn.' : 'Bạn chưa có đơn hàng hoặc đơn sửa chữa nào.' };
+  }
+
   async createConversation(userId: string, deviceModelId?: string, deviceDescription?: string) {
     if (deviceModelId) {
       const exists = await this.db.device_models.findUnique({ where: { id: deviceModelId } });
@@ -136,7 +197,7 @@ export class AiService {
     const rows = await this.db.ai_conversations.findMany({
       where: { user_id: userId, archived_at: null },
       include: {
-        device_models: { include: { brands: true } },
+        device_models: true,
         _count: { select: { ai_messages: true, ai_analyses: true } },
       },
       orderBy: { created_at: 'desc' },
@@ -145,7 +206,7 @@ export class AiService {
     return rows.map(c => ({
       id: c.id,
       deviceModelId: c.device_model_id,
-      deviceModel: c.device_models ? `${c.device_models.brands.name} ${c.device_models.model}` : null,
+      deviceModel: c.device_models ? `${c.device_models.brand} ${c.device_models.model}` : null,
       deviceDescription: c.device_description,
       messageCount: c._count.ai_messages,
       analysisCount: c._count.ai_analyses,
@@ -157,7 +218,7 @@ export class AiService {
     const conv = await this.db.ai_conversations.findFirst({
       where: { id: conversationId, user_id: userId },
       include: {
-        device_models: { include: { brands: true } },
+        device_models: true,
         ai_messages: { orderBy: { created_at: 'asc' } },
         ai_analyses: { orderBy: { created_at: 'desc' }, take: 5 },
       },
@@ -166,7 +227,7 @@ export class AiService {
     return {
       id: conv.id,
       deviceModelId: conv.device_model_id,
-      deviceModel: conv.device_models ? `${conv.device_models.brands.name} ${conv.device_models.model}` : null,
+      deviceModel: conv.device_models ? `${conv.device_models.brand} ${conv.device_models.model}` : null,
       deviceDescription: conv.device_description,
       createdAt: conv.created_at,
       messages: conv.ai_messages.map(m => ({
@@ -187,33 +248,32 @@ export class AiService {
     const conv = await this.db.ai_conversations.findFirst({
       where: { id: conversationId, user_id: userId },
       include: {
-        device_models: { include: { brands: true, device_types: true } },
+        device_models: true,
         ai_messages: { orderBy: { created_at: 'desc' }, take: 11 },
       },
     });
     if (!conv) throw new NotFoundException('Không tìm thấy phiên hội thoại');
 
     const explicitKind = conv.device_description?.match(/^(laptop|pc)(?:$| · )/i)?.[1].toLowerCase();
-    let deviceKind = conv.device_models?.device_types.code ?? explicitKind;
+    let deviceKind = conv.device_models?.device_type ?? explicitKind;
     let effectiveModelId = deviceModelId ?? conv.device_model_id;
-    let deviceModelLabel = conv.device_models ? `${conv.device_models.brands.name} ${conv.device_models.model}` : null;
+    let deviceModelLabel = conv.device_models ? `${conv.device_models.brand} ${conv.device_models.model}` : null;
     if (deviceModelId && deviceModelId !== conv.device_model_id) {
-      const m = await this.db.device_models.findUnique({ where: { id: deviceModelId }, include: { brands: true, device_types: true } });
+      const m = await this.db.device_models.findUnique({ where: { id: deviceModelId } });
       if (!m) throw new BadRequestException('Model thiết bị không tồn tại');
       await this.db.ai_conversations.update({ where: { id: conversationId }, data: { device_model_id: deviceModelId } });
-      deviceKind = m.device_types.code;
-      deviceModelLabel = `${m.brands.name} ${m.model}`;
+      deviceKind = m.device_type;
+      deviceModelLabel = `${m.brand} ${m.model}`;
     }
 
     // Resolve only a unique, explicit product family and generation supplied by the customer.
     if (!effectiveModelId && conv.device_description) {
       const label = conv.device_description.replace(/^(?:Laptop|PC) · /i, '').trim().replace(/\s+/g, ' ');
       const matches = await this.db.$queryRaw<{ id: string; label: string; kind: string }[]>`
-        SELECT m.id, b.name || ' ' || m.model AS label, dt.code AS kind
-        FROM device_models m JOIN brands b ON m.brand_id=b.id
-        JOIN device_types dt ON dt.id=m.device_type_id
-        WHERE (${explicitKind ?? null}::text IS NULL OR dt.code=${explicitKind ?? null})
-          AND (lower(m.model)=lower(${label}) OR lower(b.name || ' ' || m.model)=lower(${label})) LIMIT 2`;
+        SELECT id, brand || ' ' || model AS label, device_type AS kind
+        FROM device_models
+        WHERE (${explicitKind ?? null}::text IS NULL OR device_type=${explicitKind ?? null})
+          AND (lower(model)=lower(${label}) OR lower(brand || ' ' || model)=lower(${label})) LIMIT 2`;
       if (matches.length === 1) {
         effectiveModelId = matches[0].id;
         deviceKind = matches[0].kind;
@@ -247,6 +307,8 @@ export class AiService {
     const failed = failedFix(text);
     const build = safetyContext || failed || requiresSafetyCheck(text) ? null : parseBuildRequest(text, earlier);
     if (build) return this.replyWithBuild(conversationId, userMsg.id, build, city);
+    const help = safetyContext || failed || requiresSafetyCheck(text) ? null : parseHelp(text);
+    if (help) return this.replyWithHelp(userId, conversationId, userMsg.id, help, text);
     const shopping = safetyContext || failed ? null : parseShopping(text);
     if (shopping) {
       let clarify = shopping.clarify;
@@ -283,16 +345,15 @@ export class AiService {
 
     // Keep shopping turns out of the diagnostic prompt and hardware hint extraction.
     conv.ai_messages = conv.ai_messages.filter((m, i, history) => m.sender === 'assistant'
-      ? !m.content.startsWith(SHOP_PREFIX)
-      : !(history[i - 1]?.sender === 'assistant' && history[i - 1].content.startsWith(SHOP_PREFIX)));
+      ? !isSideTurn(m.content)
+      : !(history[i - 1]?.sender === 'assistant' && isSideTurn(history[i - 1].content)));
 
     const url = this.config.get<string>('AI_SERVICE_URL');
     const token = this.config.get<string>('AI_INTERNAL_TOKEN');
     if (!url || !token) throw new ServiceUnavailableException('Dịch vụ AI chưa cấu hình');
 
-    const knownFaults = await this.db.faults.findMany({
-      include: { fault_part_mappings: { include: { categories: { select: { code: true } } } } },
-    });
+    const knownFaults = await (await this.db.faults.findMany({ select: { id: true, code: true, name: true, parts: true } }))
+      .map(({ parts, ...f }) => ({ ...f, parts: Object.keys(parts as object) }));
 
     // Read before the call: an unresolved fault continues from the last analysis of this conversation.
     const last = await this.db.ai_analyses.findFirst({
@@ -321,7 +382,7 @@ export class AiService {
           known_faults: knownFaults.map(f => ({
             code: f.code,
             name: f.name,
-            part_categories: f.fault_part_mappings.map(m => m.categories.code),
+            part_categories: f.parts,
           })),
         }),
         signal: AbortSignal.timeout(31000),
@@ -404,52 +465,27 @@ export class AiService {
     const analysisId = await withActor(this.db, userId, async tx => {
       // Preserve the exact offers used in this analysis even if a shop changes its rates later.
       const codes = aiResult.possibleFaults.flatMap(pf => knownFaults.find(f => f.code === pf.faultCode)
-        ?.fault_part_mappings.map(m => m.categories.code) ?? []);
+        ?.parts ?? []);
       aiResult.serviceCity = city?.trim() ?? '';
       aiResult.serviceRates = await serviceRates(tx, {
         categories: [...new Set(codes)], device: deviceKind, city: aiResult.serviceCity,
       });
-      const analysis = await tx.ai_analyses.create({
-        data: {
-          conversation_id: conversationId,
-          user_id: userId,
-          device_model_id: effectiveModelId ?? null,
-          model_version: aiResult.modelVersion || 'unknown',
-          prompt_version: aiResult.promptVersion || 'v2',
-          latency_ms: Math.max(0, Math.round(aiResult.latencyMs || 0)),
-          result: aiResult as unknown as Prisma.InputJsonValue,
-          disclaimer: DISCLAIMER_VI,
-        },
-      });
 
-      // Validate that every cited chunk_id actually exists in knowledge_chunks before inserting.
-      const validChunkIds = aiResult.sources.length
-        ? (await tx.knowledge_chunks.findMany({
-            where: { id: { in: aiResult.sources.map(s => s.id).filter(id => /^[0-9a-f-]{36}$/i.test(id)) },
-              knowledge_documents: { status: 'approved', is_demo: false } },
-            select: { id: true },
-          })).map(c => c.id)
-        : [];
-      if (!validChunkIds.length || !aiResult.possibleFaults.every(f => Array.isArray(f.sourceIds)
-        && f.sourceIds.length && f.sourceIds.every(id => validChunkIds.includes(id)))) {
+      // Every cited document must still be approved.
+      const sourceIds = await this.approvedSources(aiResult.sources, tx);
+      if (!sourceIds.length || !aiResult.possibleFaults.every(f => Array.isArray(f.sourceIds)
+        && f.sourceIds.length && f.sourceIds.every(id => sourceIds.includes(id)))) {
         throw new ServiceUnavailableException('Nguồn tư vấn đã thay đổi. Hãy phân tích lại.');
-      }
-      if (validChunkIds.length) {
-        await tx.analysis_sources.createMany({
-          data: validChunkIds.map(chunk_id => ({ analysis_id: analysis.id, chunk_id })),
-          skipDuplicates: true,
-        });
       }
 
       const faultByCode = new Map(knownFaults.map(f => [f.code, f]));
       const allCategories = await tx.categories.findMany();
       const catByCode = new Map(allCategories.map(c => [c.code, c]));
 
-      let optionNo = 0;
+      const recommendations: Partial<Recommendation>[] = [];
       for (const pf of aiResult.possibleFaults) {
-        optionNo += 1;
         const fault = pf.faultCode ? faultByCode.get(pf.faultCode) : undefined;
-        const allowed = fault?.fault_part_mappings.map(m => m.categories.code) ?? [];
+        const allowed = fault?.parts ?? [];
         // A symptom can warrant a price comparison even when no part was recommended.
         const suggested = pf.partCategoryCode ?? (aiResult.unresolved ? null : fault?.code === 'DISPLAY_FAILURE' ? 'SCREEN'
           : fault?.code === 'KEYBOARD_FAILURE' ? 'KEYBOARD' : null);
@@ -478,24 +514,36 @@ export class AiService {
 
         const svc = category ? aiResult.serviceRates[category.code]?.[0] : null;
         const prio = pf.priority.toLowerCase() as 'high' | 'medium' | 'low';
-        await tx.ai_recommendations.create({
-          data: {
-            analysis_id: analysis.id,
-            option_no: optionNo,
-            fault_id: fault?.id ?? null,
-            priority: prio,
-            category_id: category?.id ?? null,
-            product_id: verifiedProductId,
-            device_model_id: verifiedProductId ? effectiveModelId : null,
-            compatibility_status: verifiedProductId ? 'verified' : 'unknown',
-            quantity: 1,
-            labor_min: svc ? BigInt(svc.min) : null,
-            labor_max: svc ? BigInt(svc.max) : null,
-            fees: svc ? BigInt(svc.fee) : null,
-            advice: pf.description,
-          },
+        // The database adds the price, stock and price date of a linked product.
+        recommendations.push({
+          id: randomUUID(),
+          option_no: recommendations.length + 1,
+          fault_id: fault?.id ?? null,
+          priority: prio,
+          category_id: category?.id ?? null,
+          product_id: verifiedProductId,
+          compatibility_status: verifiedProductId ? 'verified' : 'unknown',
+          quantity: 1,
+          labor_min: svc?.min ?? null,
+          labor_max: svc?.max ?? null,
+          fees: svc?.fee ?? null,
+          advice: pf.description,
         });
       }
+      const analysis = await tx.ai_analyses.create({
+        data: {
+          conversation_id: conversationId,
+          user_id: userId,
+          device_model_id: effectiveModelId ?? null,
+          model_version: aiResult.modelVersion || 'unknown',
+          prompt_version: aiResult.promptVersion || 'v2',
+          latency_ms: Math.max(0, Math.round(aiResult.latencyMs || 0)),
+          result: aiResult as unknown as Prisma.InputJsonValue,
+          disclaimer: DISCLAIMER_VI,
+          sources: sourceIds.map(doc_id => ({ doc_id })),
+          recommendations: recommendations as Prisma.InputJsonValue,
+        },
+      });
 
       await tx.ai_messages.create({
         data: { conversation_id: conversationId, sender: 'assistant', content: aiResult.summary.slice(0, 16000) },
@@ -506,18 +554,22 @@ export class AiService {
     return this.getAnalysis(userId, analysisId);
   }
 
+  private async approvedSources(sources: { id: string }[], tx: Tx = this.db) {
+    const ids = sources.map(s => s.id).filter(id => /^[0-9a-f-]{36}$/i.test(id));
+    return (await tx.knowledge_documents.findMany({
+      where: { id: { in: ids }, status: 'approved', is_demo: false }, select: { id: true },
+    })).map(d => d.id);
+  }
+
   /**
    * After the suggested checks failed: one option per part linked to the suspected faults, or none when a part
    * is not the likely cause. Prices, stock and compatibility are filled in like any other analysis.
    */
   private async replacementOptions(previous: AiDiagnoseResponse, reply: AiDiagnoseResponse, known: {
-    code: string; name: string; fault_part_mappings: { categories: { code: string } }[];
+    code: string; name: string; parts: string[];
   }[], deviceKind?: string): Promise<AiDiagnoseResponse | null> {
     // The advice must still rest on approved documents.
-    const ids = previous.sources.map(s => s.id).filter(id => /^[0-9a-f-]{36}$/i.test(id));
-    const approved = new Set((await this.db.knowledge_chunks.findMany({
-      where: { id: { in: ids }, knowledge_documents: { status: 'approved', is_demo: false } }, select: { id: true },
-    })).map(c => c.id));
+    const approved = new Set(await this.approvedSources(previous.sources));
     const faults = previous.possibleFaults
       .map(f => ({ ...f, faultCode: f.faultCode ?? reply.topicFault ?? null, sourceIds: f.sourceIds.filter(id => approved.has(id)) }))
       .filter(f => f.sourceIds.length);
@@ -528,7 +580,7 @@ export class AiService {
     const names = new Map((await this.db.categories.findMany({ select: { code: true, name: true } })).map(c => [c.code, c.name]));
     const options = new Map<string, AiDiagnoseResponse['possibleFaults'][number]>();
     for (const fault of faults) {
-      const linked = known.find(k => k.code === fault.faultCode)?.fault_part_mappings.map(m => m.categories.code) ?? [];
+      const linked = known.find(k => k.code === fault.faultCode)?.parts ?? [];
       const usable = linked.filter(c => !ruledOut.includes(c) && !wrongDevice.includes(c));
       const named = fault.partCategoryCode;
       const parts = named && usable.includes(named) ? [named]
@@ -602,35 +654,38 @@ export class AiService {
     const analysis = await this.db.ai_analyses.findFirst({
       where: { id: analysisId, user_id: userId },
       include: {
-        device_models: { include: { brands: true, device_types: true } },
+        device_models: true,
         ai_conversations: { select: { device_description: true } },
-        analysis_sources: {
-          include: {
-            knowledge_chunks: { include: { knowledge_documents: { select: { code: true, title: true, source_url: true } } } },
-          },
-        },
       },
     });
     if (!analysis) throw new NotFoundException('Không tìm thấy kết quả phân tích AI');
 
-    const recRows = await this.db.ai_recommendations.findMany({
-      where: { analysis_id: analysis.id },
-      orderBy: { option_no: 'asc' },
-      include: {
-        faults: true,
-        categories: true,
-        product_compatibility: { select: { status: true, source_ref: true, requirements: true } },
-        products: { select: { id: true, sku: true, name: true, warranty_months: true, image_url: true,
-          seller_profiles: { select: { providers: { select: { is_demo: true } } } } } },
-      },
-    });
+    const options = recommendationsOf(analysis);
+    const productIds = options.flatMap(r => r.product_id ?? []);
+    const cited = (analysis.sources as { doc_id: string }[]).map(s => s.doc_id);
+    const [faultRows, categoryRows, fits, productRows, documents] = await Promise.all([
+      this.db.faults.findMany({ where: { id: { in: options.flatMap(r => r.fault_id ?? []) } } }),
+      this.db.categories.findMany({ where: { id: { in: options.flatMap(r => r.category_id ?? []) } } }),
+      this.db.product_compatibility.findMany({
+        where: { product_id: { in: productIds }, device_model_id: { in: options.flatMap(r => r.device_model_id ?? []) } },
+      }),
+      this.db.products.findMany({ where: { id: { in: productIds } }, select: {
+        id: true, sku: true, name: true, warranty_months: true, image_url: true, providers: { select: { is_demo: true } },
+      } }),
+      this.db.knowledge_documents.findMany({ where: { id: { in: cited } }, select: { id: true, code: true, title: true, source_url: true } }),
+    ]);
+    const recRows = options.map(r => ({
+      ...r, faults: faultRows.find(f => f.id === r.fault_id), categories: categoryRows.find(c => c.id === r.category_id),
+      products: productRows.find(p => p.id === r.product_id),
+      product_compatibility: fits.find(f => f.product_id === r.product_id && f.device_model_id === r.device_model_id),
+    }));
 
     const raw = analysis.result as Partial<AiDiagnoseResponse>;
     const recommendations = recRows.map(rec => {
-      const unitPrice = asMoney(rec.unit_price);
-      const laborMin = asMoney(rec.labor_min);
-      const laborMax = asMoney(rec.labor_max);
-      const fees = asMoney(rec.fees);
+      const unitPrice = rec.unit_price;
+      const laborMin = rec.labor_min;
+      const laborMax = rec.labor_max;
+      const fees = rec.fees;
       const verified = rec.product_compatibility?.status === 'verified' && rec.compatibility_status === 'verified';
       const rules = rec.product_compatibility?.requirements as { note?: string } | null;
       const partCost = unitPrice !== null ? unitPrice * rec.quantity : null;
@@ -653,8 +708,8 @@ export class AiService {
         } : null,
         quantity: rec.quantity,
         unitPrice: verified ? unitPrice : null,
-        priceAsOf: rec.price_as_of,
-        availableStock: rec.available_stock,
+        priceAsOf: rec.price_as_of ?? null,
+        availableStock: rec.available_stock ?? null,
         serviceOptions: rec.categories ? raw.serviceRates?.[rec.categories.code] ?? [] : [],
         laborEstimateMin: laborMin,
         laborEstimateMax: laborMax,
@@ -662,15 +717,15 @@ export class AiService {
         totalEstimateMin,
         totalEstimateMax,
         priceNote: !verified || unitPrice === null ? 'Cần báo giá hoặc xác minh model trước khi đặt linh kiện'
-          : rec.products?.seller_profiles.providers.is_demo ? 'Giá mẫu phục vụ đồ án' : null,
+          : rec.products?.providers.is_demo ? 'Giá mẫu phục vụ đồ án' : null,
         advice: rec.advice,
       };
     });
 
     const deviceLabel = analysis.device_models
-      ? `${analysis.device_models.brands.name} ${analysis.device_models.model}`
+      ? `${analysis.device_models.brand} ${analysis.device_models.model}`
       : analysis.ai_conversations.device_description || raw.deviceModel || null;
-    const laptop = analysis.device_models ? analysis.device_models.device_types.code === 'laptop'
+    const laptop = analysis.device_models ? analysis.device_models.device_type === 'laptop'
       : !/^PC(?:$| · )/i.test(deviceLabel ?? '') && (!!raw.hardwareHints?.laptop ||
         /laptop|notebook|thinkpad|macbook|asus tuf|xps|latitude|inspiron|vivobook|ideapad|pavilion|aspire|legion|nitro/i.test(deviceLabel ?? ''));
     const checks: Record<string, string[]> = {
@@ -725,8 +780,8 @@ export class AiService {
             p.price, p.id) AS pos
         FROM catalog p
         LEFT JOIN product_compatibility fit ON fit.product_id=p.id AND fit.device_model_id=${analysis.device_model_id}::uuid
-        LEFT JOIN product_specifications scope ON scope.product_id=p.id AND scope.name='Thiết bị'
-        LEFT JOIN product_specifications family ON family.product_id=p.id AND family.name='Dòng máy'
+        CROSS JOIN LATERAL (SELECT p.specifications->>'Thiết bị' AS value) scope
+        CROSS JOIN LATERAL (SELECT p.specifications->>'Dòng máy' AS value) family
         WHERE p.available>0 AND p.price>0 AND p.category_code=ANY(${categories}::text[])
           AND fit.status IS DISTINCT FROM 'incompatible'
           AND (scope.value IS NULL OR scope.value=${scope})
@@ -750,8 +805,7 @@ export class AiService {
           AND (p.category_code <> 'HDD' OR NOT ${laptop} OR p.name LIKE '%2.5"%')
           AND (p.category_code <> 'SSD' OR ${storage}::text IS NULL OR strpos(upper(p.name),${storage}::text)>0)
           AND (p.category_code <> 'RAM' OR (NOT ${fixedMemory} AND
-            (p.name ~* 'SO[- ]?DIMM' OR EXISTS (SELECT FROM product_specifications s
-              WHERE s.product_id=p.id AND s.name='Form Factor' AND s.value='SO-DIMM')) = ${laptop}
+            (p.name ~* 'SO[- ]?DIMM' OR p.specifications @> '{"Form Factor":"SO-DIMM"}') = ${laptop}
             AND (${memoryType}::text IS NULL OR strpos(upper(p.name),${memoryType}::text)>0)))
       )
       SELECT id,name,sku,"imageUrl",price,"categoryCode","isDemo",description,available,"modelMatch",
@@ -792,12 +846,7 @@ export class AiService {
       disclaimer: analysis.disclaimer,
       recommendations,
       actionProposals,
-      sourceReferences: analysis.analysis_sources.map(s => ({
-        chunkId: s.chunk_id,
-        documentCode: s.knowledge_chunks.knowledge_documents.code,
-        title: s.knowledge_chunks.knowledge_documents.title,
-        sourceUrl: s.knowledge_chunks.knowledge_documents.source_url,
-      })),
+      sourceReferences: documents.map(d => ({ documentId: d.id, documentCode: d.code, title: d.title, sourceUrl: d.source_url })),
       createdAt: analysis.created_at,
     };
   }
@@ -806,12 +855,10 @@ export class AiService {
   async addRecommendationToCart(userId: string, analysisId: string, recommendationId: string) {
     const analysis = await this.db.ai_analyses.findFirst({
       where: { id: analysisId, user_id: userId },
-      select: { id: true },
+      select: { recommendations: true },
     });
     if (!analysis) throw new NotFoundException('Không tìm thấy kết quả phân tích AI');
-    const rec = await this.db.ai_recommendations.findFirst({
-      where: { id: recommendationId, analysis_id: analysisId },
-    });
+    const rec = recommendationsOf(analysis).find(r => r.id === recommendationId);
     if (!rec) throw new NotFoundException('Không tìm thấy phương án đề xuất');
     if (!rec.product_id || rec.compatibility_status !== 'verified') {
       throw new ConflictException('Phương án này chưa có linh kiện được xác minh tương thích để thêm vào giỏ');
@@ -832,19 +879,19 @@ export class AiService {
       where: { id: analysisId, user_id: userId },
       include: {
         ai_conversations: { include: { ai_messages: { orderBy: { created_at: 'asc' } } } },
-        device_models: { include: { brands: true } },
+        device_models: true,
       },
     });
     if (!analysis) throw new NotFoundException('Không tìm thấy kết quả phân tích AI');
     const raw = analysis.result as Partial<AiDiagnoseResponse>;
     const deviceDescription = analysis.device_models
-      ? `${analysis.device_models.brands.name} ${analysis.device_models.model}`
+      ? `${analysis.device_models.brand} ${analysis.device_models.model}`
       : (analysis.ai_conversations.device_description || raw.deviceModel || 'Thiết bị cần kiểm tra');
     // Technicians need the customer's own words, not only the title of the matched document.
     const history = analysis.ai_conversations.ai_messages.filter(m => m.created_at <= analysis.created_at);
     const reported = history
       .filter((m, i) => m.sender === 'user'
-        && !(history[i + 1]?.sender === 'assistant' && history[i + 1].content.startsWith(SHOP_PREFIX)))
+        && !(history[i + 1]?.sender === 'assistant' && isSideTurn(history[i + 1].content)))
       .map(m => withoutContacts(m.content.replace(/^Trả lời "([\s\S]*?)":\s*/, '$1 → ').trim()));
     const finding = raw.unresolved ? 'Khách đã tự kiểm tra nhưng chưa khắc phục được. Nghi ngờ: ' + (raw.suspected || 'chưa rõ').slice(0, 400)
       : 'Gợi ý AI: ' + (raw.symptoms?.length ? raw.symptoms.join('; ') : raw.summary || 'cần kiểm tra trực tiếp').slice(0, 400);

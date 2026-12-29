@@ -6,44 +6,25 @@ import { Button } from '@/components/ui/button'
 import { ConfirmAction } from '@/components/ui/ConfirmAction'
 import { Message } from '@/components/ui/Field'
 import { RefundForm } from '@/components/shop/RefundForm'
-import { AdminPanel, EmptyState, FilterChips, formatDateTime, StatusBadge } from '@/pages/admin/components/AdminPrimitives'
+import { Panel, EmptyState, FilterChips, formatDateTime, StatusBadge } from '@/components/portal/Primitives'
+import { cashDueOf, inGroup, NEXT_STEP, type OrderFilter, type SellerOrder } from '@/pages/staff/order-flow'
 
-export type SellerOrder = {
-  id: string; providerId: string; repairOrderId: string | null; status: string; createdAt: string; returnNote: string | null
-  total: number; shippingFee: number; discount: number
-  address: { recipient: string; phone: string; address: string }
-  payment: { id: string; method: string; status: string } | null
-  items: { id: string; sku: string; name: string; price: number; quantity: number; warrantyMonths: number }[]
-}
-
-type Filter = 'todo' | 'shipping' | 'returns' | 'all'
-const GROUPS: Record<Exclude<Filter, 'all'>, string[]> = {
-  todo: ['pending', 'confirmed', 'processing', 'delivery_failed'], shipping: ['shipping', 'delivered'], returns: ['return_requested', 'returned'],
-}
-const NEXT: Record<string, [string, string]> = {
-  pending: ['confirmed', 'Xác nhận đơn'], confirmed: ['processing', 'Bắt đầu đóng gói'], processing: ['shipping', 'Giao cho vận chuyển'],
-  shipping: ['delivered', 'Đã giao tới khách'], delivery_failed: ['shipping', 'Giao lại'],
-}
-const HANDED_OVER = ['delivered', 'completed', 'return_requested', 'returned']
-const cashDueOf = (o: SellerOrder) => o.payment?.method === 'cod' && o.payment.status === 'unpaid' && HANDED_OVER.includes(o.status)
-// A finished order still needs work while its cash is not recorded.
-const inGroup = (o: SellerOrder, f: Exclude<Filter, 'all'>) => GROUPS[f].includes(o.status) || f === 'todo' && o.status === 'completed' && cashDueOf(o)
 const PAGE = 10
 
-export function ShopOrders({ orders, onChanged }: { orders: SellerOrder[]; onChanged: () => void }) {
-  const [filter, setFilter] = useState<Filter>('todo')
+export function OrdersSection({ orders, manager, onChanged }: { orders: SellerOrder[]; manager: boolean; onChanged: () => void }) {
+  const [filter, setFilter] = useState<OrderFilter>('todo')
   const [limit, setLimit] = useState(PAGE)
   const [open, setOpen] = useState('')
   const [refunding, setRefunding] = useState('')
   const [refusing, setRefusing] = useState('')
   const { busy, error, notice, run } = useAction()
-  const count = (f: Exclude<Filter, 'all'>) => orders.filter(o => inGroup(o, f)).length
+  const count = (f: Exclude<OrderFilter, 'all'>) => orders.filter(o => inGroup(o, f)).length
   const shown = useMemo(() => filter === 'all' ? orders : orders.filter(o => inGroup(o, filter)), [orders, filter])
 
   const act = async (work: () => Promise<unknown>, done: string) => { if (await run(work, done)) onChanged() }
   const move = (o: SellerOrder, status: string, done: string, reason?: string) => void act(() => call(`seller/orders/${o.id}/status`, 'POST', { status, reason }), done)
 
-  return <AdminPanel title="Đơn linh kiện" toolbar={<FilterChips value={filter} onChange={f => { setFilter(f); setLimit(PAGE) }} options={[
+  return <Panel title="Đơn linh kiện" toolbar={<FilterChips value={filter} onChange={f => { setFilter(f); setLimit(PAGE) }} options={[
     { value: 'todo', label: 'Cần xử lý', count: count('todo') }, { value: 'shipping', label: 'Đang giao, đã giao', count: count('shipping') },
     { value: 'returns', label: 'Trả hàng', count: count('returns') }, { value: 'all', label: 'Tất cả', count: orders.length },
   ]} />}>
@@ -55,7 +36,7 @@ export function ShopOrders({ orders, onChanged }: { orders: SellerOrder[]; onCha
           const online = o.payment?.method === 'vnpay_sandbox'
           // An online order is confirmed by the payment gateway, not by the shop.
           // A part fitted at the shop is never shipped: it closes when the customer accepts the work.
-          const step = o.status === 'pending' ? online ? undefined : NEXT.pending : o.repairOrderId ? undefined : NEXT[o.status]
+          const step = o.status === 'pending' ? online ? undefined : NEXT_STEP.pending : o.repairOrderId ? undefined : NEXT_STEP[o.status]
           const cashDue = cashDueOf(o)
           const expanded = open === o.id
           return <li key={o.id} className="px-5 py-4">
@@ -85,11 +66,12 @@ export function ShopOrders({ orders, onChanged }: { orders: SellerOrder[]; onCha
                   <strong className="shrink-0">{money(i.price * i.quantity)}</strong></li>)}</ul>
               </div>
               <div className="flex flex-wrap items-center gap-2">
-                {cashDue && <Button className="h-12 text-base" disabled={busy}
+                {cashDue && !manager && <p className="basis-full text-on-surface-variant">Khách trả {money(o.total)} tiền mặt. Quản lý sẽ ghi nhận khoản này.</p>}
+                {cashDue && manager && <Button className="h-12 text-base" disabled={busy}
                   onClick={() => void act(() => repairApi.confirmCash(o.payment!.id), 'Đã ghi nhận tiền mặt của đơn.')}>Đã thu {money(o.total)} tiền mặt</Button>}
                 {o.status === 'shipping' && <ConfirmAction label="Giao không thành công" confirmLabel="Xác nhận" busy={busy}
                   question="Khách không nhận được hàng? Bạn có thể giao lại hoặc hủy đơn sau đó." onConfirm={() => move(o, 'delivery_failed', 'Đã ghi nhận giao không thành công.')}/>}
-                {o.status === 'delivered' && <p className="basis-full text-on-surface-variant">Đơn hoàn tất khi khách xác nhận đã nhận hàng, hoặc tự hoàn tất sau 7 ngày nếu cửa hàng đã ghi nhận tiền.</p>}
+                {o.status === 'shipping' && <p className="basis-full text-on-surface-variant">Chỉ bấm đã giao khi khách đã nhận hàng. Đơn sẽ hoàn tất và phiếu bảo hành được cấp ngay.</p>}
                 {o.repairOrderId && o.status === 'confirmed' && <p className="basis-full text-on-surface-variant">Giữ linh kiện tại cửa hàng để lắp. Đơn tự hoàn tất khi khách nghiệm thu. Khách không đến thì hủy đơn, lịch hẹn hủy theo.</p>}
                 {o.status === 'return_requested' && <>
                   <ConfirmAction tone="default" label="Đã nhận lại hàng" confirmLabel="Xác nhận đã nhận" busy={busy}
@@ -98,7 +80,7 @@ export function ShopOrders({ orders, onChanged }: { orders: SellerOrder[]; onCha
                   {refusing !== o.id && <Button className="h-12 text-base text-error hover:bg-error-container hover:text-error" variant="ghost" disabled={busy}
                     onClick={() => setRefusing(o.id)}>Từ chối trả hàng</Button>}
                 </>}
-                {paid && ['confirmed', 'delivery_failed', 'returned'].includes(o.status) && refunding !== o.id
+                {manager && paid && ['confirmed', 'delivery_failed', 'returned'].includes(o.status) && refunding !== o.id
                   && <Button className="h-12 text-base" variant="outline" onClick={() => setRefunding(o.id)}>Hoàn tiền</Button>}
                 {['pending', 'confirmed', 'delivery_failed'].includes(o.status) && !paid && <ConfirmAction label="Hủy đơn" confirmLabel="Xác nhận hủy" busy={busy}
                   question="Hủy đơn này? Hàng đang giữ sẽ trở lại kho." onConfirm={() => move(o, 'cancelled', 'Đã hủy đơn.')}/>}
@@ -120,5 +102,5 @@ export function ShopOrders({ orders, onChanged }: { orders: SellerOrder[]; onCha
         })}
       </ul>}
     {shown.length > limit && <div className="p-4 text-center"><Button variant="outline" className="h-11" onClick={() => setLimit(n => n + PAGE)}>Xem thêm đơn</Button></div>}
-  </AdminPanel>
+  </Panel>
 }

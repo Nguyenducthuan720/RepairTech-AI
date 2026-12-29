@@ -5,8 +5,8 @@ import { ApiError, catalogApi, money, partImageUrl } from '@/lib/shop-api'
 import type { Product } from '@/types/domain'
 import { Button } from '@/components/ui/button'
 import {
-  AdminAlert, AdminPanel, AdminSectionHeader, EmptyState, FilterChips, SkeletonRows, StatusBadge, partLabel,
-} from '@/pages/admin/components/AdminPrimitives'
+  Alert, Panel, SectionHeader, EmptyState, FilterChips, SkeletonRows, StatusBadge, partLabel,
+} from '@/components/portal/Primitives'
 
 type ProductTab = 'pending' | 'published'
 
@@ -70,15 +70,15 @@ export function ProductsSection({ refreshKey, onGlobalRefresh }: { refreshKey: n
 
   return (
     <div className="space-y-6">
-      <AdminSectionHeader
+      <SectionHeader
         title="Kiểm duyệt & Danh mục linh kiện"
         description="Rà soát sản phẩm mới/bản nháp trước khi mở bán và kiểm tra danh mục đang hiển thị ngoài cửa hàng."
       />
 
-      <AdminAlert kind="success" message={notice} />
-      <AdminAlert kind="error" message={err} />
+      <Alert kind="success" message={notice} />
+      <Alert kind="error" message={err} />
 
-      <AdminPanel
+      <Panel
         title={tab === 'pending' ? `Sản phẩm chờ duyệt & nháp (${pendingRows.length})` : `Danh mục đang mở bán (${publishedTotal.toLocaleString('vi-VN')} sản phẩm)`}
         toolbar={
           <>
@@ -115,8 +115,8 @@ export function ProductsSection({ refreshKey, onGlobalRefresh }: { refreshKey: n
               hint="Tất cả linh kiện hợp lệ đã được xử lý hoặc không khớp từ khóa tìm kiếm."
             />
           ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-sm border-collapse">
+            <div className="relative overflow-x-auto">
+              <table className="admin-table w-full text-sm border-collapse">
                 <thead>
                   <tr className="bg-surface-container-low text-left text-xs text-on-surface-variant border-b border-outline-variant">
                     <th className="py-2.5 px-5 font-semibold">Linh kiện</th>
@@ -143,18 +143,18 @@ export function ProductsSection({ refreshKey, onGlobalRefresh }: { refreshKey: n
                           </div>
                         </div>
                       </td>
-                      <td className="py-3 px-4 whitespace-nowrap text-xs">
+                      <td data-label="Nhóm · Hãng" className="py-3 px-4 whitespace-nowrap text-xs">
                         <span className="font-semibold text-primary">{partLabel(p.category)}</span>
                         <span className="text-on-surface-variant"> · {p.brand}</span>
                       </td>
-                      <td className="py-3 px-4 text-xs">
+                      <td data-label="Nhà bán" className="py-3 px-4 text-xs">
                         <p className="font-medium text-on-surface">{p.seller}</p>
                         <p className="text-on-surface-variant">{p.sellerStatus}</p>
                       </td>
-                      <td className="py-3 px-4 text-right font-semibold tabular-nums whitespace-nowrap">
+                      <td data-label="Đơn giá" className="py-3 px-4 text-right font-semibold tabular-nums whitespace-nowrap">
                         {p.price ? money(p.price) : <span className="text-error text-xs">Chưa có giá</span>}
                       </td>
-                      <td className="py-3 px-4"><StatusBadge status={p.status} /></td>
+                      <td data-label="Trạng thái" className="py-3 px-4"><StatusBadge status={p.status} /></td>
                       <td className="py-3 px-5 text-right whitespace-nowrap">
                         <div className="inline-flex items-center gap-1.5">
                           <Button
@@ -179,8 +179,8 @@ export function ProductsSection({ refreshKey, onGlobalRefresh }: { refreshKey: n
         ) : publishedRows.length === 0 ? (
           <EmptyState title="Không tìm thấy linh kiện đang bán" hint="Thử tìm theo mã hàng hoặc tên dòng sản phẩm khác." />
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm border-collapse">
+          <div className="relative overflow-x-auto">
+            <table className="admin-table w-full text-sm border-collapse">
               <thead>
                 <tr className="bg-surface-container-low text-left text-xs text-on-surface-variant border-b border-outline-variant">
                   <th className="py-2.5 px-5 font-semibold">Linh kiện</th>
@@ -206,13 +206,13 @@ export function ProductsSection({ refreshKey, onGlobalRefresh }: { refreshKey: n
                         </div>
                       </div>
                     </td>
-                    <td className="py-2.5 px-4 text-xs whitespace-nowrap">
+                    <td data-label="Nhóm · Hãng" className="py-2.5 px-4 text-xs whitespace-nowrap">
                       <span className="font-semibold text-primary">{partLabel(p.categoryCode)}</span>
                       <span className="text-on-surface-variant"> · {p.brand}</span>
                     </td>
-                    <td className="py-2.5 px-4 text-xs text-on-surface-variant">{p.seller}</td>
-                    <td className="py-2.5 px-4 text-right font-semibold text-primary tabular-nums whitespace-nowrap">{money(p.price)}</td>
-                    <td className="py-2.5 px-5 text-right font-semibold tabular-nums">
+                    <td data-label="Nhà bán" className="py-2.5 px-4 text-xs text-on-surface-variant">{p.seller}</td>
+                    <td data-label="Đơn giá" className="py-2.5 px-4 text-right font-semibold text-primary tabular-nums whitespace-nowrap">{money(p.price)}</td>
+                    <td data-label="Tồn khả dụng" className="py-2.5 px-5 text-right font-semibold tabular-nums">
                       <span className={p.available <= 2 ? 'text-error' : 'text-on-surface'}>{p.available}</span>
                     </td>
                   </tr>
@@ -239,7 +239,7 @@ export function ProductsSection({ refreshKey, onGlobalRefresh }: { refreshKey: n
             </Button>
           </div>
         </div>
-      </AdminPanel>
+      </Panel>
     </div>
   )
 }

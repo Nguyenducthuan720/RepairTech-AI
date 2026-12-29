@@ -112,20 +112,16 @@ def ensure_user(db, email: str, full_name: str, phone: str, role_codes: list[str
                 (email, DEV_PASSWORD_HASH, full_name, phone),
             ).fetchone()[0]
         )
-    for code in role_codes:
-        db.execute(
-            """
-            INSERT INTO user_roles(user_id, role_id)
-            SELECT %s, id FROM roles WHERE code = %s
-            ON CONFLICT (user_id, role_id) DO NOTHING
-            """,
-            (uid, code),
-        )
+    db.execute(
+        "UPDATE users SET roles = ARRAY(SELECT DISTINCT unnest(roles || %s::text[]) ORDER BY 1) WHERE id=%s", (role_codes, uid)
+    )
     return uid
 
 
 def apply_seed(db) -> dict:
-    admin_id = ensure_user(db, "admin@repairtech.vn", "Quản trị viên RepairTech AI", "0909000001", ["admin", "customer"])
+    # The admin account may use a real address by now. Never add a second one beside it.
+    admin = db.execute("SELECT id FROM users WHERE 'admin' = ANY(roles) ORDER BY created_at LIMIT 1").fetchone()
+    admin_id = str(admin[0]) if admin else ensure_user(db, "admin@repairtech.vn", "Quản trị viên RepairTech AI", "0909000001", ["admin", "customer"])
     cats = dict(db.execute("SELECT code, id FROM categories").fetchall())
 
     created_providers = 0
@@ -161,23 +157,14 @@ def apply_seed(db) -> dict:
                 )
                 created_providers += 1
 
-        # Seller + service profiles
+        # Sells parts and repairs devices
         db.execute(
             """
-            INSERT INTO seller_profiles(provider_id, return_policy)
-            VALUES (%s, 'Đổi mới 1 đổi 1 trong 7 ngày nếu lỗi kỹ thuật; bảo hành linh kiện từ 6–36 tháng theo hãng.')
-            ON CONFLICT (provider_id) DO UPDATE SET return_policy = EXCLUDED.return_policy
+            UPDATE providers SET is_seller=true, is_service=true, specialties=%s, opening_hours=%s::jsonb,
+                return_policy='Đổi mới 1 đổi 1 trong 7 ngày nếu lỗi kỹ thuật; bảo hành linh kiện từ 6–36 tháng theo hãng.'
+            WHERE id=%s
             """,
-            (pid,),
-        )
-        db.execute(
-            """
-            INSERT INTO service_profiles(provider_id, specialties, opening_hours)
-            VALUES (%s, %s, %s::jsonb)
-            ON CONFLICT (provider_id) DO UPDATE
-            SET specialties = EXCLUDED.specialties, opening_hours = EXCLUDED.opening_hours
-            """,
-            (pid, st["specialties"], json.dumps(st["opening_hours"], ensure_ascii=False)),
+            (st["specialties"], json.dumps(st["opening_hours"], ensure_ascii=False), pid),
         )
 
         # Owner member
@@ -195,27 +182,19 @@ def apply_seed(db) -> dict:
         # Active technician
         tech_email, tech_name, tech_phone, tech_skills = st["tech"]
         tech_uid = ensure_user(db, tech_email, tech_name, tech_phone, ["technician", "customer"])
+        created_techs += not db.execute(
+            "SELECT 1 FROM provider_members WHERE provider_id=%s AND user_id=%s AND technician_active IS NOT NULL", (pid, tech_uid)
+        ).fetchone()
         db.execute(
             """
-            INSERT INTO provider_members(provider_id, user_id, member_role, active)
-            VALUES (%s, %s, 'staff', true)
-            ON CONFLICT (provider_id, user_id) DO UPDATE SET member_role='staff', active=true
+            INSERT INTO provider_members(provider_id, user_id, member_role, active, technician_id, technician_active, skills)
+            VALUES (%s, %s, 'staff', true, gen_random_uuid(), true, %s)
+            ON CONFLICT (provider_id, user_id) DO UPDATE
+            SET member_role='staff', active=true, technician_active=true, skills=EXCLUDED.skills,
+                technician_id=coalesce(provider_members.technician_id, EXCLUDED.technician_id)
             """,
-            (pid, tech_uid),
+            (pid, tech_uid, tech_skills),
         )
-        existing_tech = db.execute(
-            "SELECT id FROM technicians WHERE provider_id=%s AND user_id=%s", (pid, tech_uid)
-        ).fetchone()
-        if not existing_tech:
-            db.execute(
-                "INSERT INTO technicians(provider_id, user_id, active, skills) VALUES (%s, %s, true, %s)",
-                (pid, tech_uid, tech_skills),
-            )
-            created_techs += 1
-        else:
-            db.execute(
-                "UPDATE technicians SET active=true, skills=%s WHERE id=%s", (tech_skills, existing_tech[0])
-            )
 
         # Store-specific approved service tariffs (17 rows per store)
         for cat_code, svc_name, base_min, base_max, base_insp in BASE_TARIFFS:
@@ -255,7 +234,7 @@ def apply_seed(db) -> dict:
         """
         SELECT
             (SELECT count(*) FROM providers WHERE status='verified') AS verified_providers,
-            (SELECT count(*) FROM technicians WHERE active=true) AS active_technicians,
+            (SELECT count(*) FROM provider_members WHERE technician_active) AS active_technicians,
             (SELECT count(*) FROM service_prices WHERE approved_at IS NOT NULL) AS approved_tariffs
         """
     ).fetchone()

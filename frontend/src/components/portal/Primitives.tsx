@@ -101,7 +101,7 @@ export function StatusBadge({ status, label }: { status: string; label?: string 
   )
 }
 
-export function AdminSectionHeader({
+export function SectionHeader({
   title,
   description,
   actions,
@@ -121,7 +121,7 @@ export function AdminSectionHeader({
   )
 }
 
-export function AdminPanel({
+export function Panel({
   title,
   subtitle,
   toolbar,
@@ -189,7 +189,7 @@ export function FilterChips<T extends string>({
   )
 }
 
-export function AdminAlert({ kind, message }: { kind: 'success' | 'error'; message: string }) {
+export function Alert({ kind, message }: { kind: 'success' | 'error'; message: string }) {
   if (!message) return null
   return (
     <p

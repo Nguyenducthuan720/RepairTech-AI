@@ -5,8 +5,9 @@ import { claimLabels, coverText, outcomeLabels, showDay } from '@/lib/warranty'
 import { useAction } from '@/hooks/useAction'
 import { Button } from '@/components/ui/button'
 import { Message } from '@/components/ui/Field'
+import { ClaimBadge } from '@/components/tracking/ClaimBadge'
 import { ClaimSteps } from '@/components/tracking/ClaimSteps'
-import { AdminPanel, EmptyState, FilterChips, SkeletonRows, StatusBadge } from '@/pages/admin/components/AdminPrimitives'
+import { Panel, EmptyState, FilterChips, SkeletonRows, StatusBadge } from '@/components/portal/Primitives'
 
 type Step = { status: ClaimAnswer['status']; label: string; note: string; due?: boolean; outcome?: boolean }
 const NEXT: Record<string, Step[]> = {
@@ -21,14 +22,7 @@ const NEXT: Record<string, Step[]> = {
   ready: [{ status: 'resolved', label: 'Khách đã nhận lại', note: 'Ghi chú khi giao lại cho khách' }],
 }
 const today = () => new Date(Date.now() + 7 * 3600_000).toISOString().slice(0, 10)
-const TONE: Record<string, string> = { ready: 'verified' }
-
-export const ClaimBadge = ({ claim }: { claim: WarrantyClaim }) => <>
-  <StatusBadge status={TONE[claim.status] ?? claim.status} label={claim.status === 'ready' ? 'Chờ khách nhận' : claimLabels[claim.status]}/>
-  {claim.late && <StatusBadge status="rejected" label={claim.status === 'pending' ? 'Chờ quá 2 ngày' : 'Quá ngày hẹn'}/>}
-</>
-
-export function WarrantyClaims({ providerId, onChanged }: { providerId: string; onChanged: () => void }) {
+export function WarrantySection({ providerId, onChanged }: { providerId: string; onChanged: () => void }) {
   const [claims, setClaims] = useState<WarrantyClaim[]>()
   const [step, setStep] = useState<Step & { id: string }>()
   const [filter, setFilter] = useState<'open' | 'all'>('open')
@@ -40,7 +34,7 @@ export function WarrantyClaims({ providerId, onChanged }: { providerId: string; 
 
   return <div className="grid gap-5">
     <Message error={error} notice={notice}/>
-    <AdminPanel title="Yêu cầu bảo hành" subtitle="Khách nhận được thông báo sau mỗi lần cập nhật"
+    <Panel title="Yêu cầu bảo hành" subtitle="Khách nhận được thông báo sau mỗi lần cập nhật"
       toolbar={claims && <FilterChips value={filter} onChange={setFilter} options={[
         { value: 'open', label: 'Cần xử lý', count: open.length }, { value: 'all', label: 'Tất cả', count: claims.length }]}/>}>
       {!claims ? !error && <SkeletonRows rows={4}/> : !shown.length ? <EmptyState title="Không có yêu cầu cần xử lý" hint="Yêu cầu khách gửi từ phiếu bảo hành sẽ hiện ở đây."/>
@@ -73,7 +67,7 @@ export function WarrantyClaims({ providerId, onChanged }: { providerId: string; 
               <Button type="button" variant="ghost" className="h-11" onClick={() => setStep(undefined)}>Quay lại</Button></div>
           </form>}
         </li>)}</ul>}
-    </AdminPanel>
+    </Panel>
     <IssuedList providerId={providerId}/>
   </div>
 }
@@ -86,6 +80,8 @@ function IssuedList({ providerId }: { providerId: string }) {
   const [query, setQuery] = useState('')
   const [page, setPage] = useState(1)
   const [error, setError] = useState('')
+  const [editing, setEditing] = useState('')
+  const [version, setVersion] = useState(0)
   useEffect(() => {
     let active = true
     const timer = setTimeout(() => {
@@ -96,16 +92,16 @@ function IssuedList({ providerId }: { providerId: string }) {
         .catch(() => { if (active) setError('Không tải được danh sách phiếu bảo hành.') })
     }, 250)
     return () => { active = false; clearTimeout(timer) }
-  }, [providerId, query, state, page])
+  }, [providerId, query, state, page, version])
   const pages = Math.max(1, Math.ceil((data?.total ?? 0) / (data?.pageSize ?? 1)))
 
-  return <AdminPanel title="Phiếu bảo hành đã cấp" subtitle="Tra khi khách mang hàng tới quầy"
+  return <Panel title="Phiếu bảo hành đã cấp" subtitle="Tra khi khách mang hàng tới quầy"
     toolbar={data && <FilterChips value={state} onChange={v => { setState(v); setPage(1) }} options={[
       { value: '', label: 'Tất cả', count: data.counts.all }, { value: 'active', label: 'Còn hạn', count: data.counts.active },
       { value: 'expiring', label: 'Hết hạn trong 30 ngày', count: data.counts.expiring }, { value: 'expired', label: 'Đã hết hạn', count: data.counts.expired }]}/>}>
     <label className="relative block px-5 py-4">
       <Search size={19} className="absolute left-9 top-1/2 -translate-y-1/2 text-on-surface-variant" aria-hidden="true"/>
-      <input type="search" aria-label="Tìm phiếu bảo hành" placeholder="Mã phiếu, tên khách, số điện thoại hoặc sản phẩm" maxLength={100}
+      <input type="search" aria-label="Tìm phiếu bảo hành" placeholder="Mã phiếu, sê-ri, tên khách, số điện thoại hoặc sản phẩm" maxLength={100}
         className="shop-input pl-11" value={query} onChange={e => { setQuery(e.target.value); setPage(1) }}/>
     </label>
     {error ? <div className="px-5 pb-5"><Message error={error}/></div> : !data ? <SkeletonRows rows={4}/> : !data.items.length
@@ -115,6 +111,15 @@ function IssuedList({ providerId }: { providerId: string }) {
           <p className="font-semibold">{w.subject}</p>
           <p className="mt-0.5 text-sm text-on-surface-variant">{w.code} · {w.customerName}{w.customerPhone && ' · ' + w.customerPhone}</p>
           <p className="mt-0.5 text-sm text-on-surface-variant">{showDay(w.startsAt)} đến {showDay(w.endsAt)}{w.claims > 0 && ` · Đã bảo hành ${w.claims} lần`}</p>
+          {editing === w.id ? <form className="mt-2 flex flex-wrap gap-2" onSubmit={e => {
+            e.preventDefault()
+            sellerApi.setSerial(providerId, w.id, String(new FormData(e.currentTarget).get('serial')).trim())
+              .then(() => { setEditing(''); setVersion(v => v + 1) }).catch(() => setError('Chưa lưu được số sê-ri. Hãy thử lại.'))
+          }}><input name="serial" autoFocus required defaultValue={w.serialNumber ?? ''} aria-label="Số sê-ri hoặc IMEI" maxLength={40}
+              pattern="\s*[A-Za-z0-9][A-Za-z0-9 \-]{3,38}[A-Za-z0-9]\s*" title="5 đến 40 chữ, số" className="shop-input min-w-0 flex-1 basis-48"/>
+            <Button className="h-12">Lưu</Button><Button type="button" variant="ghost" className="h-12" onClick={() => setEditing('')}>Đóng</Button></form>
+            : <button type="button" className="min-h-11 text-sm font-semibold text-primary underline underline-offset-4" onClick={() => setEditing(w.id)}>
+              {w.serialNumber ? `S/N ${w.serialNumber}` : 'Ghi số sê-ri'}</button>}
         </div>
         <StatusBadge status={w.active ? 'active' : 'expired'} label={coverText(w.endsAt)}/>
       </li>)}</ul>}
@@ -123,5 +128,5 @@ function IssuedList({ providerId }: { providerId: string }) {
       <span className="tabular-nums">{page}/{pages}</span>
       <Button variant="outline" className="h-11" disabled={page >= pages} onClick={() => setPage(p => p + 1)}>Sau</Button>
     </div>}
-  </AdminPanel>
+  </Panel>
 }

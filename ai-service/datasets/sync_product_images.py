@@ -71,23 +71,10 @@ def main():
             db.execute(
                 """
                 UPDATE products p
-                SET image_url = s.new_url
+                SET image_url = s.new_url,
+                    specifications = p.specifications || jsonb_build_object('URL ảnh gốc', s.orig_url, 'Ảnh', s.img_label)
                 FROM img_sync s
                 WHERE p.id = s.id
-                """
-            )
-            db.execute(
-                """
-                INSERT INTO product_specifications(product_id, name, value)
-                SELECT s.id, 'URL ảnh gốc', s.orig_url FROM img_sync s
-                ON CONFLICT (product_id, name) DO UPDATE SET value = EXCLUDED.value
-                """
-            )
-            db.execute(
-                """
-                INSERT INTO product_specifications(product_id, name, value)
-                SELECT s.id, 'Ảnh', s.img_label FROM img_sync s
-                ON CONFLICT (product_id, name) DO UPDATE SET value = EXCLUDED.value
                 """
             )
 

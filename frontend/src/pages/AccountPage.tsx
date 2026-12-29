@@ -3,6 +3,7 @@ import { Bell, Heart, LogIn, LogOut, MapPin, Store, UserRound } from 'lucide-rea
 import { accountApi, type Address, type Membership, type Notice } from '@/lib/shop-api'
 import type { ShopController } from '@/hooks/useShop'
 import type { PageRoute, Product } from '@/types/domain'
+import { useCurrentInView } from '@/hooks/useCurrentInView'
 import { useAction } from '@/hooks/useAction'
 import { Button } from '@/components/ui/button'
 import { useFavorites } from '@/hooks/useFavorites'
@@ -30,6 +31,7 @@ export function AccountPage({ shop, tab, onTab, onNavigate, onSelectProduct }: {
   onSelectProduct?: (product: Product) => void
 }) {
   const current: Tab = TABS.find(t => t.id === tab)?.id ?? 'ho-so'
+  const tabRow = useCurrentInView<HTMLElement>(current + Boolean(shop.profile))
   if (!shop.ready) return <div className="shop-page" role="status">Đang tải tài khoản…</div>
   if (!shop.profile) return <div className="shop-page">
     <section className="shop-sheet text-center py-14">
@@ -42,7 +44,7 @@ export function AccountPage({ shop, tab, onTab, onNavigate, onSelectProduct }: {
     <div className="shop-page">
       <h1 className="shop-title">Tài khoản</h1>
       <div className="mt-6 grid lg:grid-cols-[230px_minmax(0,1fr)] gap-6 items-start">
-        <nav aria-label="Mục tài khoản" className="flex lg:flex-col gap-1 overflow-x-auto">
+        <nav ref={tabRow} aria-label="Mục tài khoản" className="flex lg:flex-col gap-1 overflow-x-auto">
           {TABS.map(({ id, label, icon: Icon }) => <button key={id} type="button" aria-current={id === current ? 'page' : undefined} onClick={() => onTab(id)}
             className="flex items-center gap-3 px-4 h-12 rounded-lg font-medium whitespace-nowrap text-on-surface-variant hover:bg-surface-container-low aria-[current=page]:bg-primary aria-[current=page]:text-white">
             <Icon size={19} aria-hidden="true" />{label}</button>)}

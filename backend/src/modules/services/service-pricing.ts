@@ -36,20 +36,20 @@ export async function serviceRates(db: Prisma.TransactionClient, options: {
   const rows = await db.service_prices.findMany({
     where: {
       approved_at: { not: null },
-      service_profiles: { providers: { status: 'verified', id: options.providerId } },
+      providers: { status: 'verified', id: options.providerId },
       ...(options.assembly ? {
         OR: ASSEMBLY_TERMS.map(term => ({ service_name: { contains: term, mode: 'insensitive' as const } })),
       } : { categories: { code: { in: options.categories ?? [] } } }),
     },
     include: {
       categories: { select: { code: true } },
-      service_profiles: { select: { providers: { select: { id: true, name: true, is_demo: true, city: true } } } },
+      providers: { select: { id: true, name: true, is_demo: true, city: true } },
     },
   });
   const city = options.city?.trim() ? cityKey(options.city) : '';
   const offers: Record<string, ServiceRate[]> = Object.create(null);
   for (const row of rows) {
-    const provider = row.service_profiles.providers;
+    const provider = row.providers;
     if (city && cityKey(provider.city) !== city) continue;
     if (!supportsDevice(row.service_name, options.device)) continue;
     const code = options.assembly ? 'PC_BUILD' : row.categories?.code;

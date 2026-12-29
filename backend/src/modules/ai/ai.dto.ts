@@ -12,6 +12,11 @@ export class PreviewDto {
   symptoms!: string;
 }
 
+export class HelpDto {
+  @ApiProperty({ example: 'Quy trình đặt hàng thế nào?' }) @IsString() @Length(2, 4000) @Matches(/\S/)
+  content!: string;
+}
+
 export class CreateConversationDto {
   @ApiPropertyOptional() @IsOptional() @IsUUID()
   deviceModelId?: string;

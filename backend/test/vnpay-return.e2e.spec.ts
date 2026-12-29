@@ -26,8 +26,7 @@ describe('VNPay return address', () => {
     const password = randomUUID();
     const { body } = await api().post('/api/v1/auth/register').send({ email, password, fullName }).expect(201);
     if (role) {
-      const { id } = await db.roles.findUniqueOrThrow({ where: { code: role } });
-      await db.user_roles.create({ data: { user_id: body.id, role_id: id } });
+      await db.users.update({ where: { id: body.id }, data: { roles: ['customer', role] } });
     }
     const login = await api().post('/api/v1/auth/login').send({ email, password }).expect(200);
     return { id: body.id, email, auth: { Authorization: `Bearer ${login.body.accessToken}` } };
@@ -53,9 +52,8 @@ describe('VNPay return address', () => {
     }).expect(201)).body.id;
     await api().post(`/api/v1/admin/providers/${shop}/verify`).set(admin.auth).expect(200);
     const category = await db.categories.findFirstOrThrow({ where: { code: 'SSD' } });
-    const brand = await db.brands.findFirstOrThrow();
     productId = (await api().post('/api/v1/products').set(owner.auth).send({
-      providerId: shop, categoryId: category.id, brandId: brand.id, sku: 'VP-' + randomUUID().slice(0, 8),
+      providerId: shop, categoryId: category.id, brand: 'QA', sku: 'VP-' + randomUUID().slice(0, 8),
       name: 'SSD vnpay', description: 'SSD', price: 500000, warrantyMonths: 12, status: 'pending',
     }).expect(201)).body.id;
     await api().post(`/api/v1/admin/products/${productId}/approve`).set(admin.auth).expect(200);

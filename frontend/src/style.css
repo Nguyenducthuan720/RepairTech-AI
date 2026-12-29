@@ -154,3 +154,25 @@
   html { scroll-behavior: auto; }
   *, *::before, *::after { animation-duration: 1ms !important; transition-duration: 1ms !important; }
 }
+
+/* iOS zooms the page when a focused field has text under 16px. */
+@media (width < 64rem) {
+  :is(input, select, textarea) { font-size: 1rem; }
+}
+
+/* On a phone each admin table row becomes a card. Cells name themselves with data-label. */
+@media (width < 48rem) {
+  .admin-table, .admin-table :is(tbody, tr, td) { display: block; }
+  .admin-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .admin-table tr { padding: 0.875rem 1.25rem; }
+  .admin-table tr:has(> td[colspan]) { padding: 0; }
+  .admin-table td:not([colspan]) { padding: 0.25rem 0; max-width: none; text-align: left; white-space: normal; overflow-wrap: anywhere; }
+  .admin-table td[data-label] { position: relative; min-height: 1.75rem; padding-left: 7.5rem; }
+  .admin-table td[data-label]::before {
+    content: attr(data-label);
+    position: absolute; left: 0; width: 7rem;
+    font: 400 0.75rem/1.25rem var(--font-body);
+    color: var(--color-on-surface-variant);
+  }
+  .admin-table .truncate { max-width: none; white-space: normal; }
+}

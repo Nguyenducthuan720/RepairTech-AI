@@ -5,7 +5,7 @@ import { adminApi, type AdminFault } from '@/lib/admin-api'
 import type { Category } from '@/types/domain'
 import { Button } from '@/components/ui/button'
 import { Message } from '@/components/ui/Field'
-import { partLabel } from '@/pages/admin/components/AdminPrimitives'
+import { partLabel } from '@/components/portal/Primitives'
 
 /** Part groups the AI may suggest for one fault. */
 export function FaultParts({ fault, categories, onDone }: { fault: AdminFault; categories: Category[]; onDone: (notice: string) => void }) {

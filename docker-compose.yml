@@ -51,6 +51,8 @@ services:
       AI_INTERNAL_TOKEN: ${AI_INTERNAL_TOKEN:?Set AI_INTERNAL_TOKEN}
       VNPAY_TMN_CODE: ${VNPAY_TMN_CODE:-}
       VNPAY_HASH_SECRET: ${VNPAY_HASH_SECRET:-}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASS: ${SMTP_PASS:-}
       WEB_URL: ${DOCKER_WEB_URL:-http://localhost:${DOCKER_WEB_PORT:-8080}}
     volumes:
       - product_images:/app/images

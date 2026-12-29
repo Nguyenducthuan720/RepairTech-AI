@@ -11,9 +11,9 @@ const POSITIONS = { owner: 'Chủ cửa hàng', manager: 'Quản lý', staff: 'N
 export function UserAccess({ user, shops, onDone }: { user: AdminUser; shops: AdminProvider[]; onDone: (notice: string) => void }) {
   const action = useAction()
   const [shopId, setShopId] = useState('')
-  const [position, setPosition] = useState<'technician' | 'manager'>('technician')
+  const [position, setPosition] = useState<'technician' | 'staff' | 'manager'>('technician')
   const admin = user.roles.includes('admin')
-  const options = shops.filter(s => (position === 'manager' || s.isServiceProvider)
+  const options = shops.filter(s => (position !== 'technician' || s.isServiceProvider)
     && !user.shops.some(m => m.providerId === s.id && (m.position === 'owner' || m.position === position)))
   const chosen = options.find(s => s.id === shopId)
   const save = async (work: () => Promise<unknown>, notice: string) => { if (await action.run(work)) onDone(notice) }
@@ -37,10 +37,10 @@ export function UserAccess({ user, shops, onDone }: { user: AdminUser; shops: Ad
         }}>
           <label className="grid gap-1 font-medium">Vai trò
             <select value={position} onChange={e => setPosition(e.target.value as typeof position)} className="h-11 rounded-lg border border-outline-variant bg-white px-3 font-normal">
-              <option value="technician">Kỹ thuật viên</option><option value="manager">Quản lý</option>
+              <option value="technician">Kỹ thuật viên</option><option value="staff">Nhân viên</option><option value="manager">Quản lý</option>
             </select></label>
-          <label className="grid min-w-0 flex-1 gap-1 font-medium">Cửa hàng
-            <select required value={chosen?.id ?? ''} onChange={e => setShopId(e.target.value)} className="h-11 w-full min-w-48 rounded-lg border border-outline-variant bg-white px-3 font-normal">
+          <label className="grid min-w-48 flex-1 gap-1 font-medium">Cửa hàng
+            <select required value={chosen?.id ?? ''} onChange={e => setShopId(e.target.value)} className="h-11 w-full min-w-0 rounded-lg border border-outline-variant bg-white px-3 font-normal">
               <option value="">Chọn cửa hàng</option>
               {options.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
             </select></label>

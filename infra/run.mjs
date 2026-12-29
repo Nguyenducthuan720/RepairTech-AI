@@ -167,7 +167,7 @@ const menu = [
   ['cap-nhat', 'Cập nhật Docker theo code và dữ liệu mới nhất (dữ liệu tạo trong Docker sẽ mất)'],
   ['tat', 'Tắt Docker'],
   ['trang-thai', 'Xem phần nào đang chạy'],
-  ['kiem-tra', 'Kiểm tra cấu hình VNPAY'],
+  ['kiem-tra', 'Kiểm tra cấu hình Gmail và VNPAY'],
 ]
 let command = process.argv[2]
 if (!command) {

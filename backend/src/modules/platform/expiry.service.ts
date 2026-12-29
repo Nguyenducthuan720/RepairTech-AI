@@ -3,7 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { PrismaService } from '../../prisma/prisma.module';
 import { lockSubject } from '../commerce/settlement';
 import { cancelPending } from '../commerce/orders.service';
-import { issueOrderWarranties, RETURN_DAYS } from '../commerce/seller-orders.service';
+import { completeDelivery } from '../commerce/seller-orders.service';
 import { NotificationsService } from '../notifications/notifications.module';
 import { nextOpening, openMinutesBetween, shopHours, vietnamTime } from '../repair/booking-window';
 import { InventoryGateway } from './inventory.gateway';
@@ -36,12 +36,11 @@ export class ExpiryService implements OnModuleInit, OnModuleDestroy {
         SELECT o.id, o.checkout_group_id AS group_id FROM orders o
         WHERE o.status='pending'
           AND (o.repair_order_id IS NULL OR EXISTS (
-            SELECT FROM repair_orders ro JOIN appointments a ON a.id=ro.appointment_id
-            WHERE ro.id=o.repair_order_id AND a.status='scheduled'))
+            SELECT FROM repair_orders ro WHERE ro.id=o.repair_order_id AND ro.visit_status='scheduled'))
           AND NOT EXISTS (SELECT FROM payments p WHERE p.checkout_group_id=o.checkout_group_id
             AND p.status IN ('paid','refund_pending','refunded'))
-          AND EXISTS (SELECT FROM order_items i JOIN stock_reservations r ON r.order_item_id=i.id
-            WHERE i.order_id=o.id AND r.status IN ('held','expired') AND r.expires_at<=now())
+          AND EXISTS (SELECT FROM order_items i
+            WHERE i.order_id=o.id AND i.hold_status IN ('held','expired') AND i.hold_expires_at<=now())
         ORDER BY o.checkout_group_id, o.id`;
       let cancelled = 0;
       for (const order of pending) {
@@ -69,18 +68,16 @@ export class ExpiryService implements OnModuleInit, OnModuleDestroy {
         id: string; customer_id: string; provider_id: string; created_at: Date; shop: string;
         opening_hours: unknown; expires_at: Date; reminded: boolean;
       }[]>`
-        SELECT o.id, o.customer_id, o.provider_id, o.created_at, p.name AS shop, sp.opening_hours,
-          min(r.expires_at) AS expires_at,
+        SELECT o.id, o.customer_id, o.provider_id, o.created_at, p.name AS shop, p.opening_hours,
+          min(i.hold_expires_at) AS expires_at,
           EXISTS (SELECT FROM notifications n WHERE n.resource_id=o.id AND n.kind='order_reminder') AS reminded
         FROM orders o JOIN providers p ON p.id=o.provider_id
-        LEFT JOIN service_profiles sp ON sp.provider_id=p.id
-        JOIN order_items i ON i.order_id=o.id
-        JOIN stock_reservations r ON r.order_item_id=i.id AND r.status='held' AND r.expires_at>${now}
+        JOIN order_items i ON i.order_id=o.id AND i.hold_status='held' AND i.hold_expires_at>${now}
         WHERE o.status='pending'
           AND EXISTS (SELECT FROM payments pay WHERE pay.checkout_group_id=o.checkout_group_id
             AND pay.method='cod' AND pay.status='unpaid')
           AND NOT EXISTS (SELECT FROM notifications n WHERE n.resource_id=o.id AND n.kind='order_overdue')
-        GROUP BY o.id, p.id, sp.provider_id`;
+        GROUP BY o.id, p.id`;
       for (const order of waiting) {
         const hours = shopHours(order.opening_hours);
         if (nextOpening(now, hours) > now) continue;
@@ -119,7 +116,7 @@ export class ExpiryService implements OnModuleInit, OnModuleDestroy {
       }
       const stuck = await tx.$queryRaw<{ id: string; warranty_id: string; provider_id: string; shop: string; kind: string }[]>`
         SELECT r.id, r.warranty_id, p.id AS provider_id, p.name AS shop, k.kind
-        FROM warranty_requests r JOIN warranties w ON w.id=r.warranty_id
+        FROM claims r JOIN warranties w ON w.id=r.warranty_id
         LEFT JOIN order_items i ON i.id=w.order_item_id LEFT JOIN repair_orders s ON s.id=w.repair_order_id
         JOIN providers p ON p.id=coalesce(i.provider_id, s.provider_id)
         CROSS JOIN LATERAL (SELECT CASE r.status WHEN 'pending' THEN 'warranty_waiting' ELSE 'warranty_late' END AS kind) k
@@ -136,25 +133,14 @@ export class ExpiryService implements OnModuleInit, OnModuleDestroy {
     }, { timeout: 30000 });
   }
 
-  // The customer neither confirmed nor returned the goods in time, and the money is in (BR-042).
-  async completeDelivered(days = RETURN_DAYS) {
+  // Delivery completes an order at once. This closes any left over from when the customer had to confirm (BR-042).
+  async completeDelivered() {
     await this.db.$transaction(async tx => {
-      const due = await tx.$queryRaw<{ id: string; group_id: string }[]>`
-        SELECT o.id, o.checkout_group_id AS group_id FROM orders o
-        WHERE o.status='delivered'
-          AND EXISTS (SELECT FROM payments p WHERE p.checkout_group_id=o.checkout_group_id AND p.status='paid')
-          AND (SELECT max(l.created_at) FROM audit_logs l WHERE l.entity='orders' AND l.after_values->>'id'=o.id::text
-            AND l.after_values->>'status'='delivered' AND l.before_values->>'status' IS DISTINCT FROM 'delivered')
-            <= now() - make_interval(days => ${days}::int)
-        ORDER BY o.checkout_group_id, o.id`;
-      for (const { id, group_id } of due) {
-        await lockSubject(tx, group_id);
+      const due = await tx.orders.findMany({ where: { status: 'delivered' }, orderBy: [{ checkout_group_id: 'asc' }, { id: 'asc' }] });
+      for (const { id, checkout_group_id } of due) {
+        await lockSubject(tx, checkout_group_id);
         const order = await tx.orders.findUniqueOrThrow({ where: { id } });
-        if (order.status !== 'delivered') continue;
-        await tx.orders.update({ where: { id }, data: { status: 'completed' } });
-        await issueOrderWarranties(tx, id, order.customer_id);
-        await this.notifications.notify(order.customer_id, 'order_completed',
-          `Đơn hàng ${id.slice(0, 8)} tự hoàn tất sau ${RETURN_DAYS} ngày kể từ khi giao. Phiếu bảo hành đã được cấp (nếu có).`, id, tx);
+        if (order.status === 'delivered') await completeDelivery(tx, this.notifications, order);
       }
     }, { timeout: 30000 });
   }

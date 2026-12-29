@@ -1,11 +1,87 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import {
-  ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsDateString, IsIn, IsInt,
+  ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsDateString, IsIn, IsInt, IsLatitude, IsLongitude,
   IsOptional, IsString, IsUUID, Length, Matches, Max, Min, ValidateNested,
 } from 'class-validator';
 
-export class CreateRepairRequestDto {
+export const CUSTOMER_GROUPS = ['bought_elsewhere', 'out_of_warranty', 'on_site_care'] as const;
+export const SERIAL = /^\s*[A-Za-z0-9][A-Za-z0-9 -]{3,38}[A-Za-z0-9]\s*$/;
+const SERIAL_MESSAGE = { message: 'Số sê-ri hoặc IMEI gồm 5 đến 40 chữ, số' };
+
+export class PositionDto {
+  @ApiProperty() @IsLatitude()
+  latitude!: number;
+
+  @ApiProperty() @IsLongitude()
+  longitude!: number;
+}
+
+/** How a repair reaches the shop: who is asking, and whether the device or the technician travels (BR-078, BR-079). */
+export class RepairChannelDto {
+  @ApiPropertyOptional({ enum: CUSTOMER_GROUPS }) @IsOptional() @IsIn(CUSTOMER_GROUPS)
+  customerGroup?: typeof CUSTOMER_GROUPS[number];
+
+  @ApiPropertyOptional({ enum: ['at_store', 'on_site'], default: 'at_store' }) @IsOptional() @IsIn(['at_store', 'on_site'])
+  serviceMode?: 'at_store' | 'on_site';
+
+  @ApiPropertyOptional({ description: 'Bắt buộc khi sửa tận nơi' }) @IsOptional() @IsString() @Length(8, 300) @Matches(/\S/)
+  visitAddress?: string;
+
+  @ApiPropertyOptional({ type: () => PositionDto, description: 'Chỉ dùng để tính khoảng cách, không lưu lại' })
+  @IsOptional() @ValidateNested() @Type(() => PositionDto)
+  position?: PositionDto;
+
+  @ApiPropertyOptional() @IsOptional() @Matches(SERIAL, SERIAL_MESSAGE)
+  serialNumber?: string;
+}
+
+export class IntakeDto {
+  @ApiProperty() @IsString() @Length(2, 100) @Matches(/\S/)
+  fullName!: string;
+
+  @ApiProperty() @Matches(/^(?:0|\+84)\d{9,10}$/, { message: 'Số điện thoại chưa đúng' })
+  phone!: string;
+
+  @ApiProperty() @IsString() @Length(2, 200) @Matches(/\S/)
+  deviceDescription!: string;
+
+  @ApiProperty() @IsString() @Length(3, 2000) @Matches(/\S/)
+  symptoms!: string;
+
+  @ApiPropertyOptional({ description: 'Tình trạng máy lúc nhận: vết xước, phụ kiện kèm theo' })
+  @IsOptional() @IsString() @Length(2, 1000)
+  condition?: string;
+
+  @ApiPropertyOptional() @IsOptional() @Matches(SERIAL, SERIAL_MESSAGE)
+  serialNumber?: string;
+
+  @ApiProperty({ enum: CUSTOMER_GROUPS }) @IsIn(CUSTOMER_GROUPS)
+  customerGroup!: typeof CUSTOMER_GROUPS[number];
+}
+
+export class ReceiveDeviceDto {
+  @ApiPropertyOptional() @IsOptional() @IsString() @Length(2, 1000)
+  condition?: string;
+
+  @ApiPropertyOptional() @IsOptional() @Matches(SERIAL, SERIAL_MESSAGE)
+  serialNumber?: string;
+}
+
+const COUNTER_ACTIONS = ['approve', 'decline', 'approve_change', 'decline_change', 'stop', 'accept', 'rework'] as const;
+export class CounterDecisionDto {
+  @ApiProperty({ enum: COUNTER_ACTIONS }) @IsIn(COUNTER_ACTIONS)
+  action!: typeof COUNTER_ACTIONS[number];
+
+  @ApiPropertyOptional({ description: 'Bắt buộc khi máy còn lỗi' }) @IsOptional() @IsString() @Length(5, 500) @Matches(/\S/)
+  reason?: string;
+}
+
+export class CreateRepairRequestDto extends RepairChannelDto {
+  @ApiPropertyOptional({ description: 'Lưu vào hồ sơ nếu hồ sơ chưa có số điện thoại' })
+  @IsOptional() @Matches(/^(?:0|\+84)\d{9,10}$/, { message: 'Số điện thoại chưa đúng' })
+  contactPhone?: string;
+
   @ApiPropertyOptional() @IsOptional() @IsUUID()
   deviceModelId?: string;
 

@@ -1,6 +1,7 @@
 import {
   BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException,
 } from '@nestjs/common';
+import { linesTotal } from '../../middleware/lines';
 import { PrismaService } from '../../prisma/prisma.module';
 import { asMoney, mapDbError, withActor } from '../../middleware/transaction.helper';
 import { confirmHeld, lockSubject, settleableOrders, settled } from '../commerce/settlement';
@@ -75,11 +76,10 @@ export class PaymentsService {
       } else if (input.repairOrderId) {
         const ro = await tx.repair_orders.findFirst({
           where: { id: input.repairOrderId, customer_id: customerId },
-          include: { repair_order_items: true },
         });
         if (!ro) throw new NotFoundException('Không tìm thấy đơn sửa chữa');
         if (ro.status !== 'awaiting_settlement') throw new ConflictException('Đơn sửa chữa chưa sẵn sàng thanh toán');
-        amount = ro.repair_order_items.reduce((s, i) => s + i.unit_price * BigInt(i.quantity), 0n);
+        amount = linesTotal(ro.items);
         if (amount <= 0n) throw new ConflictException('Đơn sửa chữa không có khoản cần thanh toán');
       }
 
@@ -134,7 +134,6 @@ export class PaymentsService {
         checkout_groups: { include: { orders: { select: { provider_id: true } } } },
         repair_orders: { select: { customer_id: true, provider_id: true } },
         payment_transactions: { orderBy: { received_at: 'desc' } },
-        refunds: { orderBy: { created_at: 'desc' } },
       },
     });
     if (!p) throw new NotFoundException('Không tìm thấy giao dịch thanh toán');
@@ -154,13 +153,13 @@ export class PaymentsService {
       method: p.method, amount: asMoney(p.amount) ?? 0, currency: p.currency, status: p.status,
       refundAllocated: asMoney(p.refund_allocated) ?? 0, refunded: asMoney(p.refunded) ?? 0,
       createdAt: p.created_at,
-      transactions: p.payment_transactions.map(t => ({
+      transactions: p.payment_transactions.filter(t => t.kind === 'capture').map(t => ({
         id: t.id, gateway: t.gateway, providerTransactionId: t.provider_transaction_id,
         status: t.status, amount: asMoney(t.amount) ?? 0, receivedAt: t.received_at,
       })),
-      refunds: p.refunds.map(r => ({
-        id: r.id, reference: r.reference, amount: asMoney(r.amount) ?? 0,
-        reason: r.reason, status: r.status, createdAt: r.created_at,
+      refunds: p.payment_transactions.filter(t => t.kind === 'refund').map(r => ({
+        id: r.id, reference: r.provider_transaction_id, amount: asMoney(r.amount) ?? 0,
+        reason: r.reason, status: r.status, createdAt: r.received_at,
       })),
     };
   }
@@ -363,20 +362,20 @@ export class PaymentsService {
       if (!['paid', 'refund_pending'].includes(payment.status)) {
         throw new ConflictException('Chỉ hoàn tiền cho giao dịch đã thu tiền');
       }
-      const refund = await tx.refunds.create({
+      const refund = await tx.payment_transactions.create({
         data: {
-          payment_id: paymentId, reference: reference.trim(),
+          payment_id: paymentId, kind: 'refund', gateway: 'refund', provider_transaction_id: reference.trim(),
           amount: BigInt(amount), reason: reason.trim(), status: 'pending',
         },
       });
       await tx.payments.update({ where: { id: paymentId }, data: { status: 'refund_pending' } });
-      return { id: refund.id, reference: refund.reference, amount, status: refund.status };
+      return { id: refund.id, reference: refund.provider_transaction_id, amount, status: refund.status };
     }).catch(e => mapDbError(e, 'Số tiền hoàn vượt quá số đã thanh toán hoặc mã hoàn bị trùng'));
   }
 
   async resolveRefund(actorId: string, refundId: string, status: 'succeeded' | 'failed') {
     return withActor(this.db, actorId, async tx => {
-      const updated = await tx.refunds.update({ where: { id: refundId }, data: { status } });
+      const updated = await tx.payment_transactions.update({ where: { id: refundId, kind: 'refund' }, data: { status } });
       const payment = await tx.payments.findUniqueOrThrow({ where: { id: updated.payment_id } });
       const nextPaymentStatus = payment.refunded >= payment.amount
         ? 'refunded'

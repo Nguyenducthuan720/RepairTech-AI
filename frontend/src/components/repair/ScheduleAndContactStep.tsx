@@ -3,6 +3,7 @@ export function ScheduleAndContactStep({
   preferredDate,
   preferredSlot,
   phone,
+  profilePhone,
   onCityChange,
   onDateChange,
   onSlotChange,
@@ -12,6 +13,7 @@ export function ScheduleAndContactStep({
   preferredDate: string
   preferredSlot: string
   phone: string
+  profilePhone?: string | null
   onCityChange: (v: string) => void
   onDateChange: (v: string) => void
   onSlotChange: (v: string) => void
@@ -61,11 +63,19 @@ export function ScheduleAndContactStep({
           <span className="font-label text-sm font-semibold text-on-surface">Số điện thoại liên hệ</span>
           <input
             type="tel"
+            required
+            autoComplete="tel"
+            maxLength={16}
+            pattern="\s*(0|\+84)[0-9 .\-]{9,14}\s*"
+            title="Số điện thoại bắt đầu bằng 0 hoặc +84"
             value={phone}
             onChange={e => onPhoneChange(e.target.value)}
             placeholder="0901234567"
             className="w-full h-10 rounded border border-outline-variant bg-surface px-3 text-sm text-on-surface focus:border-primary focus:outline-none"
           />
+          <span className="text-sm text-on-surface-variant">{profilePhone && phone.replace(/\D/g, '') !== profilePhone.replace(/\D/g, '')
+            ? `Cửa hàng liên hệ số này. Tra cứu bảo hành vẫn dùng số trong hồ sơ: ${profilePhone}.`
+            : 'Dùng để cửa hàng liên hệ và tra cứu bảo hành sau khi sửa.'}</span>
         </label>
       </div>
     </section>

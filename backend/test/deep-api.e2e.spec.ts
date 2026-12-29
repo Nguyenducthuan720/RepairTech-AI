@@ -39,12 +39,8 @@ describe('Deep API Audit & New Services E2E', () => {
   }
 
   async function grantRole(userId: string, roleCode: string) {
-    const role = await db.roles.findUniqueOrThrow({ where: { code: roleCode } });
-    await db.user_roles.upsert({
-      where: { user_id_role_id: { user_id: userId, role_id: role.id } },
-      update: {},
-      create: { user_id: userId, role_id: role.id },
-    });
+    const { roles } = await db.users.findUniqueOrThrow({ where: { id: userId } });
+    if (!roles.includes(roleCode)) await db.users.update({ where: { id: userId }, data: { roles: { push: roleCode } } });
   }
 
   beforeAll(async () => {
@@ -121,6 +117,9 @@ describe('Deep API Audit & New Services E2E', () => {
           expect(build.complete).toBe(build.missingCategories.length === 0);
           if (by.RAM) expect(by.RAM.name).not.toContain('SO-DIMM');
           if (by.PSU) expect(by.PSU.name).toContain(psuFormFactor + ' 850 W');
+          // A full build states the drive size, which must be the one in the product name.
+          const drive = by.SSD?.reason.match(/^\d+ [GT]B(?= · )/)?.[0];
+          if (drive) expect(by.SSD.name).toContain(drive);
           if (!build.complete) continue;
           expect(by.CPU.specs.socket).toBe(by.MAINBOARD.specs.socket);
           expect(by.RAM.name).toContain(by.MAINBOARD.specs['Memory Type']);
@@ -168,9 +167,9 @@ describe('Deep API Audit & New Services E2E', () => {
     const docs = '/api/v1/admin/knowledge-documents';
     const doc = (await api().post(docs).set(admin.auth).send({
       code: 'KB-DX-' + randomUUID().slice(0, 6), title: 'Kiểm tra bộ nhớ',
-      version: '1', sourceUrl: 'https://example.invalid/memory', chunks: ['Kiểm tra tình trạng bộ nhớ.'],
+      version: '1', sourceUrl: 'https://example.invalid/memory', content: 'Kiểm tra tình trạng bộ nhớ.',
     }).expect(201)).body;
-    const chunk = (await db.knowledge_chunks.findFirstOrThrow({ where: { doc_id: doc.id } })).id;
+    const chunk = doc.id;
     const base = '/api/v1/ai/conversations';
     await api().post(base).send({}).expect(401);
     const conv = (await api().post(base).set(user.auth).send({ deviceDescription: 'Laptop · QA' }).expect(201)).body;
@@ -209,7 +208,7 @@ describe('Deep API Audit & New Services E2E', () => {
       const body = JSON.parse(String(remote.mock.calls.at(-1)?.[1]?.body));
       expect(body.device_kind).toBe('laptop');
       expect(body.messages[0].content).toContain('Thiếu RAM');
-      expect(answer.sourceReferences[0].chunkId).toBe(chunk);
+      expect(answer.sourceReferences[0].documentId).toBe(chunk);
       expect(answer.referenceParts).toEqual([]);
       const rec = answer.recommendations[0];
       expect(rec.product).toBeNull();
@@ -274,15 +273,14 @@ describe('Deep API Audit & New Services E2E', () => {
 
     const cats = (await api().get('/api/v1/categories').expect(200)).body;
     const ramCat = cats.find((c: { code: string }) => c.code === 'RAM');
-    const brand = (await api().post('/api/v1/admin/brands').set(admin.auth)
-      .send({ name: 'PayBrand-' + randomUUID().slice(0, 5) }).expect(201)).body;
+    const brand = 'PayBrand-' + randomUUID().slice(0, 5);
 
     const pA = (await api().post('/api/v1/products').set(sellerA.auth).send({
-      providerId: provA.id, categoryId: ramCat.id, brandId: brand.id,
+      providerId: provA.id, categoryId: ramCat.id, brand,
       sku: 'PAY-A-' + randomUUID().slice(0, 5), name: 'RAM A 8GB', price: 500000, status: 'pending',
     }).expect(201)).body;
     const pB = (await api().post('/api/v1/products').set(sellerB.auth).send({
-      providerId: provB.id, categoryId: ramCat.id, brandId: brand.id,
+      providerId: provB.id, categoryId: ramCat.id, brand,
       sku: 'PAY-B-' + randomUUID().slice(0, 5), name: 'RAM B 16GB', price: 800000, status: 'pending',
     }).expect(201)).body;
     await api().post(`/api/v1/admin/products/${pA.id}/approve`).set(admin.auth).expect(200);
@@ -340,7 +338,7 @@ describe('Deep API Audit & New Services E2E', () => {
       .expect(({ body }) => expect(body.RspCode).toBe('02'));
 
     expect(await db.orders.count({ where: { checkout_group_id: checkout.checkoutId, status: 'confirmed' } })).toBe(2);
-    expect(await db.inventories.findUniqueOrThrow({ where: { product_id: pA.id } })).toMatchObject({ on_hand: 4, reserved: 0 });
+    expect(await db.products.findUniqueOrThrow({ where: { id: pA.id } })).toMatchObject({ on_hand: 4, reserved: 0 });
     await api().post(`/api/v1/orders/${checkout.orders[0].id}/cancel`).set(buyer.auth).expect(409);
     await api().post('/api/v1/payments').set(buyer.auth).send({ checkoutGroupId: checkout.checkoutId, method: 'cod' }).expect(409);
     await api().post(`/api/v1/payments/${pay.id}/refunds`).set(sellerA.auth)
@@ -389,7 +387,7 @@ describe('Deep API Audit & New Services E2E', () => {
     await api().post(path).set(sellerA.auth).send({ status: 'confirmed' }).expect(200);
     const cancellations = await Promise.all([1, 2].map(() => api().post(path).set(sellerA.auth).send({ status: 'cancelled' })));
     expect(cancellations.map(r => r.status).sort()).toEqual([200, 409]);
-    expect(await db.inventories.findUniqueOrThrow({ where: { product_id: pA.id } })).toMatchObject({ on_hand: 4, reserved: 0 });
+    expect(await db.products.findUniqueOrThrow({ where: { id: pA.id } })).toMatchObject({ on_hand: 4, reserved: 0 });
     expect(await db.payments.findFirstOrThrow({ where: { checkout_group_id: ch3.checkoutId } })).toMatchObject({ status: 'expired' });
   }, 35000);
 
@@ -408,22 +406,19 @@ describe('Deep API Audit & New Services E2E', () => {
     const cats = (await api().get('/api/v1/categories').expect(200)).body;
     const ramCat = cats.find((c: { code: string }) => c.code === 'RAM');
     const ssdCat = cats.find((c: { code: string }) => c.code === 'SSD');
-    const types = (await api().get('/api/v1/device-types').expect(200)).body;
-    const laptopType = types.find((t: { code: string }) => t.code === 'laptop');
-    const brand = (await api().post('/api/v1/admin/brands').set(admin.auth)
-      .send({ name: 'UpgBrand-' + randomUUID().slice(0, 5) }).expect(201)).body;
+    const brand = 'UpgBrand-' + randomUUID().slice(0, 5);
     const model = (await api().post('/api/v1/admin/device-models').set(admin.auth).send({
-      deviceTypeId: laptopType.id, brandId: brand.id,
+      deviceType: 'laptop', brand,
       model: 'ThinkPad T14 ' + randomUUID().slice(0, 4), sourceRef: 'LENOVO-PSREF',
     }).expect(201)).body;
 
     // Publish compatible RAM + SSD and service prices (including maintenance service!)
     const ram = (await api().post('/api/v1/products').set(owner.auth).send({
-      providerId: prov.id, categoryId: ramCat.id, brandId: brand.id,
+      providerId: prov.id, categoryId: ramCat.id, brand,
       sku: 'UPG-RAM-' + randomUUID().slice(0, 5), name: 'RAM 16GB DDR4 SO-DIMM', price: 850000, status: 'pending',
     }).expect(201)).body;
     const ssd = (await api().post('/api/v1/products').set(owner.auth).send({
-      providerId: prov.id, categoryId: ssdCat.id, brandId: brand.id,
+      providerId: prov.id, categoryId: ssdCat.id, brand,
       sku: 'UPG-SSD-' + randomUUID().slice(0, 5), name: 'SSD 1TB NVMe Gen4', price: 1650000, status: 'pending',
     }).expect(201)).body;
     await api().post(`/api/v1/admin/products/${ram.id}/approve`).set(admin.auth).expect(200);
@@ -498,10 +493,10 @@ describe('Deep API Audit & New Services E2E', () => {
     // Admin knowledge doc approval + user lock revoking refresh token
     const doc = (await api().post('/api/v1/admin/knowledge-documents').set(admin.auth).send({
       code: 'KB-E2E-' + randomUUID().slice(0, 6), title: 'Hướng dẫn chẩn đoán quá nhiệt',
-      version: '1', sourceUrl: 'https://example.invalid/thermal', chunks: ['Kiểm tra quạt và keo tản nhiệt'],
+      version: '1', sourceUrl: 'https://example.invalid/thermal', content: 'Kiểm tra quạt và keo tản nhiệt',
     }).expect(201)).body;
     await api().get(`/api/v1/admin/knowledge-documents/${doc.id}`).set(admin.auth).expect(200)
-      .expect(({ body }) => expect(body.knowledge_chunks[0].content.length).toBeGreaterThan(0));
+      .expect(({ body }) => expect(body.content.length).toBeGreaterThan(0));
     await api().get('/api/v1/admin/knowledge-documents?page=0').set(admin.auth).expect(400);
     await api().post(`/api/v1/admin/knowledge-documents/${doc.id}/approve`).set(admin.auth).expect(200);
 
@@ -515,11 +510,11 @@ describe('Deep API Audit & New Services E2E', () => {
     }
     const rates = await db.service_prices.findMany({
       where: { category_id: ssdCat.id, approved_at: { not: null },
-        service_profiles: { providers: { status: 'verified' } } },
+        providers: { status: 'verified' } },
     });
     const best = rates.sort((a, b) => Number(a.labor_max + a.inspection_fee - b.labor_max - b.inspection_fee)
       || Number(a.labor_min + a.inspection_fee - b.labor_min - b.inspection_fee))[0];
-    const chunk = (await db.knowledge_chunks.findFirstOrThrow({ where: { doc_id: doc.id } })).id;
+    const chunk = doc.id;
     const previousUrl = process.env.AI_SERVICE_URL;
     const previousToken = process.env.AI_INTERNAL_TOKEN;
     process.env.AI_SERVICE_URL = 'http://127.0.0.1:8000';
@@ -555,7 +550,7 @@ describe('Deep API Audit & New Services E2E', () => {
         serviceOptions: [], fees: null, laborEstimateMin: null, totalEstimateMax: null,
       });
       const exact = (await api().post(base).set(cust.auth)
-        .send({ deviceDescription: 'Laptop · ' + brand.name + ' ' + model.model }).expect(201)).body;
+        .send({ deviceDescription: 'Laptop · ' + brand + ' ' + model.model }).expect(201)).body;
       const resolved = (await api().post(base + '/' + exact.id + '/messages').set(cust.auth)
         .send({ content: 'Tìm RAM tương thích với máy mình' }).expect(201)).body;
       expect(resolved.deviceModelId).toBe(model.id);
@@ -567,7 +562,7 @@ describe('Deep API Audit & New Services E2E', () => {
       const screenCat = cats.find((c: { code: string }) => c.code === 'SCREEN');
       for (const scope of ['Laptop', 'PC']) {
         const screen = (await api().post('/api/v1/products').set(owner.auth).send({
-          providerId: prov.id, categoryId: screenCat.id, brandId: brand.id,
+          providerId: prov.id, categoryId: screenCat.id, brand,
           sku: 'SCR-' + randomUUID().slice(0, 8), name: scope === 'Laptop' ? 'Laptop 14″ FHD 30 pin' : 'PC HDMI',
           price: scope === 'Laptop' ? 1450000 : 2690000, status: 'pending',
           specifications: [{ name: 'Thiết bị', value: scope }],
@@ -693,19 +688,19 @@ describe('Deep API Audit & New Services E2E', () => {
     const psuCat = cats.find((c: { code: string }) => c.code === 'PSU');
     const fanCat = cats.find((c: { code: string }) => c.code === 'FAN');
     const pcRam = (await api().post('/api/v1/products').set(owner.auth).send({
-      providerId: prov.id, categoryId: ramCat.id, brandId: brand.id,
+      providerId: prov.id, categoryId: ramCat.id, brand,
       sku: 'PC-DIMM-' + randomUUID().slice(0, 5), name: 'RAM Desktop 16GB DDR4 DIMM 3200MHz',
       price: 900000, warrantyMonths: 36, status: 'pending',
       specifications: [{ name: 'Form Factor', value: 'DIMM' }, { name: 'Memory Type', value: 'DDR4' }],
     }).expect(201)).body;
     const pcPsu = (await api().post('/api/v1/products').set(owner.auth).send({
-      providerId: prov.id, categoryId: psuCat.id, brandId: brand.id,
+      providerId: prov.id, categoryId: psuCat.id, brand,
       sku: 'PC-PSU-' + randomUUID().slice(0, 5), name: 'Nguồn PC 650W 80+ Gold ATX',
       price: 1450000, warrantyMonths: 60, status: 'pending',
       specifications: [{ name: 'Form Factor', value: 'ATX' }, { name: 'Wattage', value: '650 W' }],
     }).expect(201)).body;
     const pcFan = (await api().post('/api/v1/products').set(owner.auth).send({
-      providerId: prov.id, categoryId: fanCat.id, brandId: brand.id,
+      providerId: prov.id, categoryId: fanCat.id, brand,
       sku: 'PC-FAN-' + randomUUID().slice(0, 5), name: 'Quạt tản nhiệt khí PC 120mm PWM',
       price: 250000, warrantyMonths: 12, status: 'pending',
     }).expect(201)).body;

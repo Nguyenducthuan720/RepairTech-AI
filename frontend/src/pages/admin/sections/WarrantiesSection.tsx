@@ -2,8 +2,8 @@ import { useEffect, useState } from 'react'
 import { ApiError, sellerApi, type WarrantyClaim } from '@/lib/shop-api'
 import { outcomeLabels, showDay } from '@/lib/warranty'
 import { ClaimSteps } from '@/components/tracking/ClaimSteps'
-import { AdminAlert, AdminPanel, AdminSectionHeader, EmptyState, FilterChips, SkeletonRows } from '@/pages/admin/components/AdminPrimitives'
-import { ClaimBadge } from '@/pages/dashboard/WarrantyClaims'
+import { Alert, Panel, SectionHeader, EmptyState, FilterChips, SkeletonRows } from '@/components/portal/Primitives'
+import { ClaimBadge } from '@/components/tracking/ClaimBadge'
 
 /** Read-only: the shop that sold the item answers. The administrator sees who is late. */
 export function WarrantiesSection({ refreshKey }: { refreshKey: number }) {
@@ -21,9 +21,9 @@ export function WarrantiesSection({ refreshKey }: { refreshKey: number }) {
   const late = open.filter(c => c.late)
   const shown = filter === 'late' ? late : filter === 'open' ? open : claims ?? []
   return <div className="space-y-6">
-    <AdminSectionHeader title="Bảo hành" description="Theo dõi yêu cầu bảo hành ở mọi cửa hàng. Cửa hàng tự xử lý, bạn liên hệ khi họ trễ hẹn."/>
-    <AdminAlert kind="error" message={error}/>
-    <AdminPanel title={`Yêu cầu bảo hành (${shown.length})`} toolbar={claims && <FilterChips value={filter} onChange={setFilter} options={[
+    <SectionHeader title="Bảo hành" description="Theo dõi yêu cầu bảo hành ở mọi cửa hàng. Cửa hàng tự xử lý, bạn liên hệ khi họ trễ hẹn."/>
+    <Alert kind="error" message={error}/>
+    <Panel title={`Yêu cầu bảo hành (${shown.length})`} toolbar={claims && <FilterChips value={filter} onChange={setFilter} options={[
       { value: 'all', label: 'Tất cả', count: claims.length }, { value: 'open', label: 'Đang xử lý', count: open.length }, { value: 'late', label: 'Trễ hẹn', count: late.length }]}/>}>
       {!claims ? !error && <SkeletonRows rows={4}/> : !shown.length ? <EmptyState title="Không có yêu cầu nào" hint="Yêu cầu bảo hành khách gửi tới cửa hàng sẽ hiện ở đây."/>
         : <ul className="divide-y divide-outline-variant/60">{shown.map(c => <li key={c.id} className="px-5 py-4 text-sm">
@@ -32,6 +32,6 @@ export function WarrantiesSection({ refreshKey }: { refreshKey: number }) {
           <p className="mt-1">{c.description}</p>
           {c.steps.length > 0 && <details className="mt-1"><summary className="cursor-pointer py-1 font-medium text-primary">Xem quá trình xử lý</summary><ClaimSteps createdAt={c.createdAt} steps={c.steps}/></details>}
         </li>)}</ul>}
-    </AdminPanel>
+    </Panel>
   </div>
 }

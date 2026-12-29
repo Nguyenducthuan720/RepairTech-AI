@@ -2,7 +2,7 @@ import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Patch, P
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { AuthGuard, AuthUser, CurrentUser, Roles } from '../../middleware/auth.guard';
 import {
-  AssignShopDto, AuditQueryDto, CreateBrandDto, CreateDeviceModelDto, CreateFaultCategoryDto,
+  AssignShopDto, AuditQueryDto, CreateDeviceModelDto,
   CreateFaultDto, CreateFaultPartMappingDto, CreateKnowledgeDocumentDto,
   SetAdminDto, TrendsQueryDto, UpdateUserStatusDto, UpsertCompatibilityDto, UserQueryDto,
 } from './admin.dto';
@@ -87,11 +87,6 @@ export class AdminController {
     return this.admin.moderateProduct(admin.id, id, 'rejected');
   }
 
-  @Post('brands')
-  createBrand(@CurrentUser() admin: AuthUser, @Body() dto: CreateBrandDto) {
-    return this.admin.createBrand(admin.id, dto);
-  }
-
   @Post('device-models')
   createDeviceModel(@CurrentUser() admin: AuthUser, @Body() dto: CreateDeviceModelDto) {
     return this.admin.createDeviceModel(admin.id, dto);
@@ -104,9 +99,6 @@ export class AdminController {
 
   @Get('faults')
   listFaults() { return this.admin.listFaults(); }
-
-  @Get('fault-categories')
-  listFaultCategories() { return this.admin.listFaultCategories(); }
 
   @Get('compatibility')
   listCompatibility(
@@ -130,11 +122,6 @@ export class AdminController {
   @Get('service-prices')
   listServicePrices(@Query('providerId') providerId?: string) {
     return this.admin.listServicePrices(providerId);
-  }
-
-  @Post('fault-categories')
-  createFaultCategory(@CurrentUser() admin: AuthUser, @Body() dto: CreateFaultCategoryDto) {
-    return this.admin.createFaultCategory(admin.id, dto);
   }
 
   @Post('faults')

@@ -1,39 +1,32 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { History, RotateCcw } from 'lucide-react'
+import { History, Maximize2, RotateCcw, X } from 'lucide-react'
 import { ConversationHistory } from '@/components/ai/ConversationHistory'
 import { Button } from '@/components/ui/button'
 import { aiApi, ApiError, type ConversationDetail } from '@/lib/shop-api'
-import type { AiMessageResponse, DeviceModel, DiagnosticDraft, Product } from '@/types/domain'
+import type { AiMessageResponse, ChatDraft, DeviceModel, PageRoute, Product } from '@/types/domain'
 import type { ShopController } from '@/hooks/useShop'
 import { DiagnosticChatPanel, type ChatTurn } from '@/components/ai/DiagnosticChatPanel'
 import { RootCauseReportCard } from '@/components/ai/RootCauseReportCard'
 import { NextStepsPanel } from '@/components/ai/NextStepsPanel'
 import { PartsAndCostPanel } from '@/components/ai/PartsAndCostPanel'
 
-interface AiDiagnosticPageProps {
+/** One conversation, shown as a floating panel on any page or as the full page /chan-doan. */
+export function Assistant({ layout, models, shop, draft, onClose, onNavigate, onOpenStore, onOpenProduct }: {
+  layout: 'page' | 'panel' | 'closed'
   models: DeviceModel[]
   shop: ShopController
-  initialDraft?: DiagnosticDraft | null
-  onBookedRepair: () => void
-  onOpenRepair: () => void
+  draft?: ChatDraft
+  onClose: () => void
+  onNavigate: (route: PageRoute, tab?: string) => void
   onOpenStore: (category: string) => void
   onOpenProduct: (product: Product) => void
-}
-
-export function AiDiagnosticPage({
-  models,
-  shop,
-  initialDraft,
-  onBookedRepair,
-  onOpenRepair,
-  onOpenStore,
-  onOpenProduct,
-}: AiDiagnosticPageProps) {
+}) {
+  const panel = layout !== 'page'
   const [conversationId, setConversationId] = useState<string>()
   const [modelId, setModelId] = useState('')
-  const [deviceType, setDeviceType] = useState<'pc' | 'laptop'>(initialDraft?.deviceType ?? 'laptop')
-  const [deviceDesc, setDeviceDesc] = useState(initialDraft?.model ?? '')
-  const [draftText, setSymptomText] = useState(initialDraft?.symptom ?? '')
+  const [deviceType, setDeviceType] = useState<'pc' | 'laptop'>('laptop')
+  const [deviceDesc, setDeviceDesc] = useState('')
+  const [draftText, setSymptomText] = useState('')
   const [draftCode, setErrorCode] = useState('')
   const [replyTo, setReplyTo] = useState('')
   const [city, setCity] = useState('TP. Hồ Chí Minh')
@@ -46,7 +39,9 @@ export function AiDiagnosticPage({
   const [statusNotice, setStatusNotice] = useState('')
   const [showHistory, setShowHistory] = useState(false)
 
-  const pendingDraft = useRef(Boolean(initialDraft?.symptom.trim()))
+  const [needLogin, setNeedLogin] = useState(false)
+  const pendingDraft = useRef(false)
+  const askedDraft = useRef<ChatDraft>(undefined)
   const previousProfile = useRef(shop.profile)
   const session = useRef(0)
 
@@ -61,8 +56,24 @@ export function AiDiagnosticPage({
     previousProfile.current = shop.profile
     if (!shop.ready || !shop.profile || !pendingDraft.current) return
     pendingDraft.current = false
-    void handleSubmit()
+    if (draftText.trim() || draftCode.trim()) void handleSubmit()
   }, [shop.ready, shop.profile])
+
+  useEffect(() => {
+    if (!draft || !shop.ready || askedDraft.current === draft) return
+    askedDraft.current = draft
+    if (busy) setSymptomText(draft.text)
+    else void handleSubmit(undefined, draft.text)
+  }, [draft, shop.ready])
+
+  useEffect(() => {
+    if (layout !== 'panel') return
+    // A phone would open its keyboard over the suggestions.
+    if (window.matchMedia('(pointer: fine)').matches) document.getElementById('diagnostic-chat-input')?.focus()
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && !document.querySelector('dialog[open]')) onClose() }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [layout])
 
   function openConversation(detail: ConversationDetail) {
     resetConversation()
@@ -86,15 +97,15 @@ export function AiDiagnosticPage({
     setFeedbackSent(null)
     setError('')
     setStatusNotice('')
+    setNeedLogin(false)
   }
 
   async function handleSubmit(e?: FormEvent, quick?: string) {
     e?.preventDefault()
     if (busy) return
-    if (!shop.profile) {
-      shop.open('login')
-      return
-    }
+    if (!shop.ready) return
+    setNeedLogin(false)
+    if (!shop.profile) return askWithoutAccount(quick)
 
     // A one-tap reply is sent as is and leaves what is being typed alone.
     const symptomText = quick ?? draftText
@@ -160,6 +171,38 @@ export function AiDiagnosticPage({
     }
   }
 
+  /** Buying and repair questions need no account. Anything else waits in the box and is sent after signing in. */
+  async function askWithoutAccount(quick?: string) {
+    const text = (quick ?? draftText).trim()
+    if (text.length < 2 && !draftCode.trim()) {
+      setError('Hãy nhập câu hỏi có ít nhất 2 ký tự.')
+      return
+    }
+    const requestSession = session.current
+    setBusy(true)
+    setError('')
+    try {
+      const res = !quick && draftCode.trim() ? { matched: false } : await aiApi.help(text)
+      if (requestSession !== session.current) return
+      if (!res.matched) {
+        setSymptomText(text)
+        setNeedLogin(true)
+        pendingDraft.current = true
+        return
+      }
+      if (!quick) setSymptomText('')
+      setMessages(prev => [...prev, { role: 'user', text }, { role: 'assistant', text: res.summary ?? '', response: {
+        conversationId: '', intent: 'help', summary: res.summary ?? '', actions: res.actions, needMoreInformation: false, disclaimer: '',
+      } }])
+    } catch (err) {
+      if (requestSession !== session.current) return
+      setSymptomText(text)
+      setError(err instanceof ApiError ? err.message : 'Trợ lý tạm thời chưa trả lời được. Hãy thử lại.')
+    } finally {
+      if (requestSession === session.current) setBusy(false)
+    }
+  }
+
   function handleQuickAnswer(question: string) {
     setReplyTo(question)
     requestAnimationFrame(() => document.getElementById('diagnostic-chat-input')?.focus())
@@ -196,7 +239,7 @@ export function AiDiagnosticPage({
         return
       }
       setStatusNotice(`Đã gửi yêu cầu sửa chữa #${code} đến ${created.recipientCount} đơn vị.`)
-      onBookedRepair()
+      onNavigate('tracking', 'repairs')
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Không thể tạo yêu cầu sửa chữa.')
     } finally {
@@ -217,35 +260,64 @@ export function AiDiagnosticPage({
     }
   }
 
+  // A buying question is answered in the chat itself, so it opens no result panel.
+  const result = latestResponse?.intent === 'help' ? null : latestResponse
+  const showsResult = Boolean(result && !result.safetyWarning && !result.resolved
+    && (result.unresolved || result.recommendations?.length || result.referenceParts?.length || result.products?.length))
+  const results = result?.unresolved ? <NextStepsPanel
+            response={result}
+            city={city}
+            busy={busy}
+            onAddToCart={handleAddRecToCart}
+            onRequestRepair={handleCreateRepairRequest}
+            onOpenRepair={() => onNavigate('repair')}
+            onOpenStore={onOpenStore}
+            onOpenProduct={onOpenProduct}
+          /> : !result?.resolved && <PartsAndCostPanel
+            latestResponse={result}
+            city={city}
+            busy={busy}
+            onAddRecToCart={handleAddRecToCart}
+            onCreateRepairRequest={handleCreateRepairRequest}
+            onOpenRepairPage={() => onNavigate('repair')}
+            onOpenStorePage={() => onOpenStore(result?.categoryCode ?? result?.referenceParts?.[0]?.categoryCode
+              ?? result?.recommendations?.find(r => r.categoryCode)?.categoryCode ?? '')}
+            onOpenProduct={onOpenProduct}
+          />
+  const newChat = () => {
+    resetConversation()
+    setModelId('')
+    setDeviceDesc('')
+    setSymptomText('')
+    pendingDraft.current = false
+  }
+  const started = Boolean(conversationId || messages.length)
+  const iconButton = 'grid place-items-center size-11 rounded-lg hover:bg-white/10 disabled:opacity-50 focus-visible:outline-tag'
+
   return (
-    <div className="max-w-[1280px] w-full mx-auto px-4 sm:px-6 py-6 sm:py-8 flex flex-col gap-5">
-      <header className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="shop-title">Chẩn đoán AI</h1>
+    <div role={panel ? 'dialog' : undefined} aria-label={panel ? 'Trợ lý hỏi đáp' : undefined} hidden={layout === 'closed'}
+      className={layout === 'closed' ? '' : panel
+        ? 'fixed z-40 inset-0 sm:inset-auto sm:right-5 sm:bottom-5 sm:w-[420px] sm:h-[min(700px,calc(100dvh-2.5rem))] flex flex-col overflow-hidden bg-white sm:rounded-2xl sm:border border-outline-variant shadow-2xl'
+        : 'max-w-[1280px] w-full mx-auto px-4 sm:px-6 py-6 sm:py-8 flex flex-col gap-5'}>
+      {panel ? <header className="shrink-0 flex items-center gap-0.5 bg-board text-white pl-4 pr-1.5 py-1.5">
+        <h2 className="flex-1 text-lg font-bold">Trợ lý</h2>
+        {started && <button type="button" className={iconButton} disabled={busy} aria-label="Cuộc trò chuyện mới" title="Cuộc trò chuyện mới" onClick={newChat}><RotateCcw size={18} aria-hidden="true" /></button>}
+        {shop.profile && <button type="button" className={iconButton} disabled={busy} aria-label="Lịch sử" title="Lịch sử" onClick={() => setShowHistory(true)}><History size={18} aria-hidden="true" /></button>}
+        <button type="button" className={iconButton} aria-label="Mở toàn trang" title="Mở toàn trang" onClick={() => onNavigate('ai')}><Maximize2 size={18} aria-hidden="true" /></button>
+        <button type="button" className={iconButton} aria-label="Đóng trợ lý" title="Đóng" onClick={onClose}><X size={21} aria-hidden="true" /></button>
+      </header> : <header className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="shop-title">Trợ lý RepairTech</h1>
         <div className="flex flex-wrap gap-2">
           {shop.profile && <Button variant="outline" className="h-11" disabled={busy} onClick={() => setShowHistory(true)}><History size={17} />Lịch sử</Button>}
-          {(conversationId || messages.length > 0) && <Button variant="outline" className="h-11" disabled={busy} onClick={() => {
-            resetConversation()
-            setModelId('')
-            setDeviceDesc('')
-            setSymptomText('')
-          }}><RotateCcw size={17} />Cuộc mới</Button>}
+          {started && <Button variant="outline" className="h-11" disabled={busy} onClick={newChat}><RotateCcw size={17} />Cuộc mới</Button>}
         </div>
-      </header>
+      </header>}
       {showHistory && <ConversationHistory onPick={openConversation} onClose={() => setShowHistory(false)} />}
 
-      {error && (
-        <div role="alert" className="rounded-xl bg-error-container text-on-error-container px-4 py-3 text-sm font-medium">
-          {error}
-        </div>
-      )}
+      {error && <div role="alert" className={'shrink-0 bg-error-container text-on-error-container px-4 py-3 text-sm font-medium' + (panel ? '' : ' rounded-xl')}>{error}</div>}
+      {statusNotice && <div role="status" className={'shrink-0 bg-secondary-container text-on-secondary-container px-4 py-3 text-sm font-medium' + (panel ? '' : ' rounded-xl')}>{statusNotice}</div>}
 
-      {statusNotice && (
-        <div className="rounded-xl bg-secondary-container text-on-secondary-container px-4 py-3 text-sm font-medium">
-          {statusNotice}
-        </div>
-      )}
-
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+      <div className={panel ? 'flex-1 min-h-0 flex flex-col' : 'grid grid-cols-1 lg:grid-cols-12 gap-6 items-start'}>
         <DiagnosticChatPanel
           deviceType={deviceType}
           city={city}
@@ -279,6 +351,11 @@ export function AiDiagnosticPage({
           errorCode={draftCode}
           onErrorCodeChange={setErrorCode}
           messages={messages}
+          compact={panel}
+          visible={layout !== 'closed'}
+          needLogin={needLogin}
+          onAsk={question => void handleSubmit(undefined, question)}
+          onAction={action => onNavigate(action.route, action.tab)}
           busy={busy}
           isLoggedIn={Boolean(shop.profile)}
           feedbackSent={feedbackSent}
@@ -288,41 +365,27 @@ export function AiDiagnosticPage({
           onSubmit={handleSubmit}
           onQuickAnswer={handleQuickAnswer}
           onStillBroken={() => void handleSubmit(undefined, 'Tôi đã thử các bước trên mà máy vẫn chưa được.')}
-        />
+        >
+          {panel && showsResult && <div className="flex flex-col gap-3">
+            {results}
+            {result?.analysisId && <button type="button" className="self-start min-h-11 text-sm font-semibold text-primary underline underline-offset-4"
+              onClick={() => onNavigate('ai')}>Xem phân tích đầy đủ</button>}
+          </div>}
+        </DiagnosticChatPanel>
 
-        <aside
+        {!panel && <aside
           id="diagnostic-result"
           aria-live="polite"
           className="scroll-mt-36 lg:scroll-mt-24 lg:col-span-5 lg:sticky lg:top-32 min-w-0 flex flex-col gap-4"
         >
-          {latestResponse?.intent !== 'shopping' && !latestResponse?.unresolved && !latestResponse?.resolved && <RootCauseReportCard
-            latestResponse={latestResponse}
+          {result?.intent !== 'shopping' && !result?.unresolved && !result?.resolved && <RootCauseReportCard
+            latestResponse={result}
             feedbackSent={feedbackSent}
             feedbackBusy={feedbackBusy}
             onFeedback={handleFeedback}
           />}
-
-          {latestResponse?.unresolved ? <NextStepsPanel
-            response={latestResponse}
-            city={city}
-            busy={busy}
-            onAddToCart={handleAddRecToCart}
-            onRequestRepair={handleCreateRepairRequest}
-            onOpenRepair={onOpenRepair}
-            onOpenStore={onOpenStore}
-            onOpenProduct={onOpenProduct}
-          /> : !latestResponse?.resolved && <PartsAndCostPanel
-            latestResponse={latestResponse}
-            city={city}
-            busy={busy}
-            onAddRecToCart={handleAddRecToCart}
-            onCreateRepairRequest={handleCreateRepairRequest}
-            onOpenRepairPage={onOpenRepair}
-            onOpenStorePage={() => onOpenStore(latestResponse?.categoryCode ?? latestResponse?.referenceParts?.[0]?.categoryCode
-              ?? latestResponse?.recommendations?.find(r => r.categoryCode)?.categoryCode ?? '')}
-            onOpenProduct={onOpenProduct}
-          />}
-        </aside>
+          {results}
+        </aside>}
       </div>
     </div>
   )

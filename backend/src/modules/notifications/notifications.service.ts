@@ -45,11 +45,11 @@ export class NotificationsService {
   }
 
   async notifyAdmins(kind: string, body: string, resourceId: string, tx: Tx) {
-    const admins = await tx.user_roles.findMany({
-      where: { roles: { code: 'admin' }, users: { status: 'active' } }, select: { user_id: true },
+    const admins = await tx.users.findMany({
+      where: { roles: { has: 'admin' }, status: 'active' }, select: { id: true },
     });
     await tx.notifications.createMany({
-      data: admins.map(a => ({ user_id: a.user_id, kind, body, resource_id: resourceId })),
+      data: admins.map(a => ({ user_id: a.id, kind, body, resource_id: resourceId })),
     });
   }
 

@@ -3,8 +3,8 @@ import { adminApi, type AdminDispute } from '@/lib/admin-api'
 import { ApiError } from '@/lib/shop-api'
 import { Button } from '@/components/ui/button'
 import {
-  AdminAlert, AdminPanel, AdminSectionHeader, EmptyState, FilterChips, formatDateTime, SkeletonRows, StatusBadge,
-} from '@/pages/admin/components/AdminPrimitives'
+  Alert, Panel, SectionHeader, EmptyState, FilterChips, formatDateTime, SkeletonRows, StatusBadge,
+} from '@/components/portal/Primitives'
 
 type DisputeFilter = 'all' | 'open' | 'investigating' | 'resolved' | 'closed'
 
@@ -55,15 +55,15 @@ export function DisputesSection({ refreshKey, onGlobalRefresh }: { refreshKey: n
 
   return (
     <div className="space-y-6">
-      <AdminSectionHeader
+      <SectionHeader
         title="Khiếu nại"
         description="Tiếp nhận, xác minh và ghi nhận phương án giải quyết tranh chấp đơn hàng hoặc dịch vụ sửa chữa."
       />
 
-      <AdminAlert kind="success" message={notice} />
-      <AdminAlert kind="error" message={err} />
+      <Alert kind="success" message={notice} />
+      <Alert kind="error" message={err} />
 
-      <AdminPanel
+      <Panel
         title={`Danh sách khiếu nại (${filtered.length}/${disputes.length})`}
         toolbar={
           <FilterChips
@@ -162,7 +162,7 @@ export function DisputesSection({ refreshKey, onGlobalRefresh }: { refreshKey: n
             })}
           </div>
         )}
-      </AdminPanel>
+      </Panel>
     </div>
   )
 }

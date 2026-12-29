@@ -1,3 +1,4 @@
+import { linesOf } from '../src/middleware/lines';
 import { Test } from '@nestjs/testing';
 import { INestApplication } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
@@ -26,12 +27,8 @@ describe('Full RepairTech Backend E2E (SRS TC-01..TC-14)', () => {
   }
 
   async function grantRole(userId: string, roleCode: string) {
-    const role = await db.roles.findUniqueOrThrow({ where: { code: roleCode } });
-    await db.user_roles.upsert({
-      where: { user_id_role_id: { user_id: userId, role_id: role.id } },
-      update: {},
-      create: { user_id: userId, role_id: role.id },
-    });
+    const { roles } = await db.users.findUniqueOrThrow({ where: { id: userId } });
+    if (!roles.includes(roleCode)) await db.users.update({ where: { id: userId }, data: { roles: { push: roleCode } } });
   }
 
   beforeAll(async () => {
@@ -100,19 +97,18 @@ describe('Full RepairTech Backend E2E (SRS TC-01..TC-14)', () => {
     // Fetch categories & brands
     const cats = (await api().get('/api/v1/categories').expect(200)).body;
     const ramCat = cats.find((c: { code: string }) => c.code === 'RAM');
-    const brand = (await api().post('/api/v1/admin/brands').set(admin.auth)
-      .send({ name: 'BrandE2E-' + randomUUID().slice(0, 6) }).expect(201)).body;
+    const brand = 'BrandE2E-' + randomUUID().slice(0, 6);
 
     // Buyer cannot create SKU (TC-02)
     await api().post('/api/v1/products').set(buyer.auth).send({
-      providerId: prov.body.id, categoryId: ramCat.id, brandId: brand.id,
+      providerId: prov.body.id, categoryId: ramCat.id, brand,
       sku: 'FAIL-SKU', name: 'Unauthorized SKU', price: 100000,
     }).expect(403);
 
     // Seller creates SKU in pending -> admin approves -> seller adds inventory
     const sku = 'RAM-E2E-' + randomUUID().slice(0, 6);
     const prod = (await api().post('/api/v1/products').set(sellerOwner.auth).send({
-      providerId: prov.body.id, categoryId: ramCat.id, brandId: brand.id,
+      providerId: prov.body.id, categoryId: ramCat.id, brand,
       sku, name: 'RAM DDR4 16GB E2E', price: 950000, warrantyMonths: 24, status: 'pending',
       specifications: [{ name: 'Bus', value: '3200 MHz' }],
     }).expect(201)).body;
@@ -151,8 +147,7 @@ describe('Full RepairTech Backend E2E (SRS TC-01..TC-14)', () => {
       await api().post(`/api/v1/seller/orders/${orderId}/status`).set(sellerOwner.auth)
         .send({ status }).expect(200);
     }
-    // Customer confirms delivery -> completed + warranty issued (TC-14)
-    await api().post(`/api/v1/orders/${orderId}/confirm-delivery`).set(buyer.auth).expect(200);
+    // Delivery completes the order and issues the warranty by itself (BR-042, TC-14)
 
     const warranties = (await api().get('/api/v1/warranties').set(buyer.auth).expect(200)).body;
     const warranty = warranties.find((w: { orderItemId: string }) => w.orderItemId === orderItem.id);
@@ -298,17 +293,14 @@ describe('Full RepairTech Backend E2E (SRS TC-01..TC-14)', () => {
 
     const cats = (await api().get('/api/v1/categories').expect(200)).body;
     const ssdCat = cats.find((c: { code: string }) => c.code === 'SSD');
-    const types = (await api().get('/api/v1/device-types').expect(200)).body;
-    const laptopType = types.find((t: { code: string }) => t.code === 'laptop');
-    const brand = (await api().post('/api/v1/admin/brands').set(admin.auth)
-      .send({ name: 'DellBundle-' + randomUUID().slice(0, 6) }).expect(201)).body;
+    const brand = 'DellBundle-' + randomUUID().slice(0, 6);
     const model = (await api().post('/api/v1/admin/device-models').set(admin.auth).send({
-      deviceTypeId: laptopType.id, brandId: brand.id,
+      deviceType: 'laptop', brand,
       model: 'Latitude 5420 ' + randomUUID().slice(0, 4), sourceRef: 'OEM-SPEC-5420',
     }).expect(201)).body;
 
     const prod = (await api().post('/api/v1/products').set(owner.auth).send({
-      providerId: prov.id, categoryId: ssdCat.id, brandId: brand.id,
+      providerId: prov.id, categoryId: ssdCat.id, brand,
       sku: 'SSD-BND-' + randomUUID().slice(0, 6), name: 'SSD NVMe 512GB Bundle',
       price: 1100000, warrantyMonths: 36, status: 'pending',
     }).expect(201)).body;
@@ -339,8 +331,8 @@ describe('Full RepairTech Backend E2E (SRS TC-01..TC-14)', () => {
     expect(b1.laborTotal).toBe(120000);
     expect(b1.inspectionFee).toBe(15000);
     expect(b1.grandTotal).toBe(1235000);
-    const billed = await db.repair_order_items.findMany({ where: { repair_order_id: b1.repairOrderId } });
-    expect(billed.map(item => Number(item.unit_price)).sort((a,b) => a-b)).toEqual([0, 15000, 120000]);
+    const billed = linesOf((await db.repair_orders.findUniqueOrThrow({ where: { id: b1.repairOrderId } })).items);
+    expect(billed.map(item => item.unit_price).sort((a,b) => a-b)).toEqual([0, 15000, 120000]);
 
     // Second bundle on exact same slot MUST fail (409) AND NOT hold the remaining 1 unit of stock (TC-12)!
     await api().post('/api/v1/bundles/purchase-and-install').set(cust2.auth)
@@ -405,7 +397,7 @@ describe('Full RepairTech Backend E2E (SRS TC-01..TC-14)', () => {
 
     // Product comparison (FR-017), alternatives (FR-050), smart suggestions & admin AI metrics
     const prod2 = (await api().post('/api/v1/products').set(owner.auth).send({
-      providerId: prov.id, categoryId: ssdCat.id, brandId: brand.id,
+      providerId: prov.id, categoryId: ssdCat.id, brand,
       sku: 'SSD-ALT-' + randomUUID().slice(0, 6), name: 'SSD NVMe 512GB Value',
       price: 980000, warrantyMonths: 60, status: 'pending',
     }).expect(201)).body;

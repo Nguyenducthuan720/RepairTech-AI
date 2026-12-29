@@ -29,6 +29,7 @@ KNOWN_MULTIWORD_BRANDS = [
     "Antec", "ASUS", "MSI", "Gigabyte", "Deepcool", "Noctua", "Arctic", "Scythe",
     "Phanteks", "FSP", "Enermax", "Cougar", "XPG", "Kioxia", "Solidigm", "Lexar",
 ]
+SIZE_RE = re.compile(r"(\d+(?:\.\d+)?)\s*(GB|TB)\b", re.I)
 PART_NO_RE = re.compile(r"\(([A-Za-z0-9._/-]{3,40})\)\s*$")
 
 
@@ -82,6 +83,13 @@ def process_memory(row: dict) -> dict | None:
     }
 
 
+def drive_capacity(name: str, space: str) -> str:
+    """The dataset rounds unusual sizes (12 TB becomes 1000), so the name wins."""
+    if m := SIZE_RE.search(name):
+        return f"{round(float(m[1]) * (1000 if m[2].upper() == 'TB' else 1))} GB"
+    return f"{space.strip()} GB" if space.strip() else ""
+
+
 def process_storage(row: dict) -> dict | None:
     name = (row.get("name") or "").strip()
     if not name:
@@ -90,8 +98,9 @@ def process_storage(row: dict) -> dict | None:
     is_hdd = "HDD" in stype or "RPM" in name.upper() or "HARD DRIVE" in name.upper()
     category_code = "HDD" if is_hdd else "SSD"
     specs = [{"name": "Interface/Type", "value": stype or category_code}]
-    if row.get("space"):
-        specs.append({"name": "Capacity", "value": f"{row['space'].strip()} GB"})
+    capacity = drive_capacity(name, row.get("space") or "")
+    if capacity:
+        specs.append({"name": "Capacity", "value": capacity})
     ff_match = re.search(r'(M\.2-\d{4}|2\.5"|3\.5"|PCIe [0-9.]+)', name, re.I)
     if ff_match:
         specs.append({"name": "Form Factor", "value": ff_match.group(1)})
@@ -100,7 +109,7 @@ def process_storage(row: dict) -> dict | None:
         "brand": extract_brand(name),
         "sku": extract_sku(name, category_code),
         "name": name[:200],
-        "description": f"{category_code} {row.get('space', '').strip()} GB ({stype}) — chuẩn hóa từ Kaggle CC0.",
+        "description": f"{category_code} {capacity} ({stype}) — chuẩn hóa từ Kaggle CC0.",
         "price": None,
         "image_url": None,
         "status": "draft",

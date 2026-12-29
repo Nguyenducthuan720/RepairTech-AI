@@ -3,6 +3,7 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Prisma } from '@prisma/client';
+import { linesOf, recommendationsOf } from '../../middleware/lines';
 import { PrismaService } from '../../prisma/prisma.module';
 import { serviceRates, supportsDevice } from '../services/service-pricing';
 import { asMoney } from '../../middleware/transaction.helper';
@@ -31,7 +32,7 @@ export class AiInsightsService {
   async alternatives(productId: string, deviceModelId?: string) {
     const base = await this.db.products.findUnique({
       where: { id: productId },
-      include: { categories: true, brands: true },
+      include: { categories: true },
     });
     if (!base) throw new NotFoundException('Không tìm thấy sản phẩm gốc');
 
@@ -79,7 +80,7 @@ export class AiInsightsService {
         if (r.warrantyMonths > base.warranty_months) {
           reasons.push(`Bảo hành dài hơn (${r.warrantyMonths} tháng)`);
         }
-        if (r.brand === base.brands.name) reasons.push('Cùng thương hiệu');
+        if (r.brand === base.brand) reasons.push('Cùng thương hiệu');
         return {
           id: r.id, sku: r.sku, name: r.name, brand: r.brand, seller: r.seller,
           price: p, available: r.available, warrantyMonths: r.warrantyMonths,
@@ -97,7 +98,7 @@ export class AiInsightsService {
         orderBy: { created_at: 'desc' },
       }),
       this.db.cart_items.findMany({
-        where: { carts: { customer_id: userId } },
+        where: { customer_id: userId },
         include: { products: { include: { categories: true } } },
       }),
     ]);
@@ -107,15 +108,10 @@ export class AiInsightsService {
     const suggestedCategories = new Map<string, string>();
 
     if (latestAnalysis) {
-      const recs = await this.db.ai_recommendations.findMany({
-        where: { analysis_id: latestAnalysis.id },
-        include: { categories: true },
+      const linked = await this.db.categories.findMany({
+        where: { id: { in: recommendationsOf(latestAnalysis).flatMap(r => r.category_id ?? []) } },
       });
-      for (const r of recs) {
-        if (r.categories?.code) {
-          suggestedCategories.set(r.categories.code, 'Liên quan trực tiếp tới chẩn đoán AI gần nhất của bạn');
-        }
-      }
+      for (const c of linked) suggestedCategories.set(c.code, 'Liên quan trực tiếp tới chẩn đoán AI gần nhất của bạn');
     }
     for (const code of cartCategories) {
       for (const comp of COMPLEMENTARY_CATEGORIES[code] ?? []) {
@@ -148,10 +144,10 @@ export class AiInsightsService {
     const serviceProviders = await this.db.providers.findMany({
       where: {
         status: 'verified',
-        service_profiles: { isNot: null },
+        is_service: true,
         ...(city ? { city: { contains: city.trim(), mode: 'insensitive' } } : {}),
       },
-      include: { service_profiles: { include: { service_prices: { where: { approved_at: { not: null } }, take: 3 } } } },
+      include: { service_prices: { where: { approved_at: { not: null } }, take: 3 } },
       take: 4,
     });
 
@@ -169,8 +165,8 @@ export class AiInsightsService {
       })),
       recommendedServices: serviceProviders.map(sp => ({
         providerId: sp.id, name: sp.name, city: sp.city, addressLine: sp.address_line,
-        specialties: sp.service_profiles?.specialties ?? [],
-        samplePrices: (sp.service_profiles?.service_prices ?? []).map(s => ({
+        specialties: sp.specialties,
+        samplePrices: sp.service_prices.map(s => ({
           serviceName: s.service_name, laborMin: asMoney(s.labor_min), laborMax: asMoney(s.labor_max),
         })),
       })),
@@ -182,53 +178,44 @@ export class AiInsightsService {
     const req = await this.db.repair_requests.findFirst({
       where: { id: requestId, customer_id: userId },
       include: {
-        device_models: { include: { device_types: true } },
-        request_recipients: {
-          include: {
-            service_profiles: { include: { providers: { select: { name: true } } } },
-            quotations: {
-              // An expired offer can no longer be accepted (BR-009).
-              where: { OR: [{ status: 'accepted' }, { status: 'sent', expires_at: { gt: new Date() } }] },
-              include: { quotation_items: { include: { products: { select: { category_id: true } } } } },
-              orderBy: { version: 'desc' },
-            },
-          },
+        device_models: true, ai_analyses: { select: { recommendations: true } },
+        quotations: {
+          // An expired offer can no longer be accepted (BR-009).
+          where: { kind: { not: 'change' }, OR: [{ status: 'accepted' }, { status: 'sent', expires_at: { gt: new Date() } }] },
+          include: { providers: { select: { name: true } } },
+          orderBy: [{ provider_id: 'asc' }, { version: 'desc' }],
         },
       },
     });
     if (!req) throw new NotFoundException('Không tìm thấy yêu cầu sửa chữa');
 
-    const quotes = req.request_recipients.flatMap(rec =>
-      rec.quotations.map(q => {
-        const items = q.quotation_items.map(i => ({
-          kind: i.kind, description: i.description,
-          unitPrice: asMoney(i.unit_price) ?? 0, quantity: i.quantity,
-        }));
-        const totalVnd = items.reduce((s, i) => s + i.unitPrice * i.quantity, 0);
-        return {
-          quotation_id: q.id,
-          provider_name: rec.service_profiles.providers.name,
-          total_vnd: totalVnd,
-          duration_minutes: q.duration_minutes,
-          warranty_terms: q.warranty_terms,
-          items,
-        };
-      }),
-    );
+    const quotes = req.quotations.map(q => {
+      const items = linesOf(q.items).map(i => ({
+        kind: i.kind, description: i.description, unitPrice: i.unit_price, quantity: i.quantity,
+      }));
+      return {
+        quotation_id: q.id,
+        provider_name: q.providers.name,
+        total_vnd: items.reduce((s, i) => s + i.unitPrice * i.quantity, 0),
+        duration_minutes: q.duration_minutes,
+        warranty_terms: q.warranty_terms,
+        items,
+      };
+    });
     if (!quotes.length) throw new BadRequestException('Yêu cầu sửa chữa chưa có báo giá còn hiệu lực để so sánh');
 
     // Compare labor only with tariffs for the same kind of work. A range across every
     // service, from a charger check to a mainboard swap, would say nothing.
     const categoryIds = [...new Set([
-      ...req.request_recipients.flatMap(r => r.quotations.flatMap(q => q.quotation_items.map(i => i.products?.category_id))),
-      ...(req.analysis_id ? await this.db.ai_recommendations.findMany({
-        where: { analysis_id: req.analysis_id }, select: { category_id: true },
-      }) : []).map(r => r.category_id),
+      ...(await this.db.products.findMany({
+        where: { id: { in: req.quotations.flatMap(q => linesOf(q.items).flatMap(i => i.product_id ?? [])) } }, select: { category_id: true },
+      })).map(p => p.category_id),
+      ...(req.ai_analyses ? recommendationsOf(req.ai_analyses).map(r => r.category_id) : []),
     ].filter((id): id is string => Boolean(id)))];
     const refPrices = categoryIds.length ? (await this.db.service_prices.findMany({
       where: { approved_at: { not: null }, category_id: { in: categoryIds },
-        service_profiles: { providers: { status: 'verified' } } },
-    })).filter(r => supportsDevice(r.service_name, req.device_models?.device_types.code)) : [];
+        providers: { status: 'verified' } },
+    })).filter(r => supportsDevice(r.service_name, req.device_models?.device_type)) : [];
     const reference_prices = refPrices.map(r => ({
       serviceName: r.service_name,
       laborMin: asMoney(r.labor_min) ?? 0,
@@ -308,12 +295,13 @@ export class AiInsightsService {
   /** Thesis Evaluation Dashboard Metrics for Admin (SRS Section 1.3 & 9.5). */
   async adminMetrics() {
     const [
-      conversations, analyses, recommendations, verifiedRecs, linkedRepairs, feedbacks, latencies,
+      conversations, analyses, [{ recommendations, verified: verifiedRecs }], linkedRepairs, feedbacks, latencies,
     ] = await Promise.all([
       this.db.ai_conversations.count(),
       this.db.ai_analyses.count(),
-      this.db.ai_recommendations.count(),
-      this.db.ai_recommendations.count({ where: { compatibility_status: 'verified' } }),
+      this.db.$queryRaw<{ recommendations: number; verified: number }[]>`
+        SELECT count(r)::int AS recommendations, count(r) FILTER (WHERE r->>'compatibility_status'='verified')::int AS verified
+        FROM ai_analyses a, jsonb_array_elements(a.recommendations) r`,
       this.db.repair_requests.count({ where: { analysis_id: { not: null } } }),
       // Feedback is append-only. A customer who changes their mind counts once, with the latest answer.
       this.db.$queryRaw<{ action: string }[]>`
@@ -357,7 +345,6 @@ export class AiInsightsService {
   }) {
     const model = await this.db.device_models.findUnique({
       where: { id: input.deviceModelId },
-      include: { brands: true, device_types: true },
     });
     if (!model) throw new NotFoundException('Không tìm thấy model thiết bị');
 
@@ -407,7 +394,7 @@ export class AiInsightsService {
       ORDER BY c.price, c.id`;
 
     const rates = await serviceRates(this.db, {
-      categories: plan.categories, city: input.city, device: model.device_types.code,
+      categories: plan.categories, city: input.city, device: model.device_type,
     });
 
     let minimum = 0, maximum = 0, partsSubtotal = 0;
@@ -445,7 +432,7 @@ export class AiInsightsService {
     }
 
     return {
-      device: { id: model.id, brand: model.brands.name, model: model.model, type: model.device_types.code },
+      device: { id: model.id, brand: model.brand, model: model.model, type: model.device_type },
       goal: input.goal,
       budgetVnd: input.budgetVnd ?? null,
       summary: plan.summary,

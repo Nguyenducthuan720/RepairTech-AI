@@ -52,7 +52,7 @@ export function BookingEstimateSummary({
             </span>
           </div>
           <div className="flex items-center justify-between">
-            <span className="text-on-surface-variant">Phí kiểm tra công bố</span>
+            <span className="text-on-surface-variant">Phí kiểm tra khi sửa</span>
             <span className="text-on-surface tabular-nums">
               {selectedService
                 ? (selectedService.inspectionFee === 0 ? 'Miễn phí' : money(selectedService.inspectionFee))
@@ -93,7 +93,7 @@ export function BookingEstimateSummary({
         <div className="p-3 rounded bg-surface-container-low text-on-surface flex items-start gap-2.5">
           <Info size={16} className="text-primary shrink-0 mt-0.5" />
           <p className="text-xs text-on-surface-variant">
-            Kỹ thuật viên kiểm tra trực tiếp và lập báo giá chính thức. Mọi chi phí phát sinh chỉ thực hiện sau khi bạn duyệt.
+            Kỹ thuật viên kiểm tra máy rồi gửi báo giá chính thức. Bạn không đồng ý sửa thì được miễn phí kiểm tra.
           </p>
         </div>
 

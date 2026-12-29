@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto';
 import request from 'supertest';
 import { AppModule } from '../src/app.module';
 import { configureApp } from '../src/setup';
+import { SellerOrdersService } from '../src/modules/commerce/seller-orders.service';
 import { ExpiryService } from '../src/modules/platform/expiry.service';
 import { nextOpening, shopHours } from '../src/modules/repair/booking-window';
 import { PrismaService } from '../src/prisma/prisma.module';
@@ -26,8 +27,7 @@ describe('Admin trends, returns, claims and install offers', () => {
     const password = randomUUID();
     const { body } = await api().post('/api/v1/auth/register').send({ email, password, fullName }).expect(201);
     if (role) {
-      const { id } = await db.roles.findUniqueOrThrow({ where: { code: role } });
-      await db.user_roles.create({ data: { user_id: body.id, role_id: id } });
+      await db.users.update({ where: { id: body.id }, data: { roles: ['customer', role] } });
     }
     const login = await api().post('/api/v1/auth/login').send({ email, password }).expect(200);
     return { id: body.id, email, auth: { Authorization: `Bearer ${login.body.accessToken}` } };
@@ -75,9 +75,8 @@ describe('Admin trends, returns, claims and install offers', () => {
     }).expect(201)).body.id;
     await api().post(`/api/v1/admin/providers/${shopId}/verify`).set(admin.auth).expect(200);
     const category = await db.categories.findFirstOrThrow({ where: { code: 'SSD' } });
-    const brand = await db.brands.findFirstOrThrow();
     const created = (await api().post('/api/v1/products').set(owner.auth).send({
-      providerId: shopId, categoryId: category.id, brandId: brand.id, sku: 'TR-' + randomUUID().slice(0, 8),
+      providerId: shopId, categoryId: category.id, brand: 'QA', sku: 'TR-' + randomUUID().slice(0, 8),
       name: 'SSD trends', description: 'SSD', price: 730000, warrantyMonths: 12, status: 'pending',
     }).expect(201)).body;
     await api().post(`/api/v1/admin/products/${created.id}/approve`).set(admin.auth).expect(200);
@@ -89,11 +88,12 @@ describe('Admin trends, returns, claims and install offers', () => {
 
   it('describes audit entries without table names, column names or raw record ids', async () => {
     const logs = async (kind = '') => (await api().get('/api/v1/admin/audit-logs?limit=200' + (kind && '&kind=' + kind)).set(admin.auth).expect(200)).body;
-    const stock = (await logs('stock')).find((l: { subject: string; action: string }) => l.subject === 'SSD trends' && l.action === 'UPDATE');
-    expect(stock).toMatchObject({ kind: 'stock', actor: 'Chu tiem trends' });
+    const stock = (await logs('product')).find((l: { subject: string; changes: { label: string }[] }) =>
+      l.subject === 'SSD trends' && l.changes.some(c => c.label === 'Tồn kho'));
+    expect(stock).toMatchObject({ kind: 'product', actor: 'Chu tiem trends' });
     expect(stock.changes).toContainEqual({ label: 'Tồn kho', format: 'number', before: 0, after: 30 });
-    const role = (await logs('role')).find((l: { subject: string }) => l.subject === 'Admin trends');
-    expect(role.changes[0]).toMatchObject({ label: 'Vai trò', format: 'role' });
+    const role = (await logs('account')).find((l: { subject: string; action: string }) => l.subject === 'Admin trends' && l.action === 'UPDATE');
+    expect(role.changes).toContainEqual({ label: 'Vai trò', format: 'role', before: null, after: 'admin' });
 
     const all = await logs();
     expect(all.length).toBeGreaterThan(0);
@@ -124,6 +124,9 @@ describe('Admin trends, returns, claims and install offers', () => {
     await api().get('/api/v1/seller/orders').set(person.auth).expect(200);
     const found = (await api().get('/api/v1/admin/users').query({ q: person.email }).set(admin.auth).expect(200)).body;
     expect(found).toMatchObject([{ id: person.id, shops: [{ providerId: shopId, position: 'manager' }] }]);
+    await assign('staff').expect(200);
+    expect((await api().get('/api/v1/providers/mine').set(person.auth).expect(200)).body[0]).toMatchObject({ memberRole: 'staff', isTechnician: false });
+    await assign('manager').expect(200);
 
     await grant(person.id, true).expect(409);
     await api().delete(`${path}/shops/${shopId}`).set(admin.auth).expect(200);
@@ -182,9 +185,8 @@ describe('Admin trends, returns, claims and install offers', () => {
     expect(await db.product_compatibility.findUnique({ where: { product_id_device_model_id: { product_id: product.id, device_model_id: model.id } } }))
       .toMatchObject({ status: 'incompatible', source_ref: 'Thử thực tế', requirements: { slot: 'M.2' } });
 
-    const group = (await api().post('/api/v1/admin/fault-categories').set(admin.auth).send({ name: 'Nhom ' + randomUUID().slice(0, 8) }).expect(201)).body;
     const code = 'T_' + randomUUID().slice(0, 8).toUpperCase();
-    const fault = (await api().post('/api/v1/admin/faults').set(admin.auth).send({ faultCategoryId: group.id, code, name: 'Loi thu' }).expect(201)).body;
+    const fault = (await api().post('/api/v1/admin/faults').set(admin.auth).send({ category: 'Nhóm thử', code, name: 'Loi thu' }).expect(201)).body;
     const { id: categoryId } = await db.categories.findFirstOrThrow({ where: { code: 'SSD' } });
     const parts = async () => (await api().get('/api/v1/admin/faults').set(admin.auth).expect(200)).body.find((f: { code: string }) => f.code === code).partCategories;
     await api().post('/api/v1/admin/fault-part-mappings').set(admin.auth).send({ faultId: fault.id, categoryId, sourceRef: 'QA' }).expect(201);
@@ -193,7 +195,6 @@ describe('Admin trends, returns, claims and install offers', () => {
     await api().delete(`/api/v1/admin/fault-part-mappings/${fault.id}/${categoryId}`).set(admin.auth).expect(200);
     expect(await parts()).toEqual([]);
     await db.faults.delete({ where: { id: fault.id } });
-    await db.fault_categories.delete({ where: { id: group.id } });
   });
 
   it('counts an order on the day it is placed and its revenue on the day it is completed', async () => {
@@ -205,7 +206,6 @@ describe('Admin trends, returns, claims and install offers', () => {
     const placed = await trends();
     expect(placed.totals.orders).toBe(before.totals.orders + 1);
     expect(placed.totals.revenue).toBe(before.totals.revenue);
-    await api().post(`/api/v1/orders/${id}/confirm-delivery`).set(customer.auth).expect(200);
     // COD goods are handed over, but the shop has not recorded the cash yet.
     expect((await trends()).totals.revenue).toBe(before.totals.revenue);
     const shopRevenue = async () => (await api().get(`/api/v1/providers/${shopId}/dashboard`).set(owner.auth).expect(200)).body.orders.completedRevenueVnd;
@@ -242,26 +242,64 @@ describe('Admin trends, returns, claims and install offers', () => {
     await api().get('/api/v1/admin/refunds').set(owner.auth).expect(403);
   }, 20000);
 
-  it('leaves closing a delivered order to the customer, or to the return window once paid (BR-042)', async () => {
+  it('completes an order on delivery, and lets the customer return it once within 7 days (BR-042)', async () => {
     const id = await delivered();
     expect(await told(owner, 'order_new', id)).toBe(1);
-    await api().post(`/api/v1/seller/orders/${id}/status`).set(owner.auth).send({ status: 'completed' }).expect(409)
-      .expect(({ body }) => expect(body.message).toContain('7 ngày'));
-    const expiry = app.get(ExpiryService);
-    await expiry.completeDelivered(0);
-    expect(await statusOf(id)).toBe('delivered');
-    await collect(id);
-    await expiry.completeDelivered();
-    expect(await statusOf(id)).toBe('delivered');
-    await expiry.completeDelivered(0);
     expect(await statusOf(id)).toBe('completed');
-    expect(await db.warranties.count({ where: { order_items: { order_id: id } } })).toBe(1);
+    expect(await told(customer, 'order_completed', id)).toBe(1);
+    const cover = () => db.warranties.findMany({ where: { order_items: { order_id: id } } });
+    expect((await cover()).map(w => w.ends_at > new Date())).toEqual([true]);
+    const mine = async () => (await api().get('/api/v1/orders').set(customer.auth).expect(200)).body.find((o: { id: string }) => o.id === id);
+    const askBack = () => api().post(`/api/v1/orders/${id}/return-request`).set(customer.auth).send({ reason: 'Hàng bị lỗi' });
+    const move = (status: string, reason?: string) => api().post(`/api/v1/seller/orders/${id}/status`).set(owner.auth).send({ status, reason });
+    const days = (new Date((await mine()).returnUntil).getTime() - Date.now()) / 86400_000;
+    expect(days).toBeGreaterThan(6.9);
+    expect(days).toBeLessThanOrEqual(7);
+
+    // An open warranty claim and a return cannot run side by side.
+    const [{ id: warrantyId }] = await cover();
+    const claim = () => api().post('/api/v1/warranty-requests').set(customer.auth).send({ warrantyId, description: 'Ổ không nhận' });
+    const claimId = (await claim().expect(201)).body.id as string;
+    await askBack().expect(409);
+    await db.claims.update({ where: { id: claimId }, data: { status: 'rejected' } });
+    await askBack().expect(200);
+    await claim().expect(409);
+    expect((await mine()).returnUntil).toBeNull();
+
+    await move('returned').expect(200);
+    const [ended] = await cover();
+    expect(ended.ends_at.getTime()).toBeLessThanOrEqual(Date.now());
+    await claim().expect(409);
+    await askBack().expect(409);
+  }, 20000);
+
+  it('refuses a return after 7 days or a second time, and closes orders left at delivered (BR-042)', async () => {
+    const refused = await delivered();
+    const askBack = (id: string) => api().post(`/api/v1/orders/${id}/return-request`).set(customer.auth).send({ reason: 'Hàng bị lỗi' });
+    await askBack(refused).expect(200);
+    await api().post(`/api/v1/seller/orders/${refused}/status`).set(owner.auth).send({ status: 'completed', reason: 'Hàng trầy xước' }).expect(200);
+    await askBack(refused).expect(409);
+    expect((await db.warranties.findFirstOrThrow({ where: { order_items: { order_id: refused } } })).ends_at > new Date()).toBe(true);
+
+    const late = await delivered();
+    // Only a request that thinks it is eight days later can show the window closing, since the audit log cannot be rewritten.
+    const real = Date;
+    const later = class extends real { constructor(...a: []) { super(...(a.length ? a : [real.now() + 8 * 86400_000] as never)); } };
+    global.Date = later as DateConstructor;
+    try {
+      await expect(app.get(SellerOrdersService).customerRequestReturn(customer.id, late)).rejects.toThrow('7 ngày');
+    } finally { global.Date = real; }
+
+    await db.orders.update({ where: { id: late }, data: { status: 'delivered' } });
+    await app.get(ExpiryService).completeDelivered();
+    expect(await statusOf(late)).toBe('completed');
+    expect(await db.warranties.count({ where: { order_items: { order_id: late } } })).toBe(1);
   }, 20000);
 
   it('reminds the shop of a night order once it opens, then tells the admin and the customer (BR-063)', async () => {
     // Opening hours that are never now, whenever this test runs.
     const opening_hours = new Date(Date.now() + 7 * 36e5).getUTCHours() < 12 ? { start: '13:00', end: '20:00' } : { start: '05:00', end: '11:00' };
-    await db.service_profiles.update({ where: { provider_id: shopId }, data: { opening_hours } });
+    await db.providers.update({ where: { id: shopId }, data: { opening_hours } });
     await api().post('/api/v1/cart/items').set(customer.auth)
       .send({ productId: product.id, quantity: 1, price: product.price }).expect(201);
     const cart = (await api().get('/api/v1/cart').set(customer.auth).expect(200)).body;
@@ -287,7 +325,7 @@ describe('Admin trends, returns, claims and install offers', () => {
     expect(await counts()).toEqual([1, 1, 1, 1]);
     await api().post(`/api/v1/seller/orders/${id}/status`).set(owner.auth).send({ status: 'confirmed' }).expect(200);
     expect((await api().get(`/api/v1/orders/${id}`).set(customer.auth).expect(200)).body.shopOpensAt).toBeNull();
-    await db.service_profiles.update({ where: { provider_id: shopId }, data: { opening_hours: {} } });
+    await db.providers.update({ where: { id: shopId }, data: { opening_hours: {} } });
   }, 20000);
 
   it('needs a reason to refuse a return, and passes it to the customer (BR-049)', async () => {
@@ -302,7 +340,6 @@ describe('Admin trends, returns, claims and install offers', () => {
 
   it('walks a warranty claim forward one step at a time (BR-043)', async () => {
     const id = await delivered();
-    await api().post(`/api/v1/orders/${id}/confirm-delivery`).set(customer.auth).expect(200);
     const warranty = await db.warranties.findFirstOrThrow({ where: { order_items: { order_id: id } } });
     const claim = () => api().post('/api/v1/warranty-requests').set(customer.auth).send({ warrantyId: warranty.id, description: 'Ổ không nhận' });
     const first = (await claim().expect(201)).body.id as string;
@@ -351,7 +388,6 @@ describe('Admin trends, returns, claims and install offers', () => {
 
   it('names the part and the customer on a warranty claim and on a dispute', async () => {
     const id = await delivered();
-    await api().post(`/api/v1/orders/${id}/confirm-delivery`).set(customer.auth).expect(200);
     const warranties = (await api().get('/api/v1/warranties').set(customer.auth).expect(200)).body;
     const claim = (await api().post('/api/v1/warranty-requests').set(customer.auth)
       .send({ warrantyId: warranties[0].id, description: 'Ổ không nhận' }).expect(201)).body;
@@ -366,7 +402,7 @@ describe('Admin trends, returns, claims and install offers', () => {
   }, 20000);
 
   it('quotes installation only for a verified fit at a shop that installs', async () => {
-    const model = await db.device_models.findFirstOrThrow({ include: { device_types: true } });
+    const model = await db.device_models.findFirstOrThrow();
     const offer = async () => (await api()
       .get(`/api/v1/services/install-offer?productId=${product.id}&deviceModelId=${model.id}`).expect(200)).body;
     expect(await offer()).toMatchObject({ available: false });

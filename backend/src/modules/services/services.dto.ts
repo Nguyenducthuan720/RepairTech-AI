@@ -4,6 +4,7 @@ import {
   ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsIn, IsInt, IsOptional, IsString,
   IsUUID, Length, Matches, Max, Min, ValidateNested,
 } from 'class-validator';
+import { RepairChannelDto } from '../repair/repair.dto';
 
 export const SERVICE_TYPES = [
   'MAINTENANCE',
@@ -44,7 +45,7 @@ export class ServicesCatalogQueryDto {
   pageSize = 20;
 }
 
-export class BookServiceDto {
+export class BookServiceDto extends RepairChannelDto {
   @ApiProperty({ enum: SERVICE_TYPES }) @IsIn(SERVICE_TYPES)
   serviceType!: ServiceTypeCode;
 
@@ -64,6 +65,10 @@ export class BookServiceDto {
   @ApiPropertyOptional({ description: 'Ghi chú bổ sung của khách hàng (tình trạng máy, yêu cầu sao lưu...)' })
   @IsOptional() @IsString() @Length(3, 1500)
   notes?: string;
+
+  @ApiPropertyOptional({ description: 'Lưu vào hồ sơ nếu hồ sơ chưa có số điện thoại' })
+  @IsOptional() @Matches(/^(?:0|\+84)\d{9,10}$/, { message: 'Số điện thoại chưa đúng' })
+  contactPhone?: string;
 
   @ApiPropertyOptional({ type: [String], description: 'Danh sách providerId muốn nhận báo giá nếu không chọn 1 servicePriceId' })
   @IsOptional() @IsArray() @ArrayMaxSize(10) @IsUUID('4', { each: true })

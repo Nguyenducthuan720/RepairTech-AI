@@ -8,7 +8,7 @@ import {
 } from './catalog.dto';
 import { CacheService } from '../platform/cache.service';
 import { InventoryGateway } from '../platform/inventory.gateway';
-import { asMoney, assertProviderMember, mapDbError, withActor } from '../../middleware/transaction.helper';
+import { asMoney, assertProviderMember, mapDbError, Tx, withActor } from '../../middleware/transaction.helper';
 import { IMAGES_DIR } from '../../config/app.config';
 import { randomUUID } from 'node:crypto';
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -34,23 +34,38 @@ interface Product {
 }
 
 // The SQL view enforces seller verification and product moderation.
-const columns = Prisma.sql`SELECT id, sku, name, description, image_url AS "imageUrl",
+const columns = Prisma.sql`SELECT p.id, sku, name, description, image_url AS "imageUrl",
   brand, category, category_code AS "categoryCode", seller, price, price_as_of AS "priceAsOf",
   available, warranty_months AS "warrantyMonths", is_demo AS "isDemo",
-  ARRAY(SELECT CASE s.name
+  ARRAY(SELECT CASE s.key
     WHEN 'coreCount' THEN s.value || ' nhân' WHEN 'VRAM' THEN s.value || ' GB VRAM'
     WHEN 'power' THEN s.value || ' W' WHEN 'speed' THEN s.value || ' GHz'
     WHEN 'Cooling Type' THEN CASE s.value WHEN 'air' THEN 'Tản khí' ELSE 'Tản nước' END
     ELSE s.value END
-    FROM product_specifications s WHERE s.product_id=p.id AND s.name IN
+    FROM jsonb_each_text(p.specifications) s WHERE s.key IN
     ('Capacity','Memory Type','Form Factor','Cooling Type','Interface/Type','Efficiency','Wattage','socket','size','VRAM','coreCount','power','speed')
-    ORDER BY s.name LIMIT 3) AS highlights FROM public.catalog p`;
+    ORDER BY s.key LIMIT 3) AS highlights FROM public.catalog p`;
 
 function serialize(p: Product) {
   if (p.price !== null && p.price > BigInt(Number.MAX_SAFE_INTEGER)) {
     throw new RangeError('Price exceeds safe JSON number range');
   }
   return { ...p, price: p.price === null ? null : Number(p.price) };
+}
+
+const specList = (specifications: Prisma.JsonValue) =>
+  Object.entries(specifications as Record<string, string>).map(([name, value]) => ({ name, value }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+const specObject = (specs: { name: string; value: string }[]) =>
+  Object.fromEntries(specs.map(s => [s.name.trim(), s.value.trim()]));
+
+/** The spelling already in use, so "asus" does not become a second brand beside "ASUS". */
+export async function brandName(tx: Tx, input: string) {
+  const name = input.trim().replace(/\s+/g, ' ');
+  const [known] = await tx.$queryRaw<{ brand: string }[]>`
+    SELECT brand FROM (SELECT brand FROM products UNION ALL SELECT brand FROM device_models) b
+    WHERE lower(brand)=lower(${name}) GROUP BY brand ORDER BY count(*) DESC, brand LIMIT 1`;
+  return known?.brand ?? name;
 }
 
 @Injectable()
@@ -67,8 +82,7 @@ export class CatalogService {
     if (query.sku) filters.push(Prisma.sql`lower(p.sku) = ${query.sku}`);
     if (modelId) filters.push(Prisma.sql`EXISTS (SELECT 1 FROM product_compatibility c
       WHERE c.product_id=p.id AND c.device_model_id=${modelId}::uuid AND c.status='verified')`);
-    const spec = (name: string) => Prisma.sql`(SELECT lower(s.value) FROM product_specifications s
-      WHERE s.product_id=p.id AND s.name=${name})`;
+    const spec = (name: string) => Prisma.sql`lower(p.specifications->>${name}::text)`;
     if (query.device && !modelId) {
       if (query.category === 'RAM') {
         const laptop = Prisma.sql`coalesce(${spec('Form Factor')},lower(p.name)) ~ 'so[ -]?dimm'`;
@@ -123,9 +137,8 @@ export class CatalogService {
     const compatible = model ? Prisma.sql`AND EXISTS (
       SELECT FROM public.product_compatibility c WHERE c.product_id=p.id
       AND c.device_model_id=${model}::uuid AND c.status='verified')` : Prisma.empty;
-    const spec = query.specName && query.specValue ? Prisma.sql`AND EXISTS (
-      SELECT FROM product_specifications s WHERE s.product_id=p.id
-        AND s.name=${query.specName} AND s.value=${query.specValue})` : Prisma.empty;
+    const spec = query.specName && query.specValue ? Prisma.sql`AND p.specifications @>
+      ${JSON.stringify({ [query.specName]: query.specValue })}::jsonb` : Prisma.empty;
     const ranked = (rank: number) => hits!.filter(h => h.rank === rank).map(h => h.id);
     const orderBy = hits && sort === 'relevance'
       ? Prisma.sql`ORDER BY ${among(ranked(0))} DESC, ${among(ranked(1))} DESC,
@@ -156,14 +169,13 @@ export class CatalogService {
     if (this.index?.stamp === stamp && Date.now() - this.index.readAt < 60_000) return this.index.entries;
     const rows = await this.db.$queryRaw<SearchSource[]>`
       SELECT p.id, p.name, p.sku, p.brand, p.category, p.category_code AS "categoryCode", s.specs, s.size
-      FROM catalog p LEFT JOIN (
-        SELECT product_id,
-          string_agg(CASE name WHEN 'coreCount' THEN value || ' nhân' WHEN 'power' THEN value || ' W' ELSE value END, ' ')
+      FROM catalog p CROSS JOIN LATERAL (
+        SELECT string_agg(CASE key WHEN 'coreCount' THEN value || ' nhân' WHEN 'power' THEN value || ' W' ELSE value END, ' ')
             FILTER (WHERE value !~ 'https?://') AS specs,
-          string_agg(CASE name WHEN 'VRAM' THEN value || ' GB' ELSE value END, ' ')
-            FILTER (WHERE name IN ('Capacity', 'VRAM')) AS size
-        FROM product_specifications GROUP BY product_id
-      ) s ON s.product_id = p.id`;
+          string_agg(CASE key WHEN 'VRAM' THEN value || ' GB' ELSE value END, ' ')
+            FILTER (WHERE key IN ('Capacity', 'VRAM')) AS size
+        FROM jsonb_each_text(p.specifications)
+      ) s`;
     this.index = { stamp, readAt: Date.now(), entries: buildIndex(rows) };
     return this.index.entries;
   }
@@ -177,17 +189,20 @@ export class CatalogService {
   /** Only products still on sale, with their current price and stock (BR-071). */
   async favorites(userId: string) {
     const rows = await this.db.$queryRaw<Product[]>`${columns}
-      JOIN favorites f ON f.product_id=p.id AND f.user_id=${userId}::uuid ORDER BY f.created_at DESC, p.id LIMIT 200`;
+      JOIN (SELECT f.id, f.place FROM users u, unnest(u.favorite_ids) WITH ORDINALITY f(id, place) WHERE u.id=${userId}::uuid) f
+        ON f.id=p.id ORDER BY f.place LIMIT 200`;
     return rows.map(serialize);
   }
 
   async addFavorite(userId: string, productId: string) {
     await this.detail(productId);
-    await this.db.favorites.createMany({ data: { user_id: userId, product_id: productId }, skipDuplicates: true });
+    // Newest first.
+    await this.db.$executeRaw`UPDATE users SET favorite_ids=array_prepend(${productId}::uuid, favorite_ids)
+      WHERE id=${userId}::uuid AND ${productId}::uuid <> ALL(favorite_ids)`;
   }
 
   async removeFavorite(userId: string, productId: string) {
-    await this.db.favorites.deleteMany({ where: { user_id: userId, product_id: productId } });
+    await this.db.$executeRaw`UPDATE users SET favorite_ids=array_remove(favorite_ids, ${productId}::uuid) WHERE id=${userId}::uuid`;
   }
 
   async compare(rawIds: string) {
@@ -197,42 +212,33 @@ export class CatalogService {
     }
     const items = await this.db.$queryRaw<Product[]>`${columns} WHERE id = ANY(${ids}::uuid[])`;
     if (items.length !== ids.length) throw new NotFoundException('Không tìm đủ sản phẩm để so sánh');
-    const specs = await this.db.product_specifications.findMany({
-      where: { product_id: { in: items.map(i => i.id) } },
-    });
-    const specKeys = [...new Set(specs.map(s => s.name))].sort();
-    const specByProduct = new Map<string, Record<string, string>>();
-    for (const s of specs) {
-      const rec = specByProduct.get(s.product_id) ?? {};
-      rec[s.name] = s.value;
-      specByProduct.set(s.product_id, rec);
-    }
+    const specs = new Map((await this.db.products.findMany({
+      where: { id: { in: ids } }, select: { id: true, specifications: true },
+    })).map(p => [p.id, p.specifications as Record<string, string>]));
+    const specKeys = [...new Set([...specs.values()].flatMap(s => Object.keys(s)))].sort();
     return {
       specKeys,
-      products: items.map(p => ({ ...serialize(p), specifications: specByProduct.get(p.id) ?? {} })),
+      products: items.map(p => ({ ...serialize(p), specifications: specs.get(p.id) ?? {} })),
     };
   }
 
   async specifications(productId: string) {
     await this.detail(productId);
-    const specs = await this.db.product_specifications.findMany({
-      where: { product_id: productId },
-      orderBy: { name: 'asc' },
-    });
-    return specs.map(s => ({ name: s.name, value: s.value }));
+    const { specifications } = await this.db.products.findUniqueOrThrow({ where: { id: productId }, select: { specifications: true } });
+    return specList(specifications);
   }
 
   async compatibility(productId: string) {
     await this.detail(productId);
     const rows = await this.db.product_compatibility.findMany({
       where: { product_id: productId, status: 'verified' },
-      include: { device_models: { include: { brands: true, device_types: true } } },
+      include: { device_models: true },
     });
     return rows.map(r => ({
       deviceModelId: r.device_model_id,
-      brand: r.device_models.brands.name,
+      brand: r.device_models.brand,
       model: r.device_models.model,
-      type: r.device_models.device_types.code,
+      type: r.device_models.device_type,
       status: r.status,
       requirements: typeof r.requirements === 'string' ? r.requirements
         : (r.requirements as { note?: string } | null)?.note ?? null,
@@ -248,11 +254,11 @@ export class CatalogService {
     const [brands, specs] = await Promise.all([
       this.db.$queryRaw`SELECT p.brand, count(*)::int AS count FROM catalog p ${filter}
         GROUP BY p.brand ORDER BY count(*) DESC,p.brand`,
-      category ? this.db.$queryRaw`SELECT s.name,s.value,count(*)::int AS count
-        FROM product_specifications s JOIN catalog p ON p.id=s.product_id
-        WHERE p.category_code=${category} AND s.name IN
+      category ? this.db.$queryRaw`SELECT s.key AS name,s.value,count(*)::int AS count
+        FROM catalog p, jsonb_each_text(p.specifications) s
+        WHERE p.category_code=${category} AND s.key IN
           ('Capacity','Memory Type','Form Factor','Cooling Type','Interface/Type','Efficiency','Wattage','socket','size','VRAM','coreCount')
-        GROUP BY s.name,s.value ORDER BY s.name,count(*) DESC,s.value` : [],
+        GROUP BY s.key,s.value ORDER BY s.key,count(*) DESC,s.value` : [],
     ]);
     return { brands, specs };
   }
@@ -264,11 +270,8 @@ export class CatalogService {
   }
 
   brands() {
-    return this.db.brands.findMany({ orderBy: { name: 'asc' } });
-  }
-
-  deviceTypes() {
-    return this.db.device_types.findMany({ orderBy: { code: 'asc' } });
+    return this.db.$queryRaw<{ name: string }[]>`
+      SELECT brand AS name FROM products UNION SELECT brand FROM device_models ORDER BY 1`;
   }
 
   models() {
@@ -276,13 +279,13 @@ export class CatalogService {
     return this.cache.remember('catalog:device-models:v2', 120, async () => {
       const models = await this.db.device_models.findMany({
         select: {
-          id: true, model: true, brands: { select: { name: true } }, device_types: { select: { code: true } },
+          id: true, model: true, brand: true, device_type: true,
           product_compatibility: { where: { status: 'verified' }, select: { product_id: true }, take: 1 },
         },
-        orderBy: [{ brands: { name: 'asc' } }, { model: 'asc' }],
+        orderBy: [{ brand: 'asc' }, { model: 'asc' }],
       });
       return models.map(d => ({
-        id: d.id, model: d.model, brand: d.brands.name, type: d.device_types.code,
+        id: d.id, model: d.model, brand: d.brand, type: d.device_type,
         hasVerifiedParts: d.product_compatibility.length > 0,
       }));
     });
@@ -297,19 +300,16 @@ export class CatalogService {
     if (!ids.length) return [];
     const rows = await this.db.products.findMany({
       where: { provider_id: { in: ids } },
-      include: {
-        brands: true, categories: true, inventories: true, product_specifications: true,
-      },
+      include: { categories: true },
       orderBy: [{ created_at: 'desc' }, { id: 'asc' }],
     });
     return rows.map(p => ({
       id: p.id, providerId: p.provider_id, sku: p.sku, name: p.name, description: p.description,
       imageUrl: p.image_url, price: asMoney(p.price), priceAsOf: p.price_as_of,
       warrantyMonths: p.warranty_months, status: p.status,
-      brand: p.brands.name, categoryCode: p.categories.code, category: p.categories.name,
-      onHand: p.inventories?.on_hand ?? 0, reserved: p.inventories?.reserved ?? 0,
-      available: (p.inventories?.on_hand ?? 0) - (p.inventories?.reserved ?? 0),
-      specifications: p.product_specifications.map(s => ({ name: s.name, value: s.value })),
+      brand: p.brand, categoryCode: p.categories.code, category: p.categories.name,
+      onHand: p.on_hand, reserved: p.reserved, available: p.on_hand - p.reserved,
+      specifications: specList(p.specifications),
     }));
   }
 
@@ -319,25 +319,17 @@ export class CatalogService {
       if (member.providers.status !== 'verified') {
         throw new ForbiddenException('Đơn vị bán chưa được xác minh');
       }
-      const seller = await tx.seller_profiles.findUnique({ where: { provider_id: dto.providerId } });
-      if (!seller) throw new ForbiddenException('Đơn vị chưa có hồ sơ nhà bán hàng');
+      if (!member.providers.is_seller) throw new ForbiddenException('Đơn vị chưa có hồ sơ nhà bán hàng');
       const created = await tx.products.create({
         data: {
-          provider_id: dto.providerId, category_id: dto.categoryId, brand_id: dto.brandId,
+          provider_id: dto.providerId, category_id: dto.categoryId, brand: await brandName(tx, dto.brand),
           sku: dto.sku.trim(), name: dto.name.trim(), description: dto.description?.trim() ?? null,
           image_url: dto.imageUrl?.trim() ?? null,
           price: dto.price !== undefined && dto.price !== null ? BigInt(dto.price) : null,
           warranty_months: dto.warrantyMonths ?? 0,
-          status: dto.status ?? 'draft',
+          status: dto.status ?? 'draft', specifications: specObject(dto.specifications ?? []),
         },
       });
-      if (dto.specifications?.length) {
-        await tx.product_specifications.createMany({
-          data: dto.specifications.map(s => ({
-            product_id: created.id, name: s.name.trim(), value: s.value.trim(),
-          })),
-        });
-      }
       return {
         id: created.id, providerId: created.provider_id, sku: created.sku, name: created.name,
         price: asMoney(created.price), warrantyMonths: created.warranty_months, status: created.status,
@@ -359,18 +351,9 @@ export class CatalogService {
           ...(dto.price !== undefined ? { price: dto.price === null ? null : BigInt(dto.price) } : {}),
           ...(dto.warrantyMonths !== undefined ? { warranty_months: dto.warrantyMonths } : {}),
           ...(dto.status !== undefined ? { status: dto.status } : {}),
+          ...(dto.specifications !== undefined ? { specifications: specObject(dto.specifications) } : {}),
         },
       });
-      if (dto.specifications !== undefined) {
-        await tx.product_specifications.deleteMany({ where: { product_id: productId } });
-        if (dto.specifications.length) {
-          await tx.product_specifications.createMany({
-            data: dto.specifications.map(s => ({
-              product_id: productId, name: s.name.trim(), value: s.value.trim(),
-            })),
-          });
-        }
-      }
       return {
         id: updated.id, sku: updated.sku, name: updated.name,
         price: asMoney(updated.price), priceAsOf: updated.price_as_of,
@@ -388,25 +371,15 @@ export class CatalogService {
       if (!product) throw new NotFoundException('Không tìm thấy sản phẩm');
       await assertProviderMember(tx, product.provider_id, userId, ['owner', 'manager', 'staff']);
       const [inv] = await tx.$queryRaw<{ on_hand: number; reserved: number }[]>`
-        SELECT on_hand, reserved FROM inventories WHERE product_id = ${productId}::uuid FOR UPDATE`;
-      if (!inv) throw new NotFoundException('Không tìm thấy bản ghi tồn kho');
+        SELECT on_hand, reserved FROM products WHERE id=${productId}::uuid FOR NO KEY UPDATE`;
       if (dto.onHand < inv.reserved) {
         throw new ConflictException(`Tồn kho mới không được nhỏ hơn số lượng đang giữ (${inv.reserved})`);
       }
       const delta = dto.onHand - inv.on_hand;
       if (delta !== 0) {
-        await tx.inventories.update({
-          where: { product_id: productId },
-          data: { on_hand: dto.onHand },
-        });
-        await tx.stock_movements.create({
-          data: {
-            product_id: productId,
-            delta_on_hand: delta,
-            delta_reserved: 0,
-            reason: dto.reason?.trim() || 'seller_adjustment',
-          },
-        });
+        // Kept with the stock change in the audit log.
+        await tx.$executeRaw`SELECT set_config('app.reason', ${dto.reason?.trim() || 'seller_adjustment'}, true)`;
+        await tx.products.update({ where: { id: productId }, data: { on_hand: dto.onHand } });
       }
       return { productId, onHand: dto.onHand, reserved: inv.reserved, available: dto.onHand - inv.reserved };
     }).catch(e => mapDbError(e, 'Không thể cập nhật tồn kho'));

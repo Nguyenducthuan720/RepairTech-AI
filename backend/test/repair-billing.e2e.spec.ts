@@ -44,8 +44,7 @@ describe('Repair billing, privacy and booking rules', () => {
     const { body } = await api().post('/api/v1/auth/register').send({ email, password, fullName }).expect(201);
     const login = await api().post('/api/v1/auth/login').send({ email, password }).expect(200);
     if (role) {
-      const { id } = await db.roles.findUniqueOrThrow({ where: { code: role } });
-      await db.user_roles.create({ data: { user_id: body.id, role_id: id } });
+      await db.users.update({ where: { id: body.id }, data: { roles: ['customer', role] } });
     }
     return { id: body.id, email, auth: { Authorization: `Bearer ${login.body.accessToken}` } };
   }
@@ -162,15 +161,12 @@ describe('Repair billing, privacy and booking rules', () => {
     expect(await db.repair_requests.findUniqueOrThrow({ where: { id: requestId } })).toMatchObject({ status: 'cancelled' });
   }, 20000);
 
-  it('charges only the published fee when the customer declines after inspection (BR-026)', async () => {
+  it('charges nothing, not even a published fee, when the customer declines after inspection (BR-026)', async () => {
     const visit = await booked([labor, fee]);
     await inspect(visit.orderId, [{ ...labor, unitPrice: 900000 }]);
     const { body } = await decide(visit.orderId, { approved: false }).expect(200);
-    expect(body).toMatchObject({ status: 'awaiting_settlement', total: 50000 });
-    expect(await db.appointments.findUniqueOrThrow({ where: { id: visit.appointmentId } })).toMatchObject({ status: 'completed' });
-
-    await api().post(`/api/v1/payments/${body.paymentId}/confirm-cash`).set(shopA.owner.auth).send({}).expect(200);
-    expect(await detail(visit.orderId)).toMatchObject({ status: 'completed', total: 50000 });
+    expect(body).toMatchObject({ status: 'cancelled', total: 0, paymentId: null });
+    expect(await db.repair_orders.findUniqueOrThrow({ where: { id: visit.orderId } })).toMatchObject({ visit_status: 'cancelled' });
     // Nothing was repaired, so nothing is under warranty.
     expect(await db.warranties.count({ where: { repair_order_id: visit.orderId } })).toBe(0);
   }, 20000);
@@ -180,8 +176,8 @@ describe('Repair billing, privacy and booking rules', () => {
     await inspect(visit.orderId);
     expect((await decide(visit.orderId, { approved: false }).expect(200)).body)
       .toMatchObject({ status: 'cancelled', total: 0, paymentId: null });
-    const old = await db.appointments.findUniqueOrThrow({ where: { id: visit.appointmentId } });
-    expect(old.status).toBe('cancelled');
+    const old = await db.repair_orders.findUniqueOrThrow({ where: { id: visit.orderId } });
+    expect(old.visit_status).toBe('cancelled');
     const next = await quote(shopA, await newRequest(shopA), [labor]);
     await accept(next);
     await book(next, { startAt: old.start_at.toISOString(), endAt: old.end_at.toISOString() }).expect(201);
@@ -198,7 +194,7 @@ describe('Repair billing, privacy and booking rules', () => {
       .send({ approved: false, stopRepair: true }).expect(200);
     expect(body).toMatchObject({ repairOrderStatus: 'awaiting_settlement', total: 150000 });
     expect(body.paymentId).toBeTruthy();
-    expect(await db.appointments.findUniqueOrThrow({ where: { id: visit.appointmentId } })).toMatchObject({ status: 'completed' });
+    expect(await db.repair_orders.findUniqueOrThrow({ where: { id: visit.orderId } })).toMatchObject({ visit_status: 'completed' });
   }, 20000);
 
   it('bills the agreed amount once under concurrent approval and repeated inspection', async () => {
@@ -272,6 +268,36 @@ describe('Repair billing, privacy and booking rules', () => {
     expect(warranty.ends_at).toEqual(ends);
   }, 20000);
 
+  it('shows each position only its own part of the work (BR-073, BR-074)', async () => {
+    const visit = await booked([labor]);
+    const board = async (who: User) => (await api().get('/api/v1/technician/dashboard').set(who.auth).expect(200)).body;
+    const find = (jobs: { repairOrderId: string }[]) => jobs.find(j => j.repairOrderId === visit.orderId);
+    expect(find((await board(shopA.techUser)).appointments)).toMatchObject({
+      device: 'Dell XPS 13', symptoms: 'Không lên nguồn', customer: { name: expect.any(String) },
+      work: [{ description: labor.description, quantity: 1 }],
+    });
+    expect(find((await board(shopB.techUser)).appointments)).toBeUndefined();
+
+    const clerk = await user('Nhân viên quầy');
+    await api().get(`/api/v1/providers/${shopA.id}/dashboard`).set(clerk.auth).expect(403);
+    await api().post(`/api/v1/providers/${shopA.id}/members`).set(shopA.owner.auth)
+      .send({ email: clerk.email, memberRole: 'staff' }).expect(201);
+    const place = async (who: User) => (await api().get('/api/v1/providers/mine').set(who.auth).expect(200)).body[0];
+    expect(await place(clerk)).toMatchObject({ memberRole: 'staff', isTechnician: false });
+    expect(await place(shopA.techUser)).toMatchObject({ memberRole: 'staff', isTechnician: true });
+    const shopBoard = async (who: User) => (await api().get(`/api/v1/providers/${shopA.id}/dashboard`).set(who.auth).expect(200)).body;
+    expect((await shopBoard(clerk)).repairs).toMatchObject({ total: expect.any(Number), completedRevenueVnd: null });
+    expect((await shopBoard(shopA.owner)).repairs.completedRevenueVnd).toEqual(expect.any(Number));
+    // The counter works on orders and warranties, not on prices or people.
+    await api().get('/api/v1/seller/orders').set(clerk.auth).expect(200);
+    await api().get(`/api/v1/providers/${shopA.id}/warranties`).set(clerk.auth).expect(200);
+    await api().get(`/api/v1/providers/${shopA.id}/members`).set(clerk.auth).expect(403);
+    const requestId = await newRequest(shopA);
+    await api().post(`/api/v1/repair-requests/${requestId}/quotations`).set(clerk.auth).send({
+      providerId: shopA.id, terms: 'Thử', warrantyTerms: '3 tháng', durationMinutes: 60, expiresAt: tomorrow(), items: [labor],
+    }).expect(403);
+  }, 20000);
+
   it('offers and accepts only the hours the shop is open (BR-047)', async () => {
     const save = (openingHours: object) => api().patch(`/api/v1/providers/${shopB.id}`).set(shopB.owner.auth).send({ openingHours });
     await save({ start: '19:00', end: '08:00' }).expect(400);
@@ -323,15 +349,14 @@ describe('Repair billing, privacy and booking rules', () => {
       const code = async (path: string, value: string) =>
         (await api().get(path).expect(200)).body.find((c: { code: string }) => c.code === value).id;
       const categoryId = await code('/api/v1/categories', 'SSD');
-      const deviceTypeId = await code('/api/v1/device-types', 'laptop');
       const post = async (path: string, by: User, body: object, status = 201) =>
         (await api().post('/api/v1/' + path).set(by.auth).send(body).expect(status)).body;
-      const brand = await post('admin/brands', admin, { name: 'Billing-' + randomUUID().slice(0, 8) });
+      const brand = 'Billing-' + randomUUID().slice(0, 8);
       const model = await post('admin/device-models', admin, {
-        deviceTypeId, brandId: brand.id, model: 'B' + randomUUID().slice(0, 6), sourceRef: 'OEM-SPEC',
+        deviceType: 'laptop', brand, model: 'B' + randomUUID().slice(0, 6), sourceRef: 'OEM-SPEC',
       });
       const product = await post('products', shopA.owner, {
-        providerId: shopA.id, categoryId, brandId: brand.id, sku: 'SSD-BILL-' + randomUUID().slice(0, 6),
+        providerId: shopA.id, categoryId, brand, sku: 'SSD-BILL-' + randomUUID().slice(0, 6),
         name: 'SSD NVMe 512GB', price: 1100000, warrantyMonths: 12, status: 'pending',
       });
       await post(`admin/products/${product.id}/approve`, admin, {}, 200);
@@ -370,18 +395,18 @@ describe('Repair billing, privacy and booking rules', () => {
       expect((await detail(orderId)).total).toBe(200000);
     }, 20000);
 
-    it('keeps only the inspection fee when declined', async () => {
+    it('waives the inspection fee when declined', async () => {
       const orderId = await inspected();
       expect((await decide(orderId, { approved: false }).expect(200)).body)
-        .toMatchObject({ status: 'awaiting_settlement', total: 15000 });
+        .toMatchObject({ status: 'cancelled', total: 0 });
     }, 20000);
 
     const confirm = (key: string, body: object) =>
       api().post('/api/v1/ai/workflows/confirm-bundle').set(customer.auth).set('Idempotency-Key', key).send(body);
     const sellerStatus = (orderId: string, status: string) =>
       api().post(`/api/v1/seller/orders/${orderId}/status`).set(shopA.owner.auth).send({ status });
-    const stock = async () => (await db.inventories.findUniqueOrThrow({
-      where: { product_id: payload.productId as string } }));
+    const stock = async () => (await db.products.findUniqueOrThrow({
+      where: { id: payload.productId as string } }));
 
     it('accepts a VNPay payment for a bundle, replays it, and can cancel only after a full refund', async () => {
       const before = await stock();

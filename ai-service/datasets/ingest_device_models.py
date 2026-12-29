@@ -65,7 +65,7 @@ def extract_models() -> list[tuple[str, str, str]]:
             if not rule or not rule.match(raw_model):
                 continue
             model = normalize_model(brand, raw_model)
-            # Map Kaggle "desktop" -> schema device_types.code "pc"
+            # Map Kaggle "desktop" -> device_models.device_type "pc"
             dtype = "pc" if raw_type == "desktop" else "laptop"
             # Dell XPS 15/16/95 are laptops; Dell XPS 89 is a desktop tower
             if brand == "Dell" and model in ("XPS 16", "XPS 95"):
@@ -301,14 +301,12 @@ def import_compatibility(db):
         brand = "Lenovo" if path.split("/")[1].startswith("lenovo-") else "Dell"
         kind = "pc" if model.startswith("OptiPlex") else "laptop"
         checked_on = "2026-12-24" if (model, path, codes) in ADDITIONAL_COMPATIBILITY else "2026-12-23"
-        db.execute("""INSERT INTO device_models(device_type_id,brand_id,model,source_ref)
-            SELECT t.id,b.id,%s,%s FROM device_types t CROSS JOIN brands b WHERE t.code=%s AND b.name=%s
-            ON CONFLICT (brand_id,device_type_id,model) DO NOTHING""", (model, url, kind, brand))
+        db.execute("""INSERT INTO device_models(device_type,brand,model,source_ref)
+            VALUES (%s,%s,%s,%s) ON CONFLICT (brand,device_type,model) DO NOTHING""", (kind, brand, model, url))
         for code in codes:
             interface = "DDR3" if code in DDR3 else "SATA" if code in SATA else "NVME"
             rows = db.execute("""SELECT c.id,m.id FROM catalog c CROSS JOIN device_models m
-                JOIN device_types t ON t.id=m.device_type_id JOIN brands b ON b.id=m.brand_id
-                WHERE b.name=%s AND m.model=%s AND t.code=%s AND c.brand='Kingston'
+                WHERE m.brand=%s AND m.model=%s AND m.device_type=%s AND c.brand='Kingston'
                   AND c.sku=%s AND strpos(c.name,%s)>0 AND c.category_code=%s""",
                 (brand, model, kind, code.replace("/", "-"), "(" + code + ")", "RAM" if code in DDR3 else "SSD")).fetchall()
             if len(rows) != 1:
@@ -322,15 +320,11 @@ def import_compatibility(db):
                 (*rows[0], json.dumps(checks, ensure_ascii=False), url, REVIEWER)).rowcount
 
     for kind, brand, model, url, part_specs in EXTENDED_COMPATIBILITY:
-        db.execute("INSERT INTO brands(name) VALUES (%s) ON CONFLICT (name) DO NOTHING", (brand,))
-        db.execute("""INSERT INTO device_models(device_type_id,brand_id,model,source_ref)
-            SELECT t.id,b.id,%s,%s FROM device_types t CROSS JOIN brands b
-            WHERE t.code=%s AND b.name=%s
-            ON CONFLICT (brand_id,device_type_id,model) DO NOTHING""", (model, url, kind, brand))
+        db.execute("""INSERT INTO device_models(device_type,brand,model,source_ref)
+            VALUES (%s,%s,%s,%s) ON CONFLICT (brand,device_type,model) DO NOTHING""", (kind, brand, model, url))
         for sku, interface in part_specs:
             rows = db.execute("""SELECT c.id,m.id FROM catalog c CROSS JOIN device_models m
-                JOIN device_types t ON t.id=m.device_type_id JOIN brands b ON b.id=m.brand_id
-                WHERE b.name=%s AND m.model=%s AND t.code=%s AND c.sku=%s""",
+                WHERE m.brand=%s AND m.model=%s AND m.device_type=%s AND c.sku=%s""",
                 (brand, model, kind, sku)).fetchall()
             if len(rows) != 1:
                 raise ValueError(f"Expected exactly one catalog/model pair for {brand} {model} and SKU {sku} (got {len(rows)})")
@@ -369,20 +363,13 @@ def main():
     with project_connection() as db:
         inserted = 0
         for dtype, brand, model in models:
-            db.execute("INSERT INTO brands(name) VALUES (%s) ON CONFLICT (name) DO NOTHING", (brand,))
-            row = db.execute(
+            inserted += db.execute(
                 """
-                INSERT INTO device_models(device_type_id, brand_id, model, source_ref)
-                SELECT dt.id, b.id, %s, %s
-                FROM device_types dt, brands b
-                WHERE dt.code = %s AND b.name = %s
-                ON CONFLICT (brand_id, device_type_id, model) DO NOTHING
-                RETURNING id
+                INSERT INTO device_models(device_type, brand, model, source_ref) VALUES (%s, %s, %s, %s)
+                ON CONFLICT (brand, device_type, model) DO NOTHING
                 """,
-                (model, SOURCE_REF, dtype, brand),
-            ).fetchone()
-            if row:
-                inserted += 1
+                (dtype, brand, model, SOURCE_REF),
+            ).rowcount
         total = db.execute("SELECT count(*) FROM device_models").fetchone()[0]
         print({"extracted": len(models), "inserted": inserted, "total_in_db": total})
 

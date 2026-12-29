@@ -101,7 +101,7 @@ export function PartsStorePage({
             <h1 className="shop-heading">{filters.q ? `Kết quả cho “${filters.q}”` : title}</h1>
             <span aria-live="polite" className="text-sm text-slate-600">{data ? data.total.toLocaleString('vi-VN') + ' sản phẩm' : ''}</span>
             {filters.q && <button className="py-1 text-sm font-semibold text-primary hover:underline" onClick={() => { setFilters({ ...filters, q: '' }); setSort('newest'); setPage(1) }}>Bỏ từ khóa</button>}
-            <button onClick={() => onOpenAi()} className="ml-auto min-h-11 text-sm text-primary font-semibold hover:underline">Nhờ AI tư vấn</button>
+            <button onClick={() => onOpenAi()} className="ml-auto min-h-11 text-sm text-primary font-semibold hover:underline">Hỏi trợ lý</button>
           </div>
           {data?.correctedQuery && <p role="status" className="rounded-lg bg-tertiary-container text-on-tertiary-container px-4 py-3">
             Không có kết quả cho “{filters.q}”. Đang hiện kết quả gần đúng cho <strong>“{data.correctedQuery}”</strong>.</p>}
@@ -118,7 +118,7 @@ export function PartsStorePage({
           : !data ? <div role="status" className="p-10 text-center">Đang tải linh kiện…</div>
           : data.items.length === 0 ? <div className="text-center py-14 px-4">
             <p>{filters.model ? 'Chưa có linh kiện được xác minh tương thích với máy này trong kết quả lọc.' : 'Không tìm thấy sản phẩm phù hợp.'}</p>
-            {filters.q && <button className="mt-3 mx-3 min-h-11 text-primary font-semibold hover:underline" onClick={() => onOpenAi(filters.q)}>Hỏi AI “{filters.q}”</button>}
+            {filters.q && <button className="mt-3 mx-3 min-h-11 text-primary font-semibold hover:underline" onClick={() => onOpenAi(filters.q)}>Hỏi trợ lý “{filters.q}”</button>}
             <button className="mt-3 min-h-11 text-primary font-semibold hover:underline" onClick={() => chooseCategory('')}>Xem tất cả {totalCatalogProducts.toLocaleString('vi-VN')} linh kiện</button>
           </div> :
           <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-px border-y border-slate-200 bg-slate-200">
@@ -132,7 +132,7 @@ export function PartsStorePage({
           <button disabled={page === pageCount} aria-label="Trang sau" onClick={() => go(page+1)} className="grid place-items-center size-11 disabled:opacity-40"><ChevronRight size={18}/></button>
         </nav>}
       </section>
-      {!!chosen.length && <aside className="fixed bottom-0 left-0 right-0 z-40 border-t border-slate-300 bg-white shadow-lg p-3">
+      {!!chosen.length && <aside data-bottom-bar className="fixed bottom-0 left-0 right-0 z-40 border-t border-slate-300 bg-white shadow-lg p-3">
         <div className="flex items-center justify-center gap-2 sm:gap-4">
           {chosen.map(p => <button key={p.id} onClick={() => toggle(p)} aria-label={'Bỏ ' + p.name} className="min-w-0 flex items-center gap-1">
             <PartImage {...p} alt="" className="w-7 sm:w-12 h-10 object-contain min-w-0" />

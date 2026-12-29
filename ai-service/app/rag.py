@@ -572,7 +572,7 @@ def approved_card(topic):
     with psycopg.connect(reader_url(), connect_timeout=3,
                          options="-c statement_timeout=3000 -c default_transaction_read_only=on") as db:
         row = db.execute("""SELECT id::text, left(content,2400), source_url FROM approved_knowledge
-            WHERE NOT is_demo AND code IN (%s,%s) AND version='1' AND chunk_no=0
+            WHERE NOT is_demo AND code IN (%s,%s) AND version='1'
             ORDER BY code=%s DESC LIMIT 1""", (topic[0], BACKUP_CARDS.get(topic[0], topic[0]), topic[0])).fetchone()
     return {"id": row[0], "text": row[1], "url": row[2]} if row else None
 

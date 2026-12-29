@@ -5,12 +5,12 @@ import type { Category } from '@/types/domain'
 import { useAction } from '@/hooks/useAction'
 import { Button } from '@/components/ui/button'
 import { Field, Message } from '@/components/ui/Field'
-import { AdminPanel, EmptyState } from '@/pages/admin/components/AdminPrimitives'
-import type { ProviderDetail } from '@/pages/dashboard/StoreWorkspace'
+import { Panel, EmptyState } from '@/components/portal/Primitives'
+import type { ProviderDetail } from '@/pages/staff/types'
 
 type Price = ProviderDetail['servicePrices'][number]
 
-export function ServicePrices({ detail, onChanged }: { detail: ProviderDetail; onChanged: () => void }) {
+export function PricesSection({ detail, onChanged }: { detail: ProviderDetail; onChanged: () => void }) {
   const [editing, setEditing] = useState<Price | 'new'>()
   const [categories, setCategories] = useState<Category[]>([])
   const [invalid, setInvalid] = useState('')
@@ -48,7 +48,7 @@ export function ServicePrices({ detail, onChanged }: { detail: ProviderDetail; o
         <Button type="button" variant="ghost" className="h-12 text-base" onClick={() => setEditing(undefined)}>Đóng</Button></div></div>
   </form>
 
-  return <AdminPanel title={`Bảng giá công (${detail.servicePrices.length})`} subtitle="Dùng cho báo giá, gợi ý của AI và gói mua kèm lắp đặt"
+  return <Panel title={`Bảng giá công (${detail.servicePrices.length})`} subtitle="Dùng cho báo giá, gợi ý của AI và gói mua kèm lắp đặt"
     toolbar={editing !== 'new' && <Button className="h-11" onClick={() => { setEditing('new'); setInvalid('') }}><Plus size={17}/>Thêm dịch vụ</Button>}>
     {editing === 'new' && form}
     {notice && !editing && <div className="p-4"><Message notice={notice}/></div>}
@@ -60,5 +60,5 @@ export function ServicePrices({ detail, onChanged }: { detail: ProviderDetail; o
           <Button variant="outline" className="h-11" aria-label={'Sửa giá ' + p.serviceName} onClick={() => { setEditing(p); setInvalid('') }}><Pencil size={16}/>Sửa</Button>
         </div>}
       </li>)}</ul>}
-  </AdminPanel>
+  </Panel>
 }

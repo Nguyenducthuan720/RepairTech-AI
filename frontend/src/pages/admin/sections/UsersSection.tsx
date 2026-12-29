@@ -5,8 +5,8 @@ import { ApiError } from '@/lib/shop-api'
 import { Button } from '@/components/ui/button'
 import { UserAccess } from '@/pages/admin/sections/UserAccess'
 import {
-  AdminAlert, AdminPanel, AdminSectionHeader, EmptyState, FilterChips, formatDate, SkeletonRows, StatusBadge, ROLE_LABELS,
-} from '@/pages/admin/components/AdminPrimitives'
+  Alert, Panel, SectionHeader, EmptyState, FilterChips, formatDate, SkeletonRows, StatusBadge, ROLE_LABELS,
+} from '@/components/portal/Primitives'
 
 type StatusFilter = 'all' | 'active' | 'locked' | 'archived'
 
@@ -80,15 +80,15 @@ export function UsersSection({ adminId, refreshKey, onGlobalRefresh }: { adminId
 
   return (
     <div className="space-y-6">
-      <AdminSectionHeader
+      <SectionHeader
         title="Tài khoản & Phân quyền"
         description="Tìm tài khoản theo email rồi bấm Phân quyền để cấp quyền quản trị, quản lý hoặc kỹ thuật viên."
       />
 
-      <AdminAlert kind="success" message={notice} />
-      <AdminAlert kind="error" message={err} />
+      <Alert kind="success" message={notice} />
+      <Alert kind="error" message={err} />
 
-      <AdminPanel
+      <Panel
         title={`Danh sách tài khoản (${filtered.length}/${users.length})`}
         toolbar={
           <>
@@ -133,8 +133,8 @@ export function UsersSection({ adminId, refreshKey, onGlobalRefresh }: { adminId
         ) : filtered.length === 0 ? (
           <EmptyState title="Không tìm thấy tài khoản phù hợp" hint="Thử xóa bộ lọc vai trò hoặc thay đổi từ khóa tìm kiếm." />
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm border-collapse">
+          <div className="relative overflow-x-auto">
+            <table className="admin-table w-full text-sm border-collapse">
               <thead>
                 <tr className="bg-surface-container-low text-left text-xs text-on-surface-variant border-b border-outline-variant">
                   <th className="py-2.5 px-5 font-semibold">Người dùng</th>
@@ -152,7 +152,7 @@ export function UsersSection({ adminId, refreshKey, onGlobalRefresh }: { adminId
                       <p className="font-semibold text-on-surface">{u.fullName}</p>
                       <p className="text-xs text-on-surface-variant">{u.email}{u.phone ? ` · ${u.phone}` : ''}</p>
                     </td>
-                    <td className="py-3 px-4">
+                    <td data-label="Vai trò" className="py-3 px-4">
                       <div className="flex flex-wrap gap-1">
                         {u.roles.length === 0 ? (
                           <span className="text-xs text-on-surface-variant">Chưa có vai trò</span>
@@ -160,7 +160,7 @@ export function UsersSection({ adminId, refreshKey, onGlobalRefresh }: { adminId
                           u.roles.map(r => (
                             <span
                               key={r}
-                              className={`px-2 py-0.5 rounded text-xs font-semibold ${
+                              className={`px-2 py-0.5 rounded text-xs font-semibold whitespace-nowrap ${
                                 r === 'admin'
                                   ? 'bg-primary text-on-primary'
                                   : 'bg-surface-container text-on-surface'
@@ -172,8 +172,8 @@ export function UsersSection({ adminId, refreshKey, onGlobalRefresh }: { adminId
                         )}
                       </div>
                     </td>
-                    <td className="py-3 px-4"><StatusBadge status={u.status} /></td>
-                    <td className="py-3 px-4 text-xs text-on-surface-variant tabular-nums whitespace-nowrap">{formatDate(u.createdAt)}</td>
+                    <td data-label="Trạng thái" className="py-3 px-4"><StatusBadge status={u.status} /></td>
+                    <td data-label="Ngày tạo" className="py-3 px-4 text-xs text-on-surface-variant tabular-nums whitespace-nowrap">{formatDate(u.createdAt)}</td>
                     <td className="py-3 px-5 text-right whitespace-nowrap">
                       {u.status === 'active' && u.id !== adminId && (
                         <Button size="sm" variant="outline" className="mr-2" aria-expanded={openId === u.id} onClick={() => setOpenId(openId === u.id ? '' : u.id)}>
@@ -202,7 +202,7 @@ export function UsersSection({ adminId, refreshKey, onGlobalRefresh }: { adminId
             </table>
           </div>
         )}
-      </AdminPanel>
+      </Panel>
     </div>
   )
 }

@@ -28,8 +28,7 @@ describe('AI assistant cases', () => {
     const { body } = await api().post('/api/v1/auth/register').send({ email, password, fullName }).expect(201);
     const login = await api().post('/api/v1/auth/login').send({ email, password }).expect(200);
     if (role) {
-      const { id } = await db.roles.findUniqueOrThrow({ where: { code: role } });
-      await db.user_roles.create({ data: { user_id: body.id, role_id: id } });
+      await db.users.update({ where: { id: body.id }, data: { roles: ['customer', role] } });
     }
     return { id: body.id, auth: { Authorization: `Bearer ${login.body.accessToken}` } };
   }
@@ -77,10 +76,10 @@ describe('AI assistant cases', () => {
     await priced('LAPTOP_BATTERY', 'Thay pin laptop QA', 160000, 240000);
     const doc = (await api().post('/api/v1/admin/knowledge-documents').set(admin.auth).send({
       code: 'KB-AI-' + randomUUID().slice(0, 6), title: 'Bộ nhớ', version: '1',
-      sourceUrl: 'https://example.invalid/kb', chunks: ['Kiểm tra bộ nhớ.'],
+      sourceUrl: 'https://example.invalid/kb', content: 'Kiểm tra bộ nhớ.',
     }).expect(201)).body;
     await api().post(`/api/v1/admin/knowledge-documents/${doc.id}/approve`).set(admin.auth).expect(200);
-    chunk = (await db.knowledge_chunks.findFirstOrThrow({ where: { doc_id: doc.id } })).id;
+    chunk = doc.id;
   }, 40000);
 
   beforeEach(() => { remote.mockReset().mockRejectedValue(new Error('offline')); });
@@ -260,16 +259,14 @@ describe('AI assistant cases', () => {
   }, 30000);
 
   it('never offers another machine\'s battery as a replacement (BR-019)', async () => {
-    const types = (await api().get('/api/v1/device-types').expect(200)).body;
-    const brandId = (await api().post('/api/v1/admin/brands').set(admin.auth)
-      .send({ name: 'AI-' + randomUUID().slice(0, 6) }).expect(201)).body.id;
+    const brand = 'AI-' + randomUUID().slice(0, 6);
     const model = async () => (await api().post('/api/v1/admin/device-models').set(admin.auth).send({
-      deviceTypeId: types.find((t: { code: string }) => t.code === 'laptop').id, brandId,
+      deviceType: 'laptop', brand,
       model: 'M' + randomUUID().slice(0, 6), sourceRef: 'QA',
     }).expect(201)).body.id as string;
     const battery = async (deviceModelId: string) => {
       const { id } = (await api().post('/api/v1/products').set(owner.auth).send({
-        providerId: shopId, categoryId: categories.find(c => c.code === 'LAPTOP_BATTERY')!.id, brandId,
+        providerId: shopId, categoryId: categories.find(c => c.code === 'LAPTOP_BATTERY')!.id, brand,
         sku: 'PIN-' + randomUUID().slice(0, 8), name: 'Pin QA', price: 900000, status: 'pending',
       }).expect(201)).body;
       await api().post(`/api/v1/admin/products/${id}/approve`).set(admin.auth).expect(200);
@@ -322,21 +319,46 @@ describe('AI assistant cases', () => {
     expect(remote.mock.calls.some(([url]) => String(url).includes('/internal/diagnose'))).toBe(false);
   });
 
+  it('answers buying questions from the rules and keeps them out of the diagnosis (BR-076)', async () => {
+    const who = await user('Khach hoi mua');
+    const say = await talk(who);
+    const calls = () => remote.mock.calls.filter(([url]) => String(url).includes('/internal/diagnose')).length;
+    const before = calls();
+    const order = (await say('Quy trình đặt hàng như thế nào?').expect(201)).body;
+    expect(order).toMatchObject({ intent: 'help', topic: 'order', needMoreInformation: false });
+    expect(order.actions).toContainEqual(expect.objectContaining({ route: 'store' }));
+    expect((await say('đơn hàng của tôi tới đâu rồi').expect(201)).body.summary).toContain('chưa có đơn hàng');
+    expect(calls()).toBe(before);
+
+    answers(reply());
+    await say('Máy còn bảo hành mà bật không lên').expect(201);
+    expect(sent().messages.map(m => m.content)).toEqual(['Máy còn bảo hành mà bật không lên']);
+  });
+
+  it('lets visitors ask how to buy, but never shows an order (BR-076)', async () => {
+    const help = (content: string) => api().post('/api/v1/ai/help').send({ content });
+    expect((await help('cách đặt hàng').expect(200)).body).toMatchObject({ matched: true, topic: 'order' });
+    expect((await help('đơn hàng của tôi tới đâu rồi').expect(200)).body.summary).toContain('Đăng nhập');
+    expect((await help('pin laptop bị phồng').expect(200)).body.summary).toContain('ngừng dùng');
+    expect((await help('laptop chạy chậm').expect(200)).body).toEqual({ matched: false });
+    await help(' ').expect(400);
+  });
+
   it('makes an approved document searchable, and still approves when embedding fails', async () => {
     const create = async () => (await api().post('/api/v1/admin/knowledge-documents').set(admin.auth).send({
       code: 'KB-EMB-' + randomUUID().slice(0, 6), title: 'Vector', version: '1',
-      sourceUrl: 'https://example.invalid/kb', chunks: ['Đoạn một.', 'Đoạn hai.'],
+      sourceUrl: 'https://example.invalid/kb', content: 'Nội dung thử.',
     }).expect(201)).body.id as string;
     const approve = async (id: string) => (await api().post(`/api/v1/admin/knowledge-documents/${id}/approve`).set(admin.auth).expect(200)).body;
-    const models = async (id: string) => (await db.knowledge_chunks.findMany({ where: { doc_id: id } })).map(c => c.embedding_model);
+    const model = async (id: string) => (await db.knowledge_documents.findUniqueOrThrow({ where: { id } })).embedding_model;
     const id = await create();
     expect(await approve(id)).toMatchObject({ status: 'approved', searchable: false });
-    expect(await models(id)).toEqual([null, null]);
-    answers({ model: 'test-embed', dimensions: 768, embeddings: [Array(768).fill(0.1), Array(768).fill(0.2)] });
+    expect(await model(id)).toBeNull();
+    answers({ model: 'test-embed', dimensions: 768, embeddings: [Array(768).fill(0.1)] });
     expect(await approve(id)).toMatchObject({ searchable: true });
-    expect(await models(id)).toEqual(['test-embed', 'test-embed']);
+    expect(await model(id)).toBe('test-embed');
     const broken = await create();
-    answers({ model: 'test-embed', embeddings: [[0.1]] });
+    answers({ model: 'test-embed', embeddings: [[0.1], [0.2]] });
     expect(await approve(broken)).toMatchObject({ status: 'approved', searchable: false });
     await db.knowledge_documents.updateMany({ where: { id: { in: [id, broken] } }, data: { status: 'archived' } });
   });

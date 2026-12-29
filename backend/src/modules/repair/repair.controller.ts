@@ -6,16 +6,37 @@ import { AuthGuard, AuthUser, CurrentUser, Roles } from '../../middleware/auth.g
 import {
   ApproveOfficialDto, BundlePurchaseInstallDto, CompleteRepairDto, CreateAppointmentDto,
   CreateChangeRequestDto, CreateQuotationDto, CreateRepairRequestDto, DecideChangeRequestDto,
-  InspectRepairOrderDto, RespondRecipientDto, SubmitTestResultDto,
+  CounterDecisionDto, InspectRepairOrderDto, IntakeDto, ReceiveDeviceDto, RespondRecipientDto, SubmitTestResultDto,
 } from './repair.dto';
 import { RepairService } from './repair.service';
+import { IntakeService } from './intake.service';
 
 @ApiTags('Repair')
 @ApiBearerAuth()
 @UseGuards(AuthGuard)
 @Controller()
 export class RepairController {
-  constructor(private readonly repair: RepairService) {}
+  constructor(private readonly repair: RepairService, private readonly intake: IntakeService) {}
+
+  @Post('providers/:id/intakes') @Roles('service_provider')
+  receiveAtCounter(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: IntakeDto) {
+    return this.intake.receive(user.id, id, dto);
+  }
+
+  @Post('providers/:id/intakes/:requestId/receive') @HttpCode(200) @Roles('service_provider')
+  receiveTicket(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Param('requestId', ParseUUIDPipe) requestId: string) {
+    return this.intake.receiveTicket(user.id, id, requestId);
+  }
+
+  @Post('providers/:id/intakes/:requestId/close') @HttpCode(200) @Roles('service_provider')
+  closeTicket(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Param('requestId', ParseUUIDPipe) requestId: string) {
+    return this.intake.closeTicket(user.id, id, requestId);
+  }
+
+  @Post('repair-orders/:id/counter-decision') @HttpCode(200) @Roles('service_provider')
+  counterDecision(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: CounterDecisionDto) {
+    return this.intake.decide(user.id, id, dto);
+  }
 
   @Get('technician/dashboard') @Roles('technician')
   technicianDashboard(@CurrentUser() user: AuthUser) {
@@ -106,8 +127,8 @@ export class RepairController {
   }
 
   @Post('repair-orders/:id/start-inspection') @HttpCode(200) @Roles('service_provider', 'technician')
-  startInspection(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
-    return this.repair.startInspection(user.id, id);
+  startInspection(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: ReceiveDeviceDto) {
+    return this.repair.startInspection(user.id, id, dto);
   }
 
   @Post('repair-orders/:id/inspect') @HttpCode(200) @Roles('service_provider', 'technician')

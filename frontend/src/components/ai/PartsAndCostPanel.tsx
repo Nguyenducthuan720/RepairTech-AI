@@ -60,7 +60,7 @@ export function PartsAndCostPanel({
         <button
           type="button"
           onClick={onOpenStorePage}
-          className="inline-flex items-center gap-1 text-xs font-semibold text-primary hover:underline cursor-pointer"
+          className="inline-flex items-center gap-1 min-h-10 text-xs font-semibold text-primary hover:underline cursor-pointer"
         >
           <Store size={14} aria-hidden="true" /> Xem kho linh kiện
         </button>
@@ -192,7 +192,7 @@ export function PartsAndCostPanel({
           {primaryRec?.product && (
           <section className="flex flex-col gap-3">
           <h3 className="font-semibold">Ước tính cho {primaryRec.product?.sku ?? primaryRec.categoryName ?? 'phương án kiểm tra'}</h3>
-          <div className="grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-1 gap-3">
+          <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,10rem),1fr))] gap-3">
             <div className="p-4 rounded-sm bg-surface border border-outline-variant flex flex-col gap-1">
               <span className="text-xs font-medium text-on-surface-variant">Tự mua linh kiện</span>
               <span className="font-headline text-xl font-bold text-on-surface tabular-nums">
@@ -250,7 +250,7 @@ export function PartsAndCostPanel({
             <div className="flex flex-wrap items-center gap-2">
               <Button type="button" variant="secondary" onClick={onOpenRepairPage}>
                 <Wrench size={15} aria-hidden="true" />
-                <span>Đặt lịch bảo trì</span>
+                <span>Đặt lịch sửa</span>
               </Button>
               {latestResponse.analysisId && (
                 <Button

@@ -21,8 +21,8 @@ export class AssignShopDto {
   @ApiProperty() @IsUUID()
   providerId!: string;
 
-  @ApiProperty({ enum: ['manager', 'technician'] }) @IsIn(['manager', 'technician'])
-  position!: 'manager' | 'technician';
+  @ApiProperty({ enum: ['manager', 'staff', 'technician'] }) @IsIn(['manager', 'staff', 'technician'])
+  position!: 'manager' | 'staff' | 'technician';
 }
 
 export class UserQueryDto {
@@ -34,17 +34,12 @@ export class UserQueryDto {
   q?: string;
 }
 
-export class CreateBrandDto {
-  @ApiProperty() @IsString() @Length(1, 80) @Matches(/\S/)
-  name!: string;
-}
-
 export class CreateDeviceModelDto {
-  @ApiProperty() @IsUUID()
-  deviceTypeId!: string;
+  @ApiProperty({ enum: ['laptop', 'pc'] }) @IsIn(['laptop', 'pc'])
+  deviceType!: 'laptop' | 'pc';
 
-  @ApiProperty() @IsUUID()
-  brandId!: string;
+  @ApiProperty() @IsString() @Length(1, 80) @Matches(/\S/)
+  brand!: string;
 
   @ApiProperty() @IsString() @Length(1, 120) @Matches(/\S/)
   model!: string;
@@ -74,14 +69,9 @@ export class UpsertCompatibilityDto {
   requirements?: Record<string, unknown>;
 }
 
-export class CreateFaultCategoryDto {
-  @ApiProperty() @IsString() @Length(2, 120) @Matches(/\S/)
-  name!: string;
-}
-
 export class CreateFaultDto {
-  @ApiProperty() @IsUUID()
-  faultCategoryId!: string;
+  @ApiProperty({ description: 'Nhóm lỗi, ví dụ: Nguồn điện' }) @IsString() @Length(2, 120) @Matches(/\S/)
+  category!: string;
 
   @ApiProperty() @IsString() @Length(2, 64) @Matches(/^[A-Z0-9_]+$/)
   code!: string;
@@ -120,9 +110,8 @@ export class CreateKnowledgeDocumentDto {
   @ApiPropertyOptional({ default: false }) @IsOptional() @IsBoolean()
   isDemo?: boolean;
 
-  @ApiProperty({ type: [String] })
-  @IsArray() @ArrayMinSize(1) @ArrayMaxSize(100) @IsString({ each: true })
-  chunks!: string[];
+  @ApiProperty() @IsString() @Length(1, 60000) @Matches(/\S/)
+  content!: string;
 }
 
 export class AuditQueryDto {

@@ -3,7 +3,7 @@ import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { AuthGuard, AuthUser, CurrentUser, Roles } from '../../middleware/auth.guard';
 import {
   CreateDisputeDto, CreateReviewDto, CreateWarrantyRequestDto, IssuedWarrantiesQuery, LookupDto,
-  ResolveDisputeDto, ResolveWarrantyDto, UpdateReviewDto,
+  ResolveDisputeDto, ResolveWarrantyDto, UpdateReviewDto, WarrantySerialDto,
 } from './after-sales.dto';
 import { AfterSalesService } from './after-sales.service';
 
@@ -19,7 +19,14 @@ export class AfterSalesController {
 
   @Post('lookup') @HttpCode(200)
   lookup(@Body() dto: LookupDto) {
-    return this.service.lookup(dto.code, dto.phone);
+    if (dto.phone && dto.code) return this.service.lookup(dto.code, dto.phone);
+    return dto.phone ? this.service.warrantiesByPhone(dto.phone) : this.service.warrantiesBySerial(dto.serial!);
+  }
+
+  @Patch('providers/:id/warranties/:warrantyId') @ApiBearerAuth() @UseGuards(AuthGuard) @Roles('seller', 'service_provider')
+  setSerial(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string,
+    @Param('warrantyId', ParseUUIDPipe) warrantyId: string, @Body() dto: WarrantySerialDto) {
+    return this.service.setSerial(user.id, id, warrantyId, dto.serialNumber);
   }
 
   @Get('providers/:id/warranties') @ApiBearerAuth() @UseGuards(AuthGuard) @Roles('seller', 'service_provider')

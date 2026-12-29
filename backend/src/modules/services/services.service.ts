@@ -4,6 +4,7 @@ import {
 import { Prisma } from '@prisma/client';
 import { buildNeeds } from './build-request';
 import { AttemptLimiter } from '../auth/attempt-limiter';
+import { recommendationsOf } from '../../middleware/lines';
 import { PrismaService } from '../../prisma/prisma.module';
 import { asMoney, mapDbError, withActor } from '../../middleware/transaction.helper';
 import { NotificationsService } from '../notifications/notifications.service';
@@ -132,11 +133,9 @@ export class ServicesCatalogService {
 
     const where: Prisma.service_pricesWhereInput = {
       approved_at: { not: null },
-      service_profiles: {
-        providers: {
-          status: 'verified',
-          ...(query.city ? { city: { contains: query.city.trim(), mode: 'insensitive' } } : {}),
-        },
+      providers: {
+        status: 'verified',
+        ...(query.city ? { city: { contains: query.city.trim(), mode: 'insensitive' } } : {}),
       },
       ...(query.q ? { service_name: { contains: query.q.trim(), mode: 'insensitive' } } : {}),
       ...(query.categoryCode ? { categories: { code: { equals: query.categoryCode.trim(), mode: 'insensitive' } } } : {}),
@@ -146,8 +145,8 @@ export class ServicesCatalogService {
 
     if (query.productId) {
       const [part] = await this.db.$queryRaw<{ category: string; device?: string; providerId: string }[]>`
-        SELECT p.category_code AS category, lower(s.value) AS device, o.provider_id AS "providerId"
-        FROM catalog p JOIN products o ON o.id=p.id LEFT JOIN product_specifications s ON s.product_id=p.id AND s.name='Thiết bị'
+        SELECT p.category_code AS category, lower(p.specifications->>'Thiết bị') AS device, o.provider_id AS "providerId"
+        FROM catalog p JOIN products o ON o.id=p.id
         WHERE p.id=${query.productId}::uuid`;
       if (!part) throw new NotFoundException('Không tìm thấy sản phẩm trong kho');
       // Only the shop that sells the part can fit it in one order, so other shops' prices would mislead.
@@ -161,11 +160,7 @@ export class ServicesCatalogService {
         where,
         include: {
           categories: true,
-          service_profiles: {
-            include: {
-              providers: { select: { id: true, name: true, city: true, address_line: true, is_demo: true } },
-            },
-          },
+          providers: { select: { id: true, name: true, city: true, address_line: true, is_demo: true } },
         },
         orderBy: [{ labor_min: 'asc' }, { service_name: 'asc' }],
         skip: (query.page - 1) * query.pageSize,
@@ -190,11 +185,11 @@ export class ServicesCatalogService {
         sourceRef: s.source_ref,
         updatedAt: s.updated_at,
         provider: {
-          id: s.service_profiles.providers.id,
-          name: s.service_profiles.providers.name,
-          city: s.service_profiles.providers.city,
-          addressLine: s.service_profiles.providers.address_line,
-          isDemo: s.service_profiles.providers.is_demo,
+          id: s.providers.id,
+          name: s.providers.name,
+          city: s.providers.city,
+          addressLine: s.providers.address_line,
+          isDemo: s.providers.is_demo,
         },
       })),
     };
@@ -205,25 +200,25 @@ export class ServicesCatalogService {
     const [product, model, fit] = await Promise.all([
       this.db.products.findFirst({
         where: { id: productId, status: 'published' },
-        include: { categories: true, seller_profiles: { include: { providers: { include: { service_profiles: {
-          include: { technicians: { where: { active: true }, select: { id: true }, take: 1 } },
-        } } } } } },
+        include: { categories: true, providers: { include: {
+          provider_members: { where: { technician_active: true }, select: { user_id: true }, take: 1 },
+        } } },
       }),
-      this.db.device_models.findUnique({ where: { id: deviceModelId }, include: { device_types: true } }),
+      this.db.device_models.findUnique({ where: { id: deviceModelId } }),
       this.db.product_compatibility.findUnique({
         where: { product_id_device_model_id: { product_id: productId, device_model_id: deviceModelId } },
       }),
     ]);
     if (!product || !model) throw new NotFoundException('Không tìm thấy linh kiện hoặc model thiết bị');
-    const shop = product.seller_profiles.providers;
+    const shop = product.providers;
     const none = (reason: string) => ({ available: false as const, reason });
     if (fit?.status !== 'verified') return none('Linh kiện chưa được xác minh tương thích với máy này. Hãy gửi yêu cầu để thợ kiểm tra trước.');
-    if (shop.status !== 'verified' || !shop.service_profiles?.technicians.length) {
+    if (shop.status !== 'verified' || !shop.is_service || !shop.provider_members.length) {
       return none('Cửa hàng bán linh kiện này chưa nhận lắp đặt.');
     }
     const code = product.categories.code;
     const rate = (await serviceRates(this.db, {
-      providerId: shop.id, categories: [code], device: model.device_types.code,
+      providerId: shop.id, categories: [code], device: model.device_type,
     }))[code]?.[0];
     if (!rate) return none('Cửa hàng chưa có giá lắp cho loại máy này. Hãy gửi yêu cầu để nhận báo giá.');
     return {
@@ -244,16 +239,14 @@ export class ServicesCatalogService {
     if (dto.servicePriceId) {
       const sp = await this.db.service_prices.findUnique({
         where: { id: dto.servicePriceId },
-        include: { service_profiles: { include: { providers: true } } },
+        include: { providers: true },
       });
-      if (!sp?.approved_at || sp.service_profiles.providers.status !== 'verified') {
+      if (!sp?.approved_at || sp.providers.status !== 'verified') {
         throw new NotFoundException('Không tìm thấy gói dịch vụ từ đơn vị đã xác minh');
       }
       if (dto.deviceModelId) {
-        const model = await this.db.device_models.findUnique({
-          where: { id: dto.deviceModelId }, include: { device_types: true },
-        });
-        if (!model || !supportsDevice(sp.service_name, model.device_types.code)) {
+        const model = await this.db.device_models.findUnique({ where: { id: dto.deviceModelId } });
+        if (!model || !supportsDevice(sp.service_name, model.device_type)) {
           throw new BadRequestException('Gói dịch vụ không phù hợp với loại thiết bị đã chọn');
         }
       }
@@ -273,6 +266,9 @@ export class ServicesCatalogService {
       symptoms: symptoms.slice(0, 2000),
       city: dto.city,
       providerIds: targetProviderIds,
+      contactPhone: dto.contactPhone,
+      customerGroup: dto.customerGroup, serviceMode: dto.serviceMode, visitAddress: dto.visitAddress,
+      position: dto.position, serialNumber: dto.serialNumber,
     });
 
     return {
@@ -383,8 +379,8 @@ export class ServicesCatalogService {
       SELECT c.id,c.sku,c.name,c.image_url AS "imageUrl",c.category_code AS "categoryCode",
         c.category,c.brand,c.seller,p.provider_id AS "providerId",c.price,c.available,
         c.warranty_months AS "warrantyMonths",c.is_demo AS "isDemo",
-        coalesce((SELECT jsonb_object_agg(s.name,s.value) FROM product_specifications s
-          WHERE s.product_id=c.id AND s.name IN ('socket','Memory Type','Form Factor','Capacity','Wattage','Efficiency',
+        coalesce((SELECT jsonb_object_agg(s.key,s.value) FROM jsonb_each_text(c.specifications) s
+          WHERE s.key IN ('socket','Memory Type','Form Factor','Capacity','Wattage','Efficiency',
             'VRAM','Minimum PSU','Length','size','Cooling Type','coreCount','power','Nguồn')), '{}'::jsonb) AS specs
       FROM catalog c JOIN products p ON c.id=p.id
       WHERE c.category_code=ANY(${categories}::text[]) AND c.price>0 AND c.available>0
@@ -398,7 +394,7 @@ export class ServicesCatalogService {
     }
     const parts = (category: string) => group.get(category) ?? [];
     const capacity = (p: Row) => {
-      const m = (p.specs.Capacity || p.name).match(/(\d+)\s*(GB|TB)\b/i);
+      const m = (p.specs.Capacity || p.name).match(/(\d+(?:\.\d+)?)\s*(GB|TB)\b/i);
       return m ? Number(m[1]) * (m[2].toUpperCase() === 'TB' ? 1000 : 1) : 0;
     };
     const watts = (p: Row) => Number((p.specs.Wattage || p.name).match(/(\d{3,4})\s*W\b/i)?.[1] ?? 0);
@@ -711,12 +707,9 @@ export class ServicesCatalogService {
   /** Technician submits a structured inspection report (e.g. Pre-Purchase Inspection or Maintenance report). */
   async submitStructuredInspectionReport(userId: string, repairOrderId: string, dto: StructuredInspectionReportDto) {
     return withActor(this.db, userId, async tx => {
-      const order = await tx.repair_orders.findUnique({
-        where: { id: repairOrderId },
-        include: { appointments: true },
-      });
+      const order = await tx.repair_orders.findUnique({ where: { id: repairOrderId } });
       if (!order) throw new NotFoundException('Không tìm thấy đơn dịch vụ');
-      const isTech = order.appointments.technician_user_id === userId;
+      const isTech = order.technician_user_id === userId;
       const member = await tx.provider_members.findFirst({
         where: { provider_id: order.provider_id, user_id: userId, active: true, member_role: { in: ['owner', 'manager'] } },
       });
@@ -736,13 +729,11 @@ export class ServicesCatalogService {
         submittedBy: userId,
       };
       const nextStatus = dto.reportType === 'PRE_PURCHASE_INSPECTION' ? 'awaiting_acceptance' : 'awaiting_approval';
-      if (order.status === 'scheduled') {
-        await tx.appointments.update({ where: { id: order.appointment_id }, data: { status: 'in_progress' } });
-      }
       await tx.repair_orders.update({
         where: { id: repairOrderId },
         data: {
           inspection_result: JSON.stringify(reportPayload),
+          ...(order.status === 'scheduled' ? { visit_status: 'in_progress' } : {}),
           ...(nextStatus === 'awaiting_acceptance' ? { test_result: dto.summary.trim() } : {}),
           status: nextStatus,
         },
@@ -769,7 +760,7 @@ export class ServicesCatalogService {
       }),
       this.db.ai_analyses.findMany({
         where: { user_id: userId },
-        include: { device_models: { include: { brands: true } } },
+        include: { device_models: true },
         orderBy: { created_at: 'desc' },
         take: 5,
       }),
@@ -788,18 +779,14 @@ export class ServicesCatalogService {
       }
     }
     for (const a of recentAnalyses) {
-      const recs = await this.db.ai_recommendations.findMany({
-        where: { analysis_id: a.id },
-        include: { faults: true },
-      });
-      const thermalOrBattery = recs.find(r =>
-        r.faults?.code === 'THERMAL_OVERHEATING' || r.faults?.code === 'BATTERY_FAILURE',
-      );
+      const thermalOrBattery = await this.db.faults.findFirst({ where: {
+        id: { in: recommendationsOf(a).flatMap(r => r.fault_id ?? []) }, code: { in: ['THERMAL_OVERHEATING', 'BATTERY_FAILURE'] },
+      } });
       if (thermalOrBattery) {
-        const devName = a.device_models ? `${a.device_models.brands.name} ${a.device_models.model}` : 'Thiết bị từ phiên tư vấn AI';
+        const devName = a.device_models ? `${a.device_models.brand} ${a.device_models.model}` : 'Thiết bị từ phiên tư vấn AI';
         reminders.push({
           device: devName,
-          reason: `Phiên tư vấn AI gần đây ghi nhận dấu hiệu ${thermalOrBattery.faults?.name}; nên đặt lịch bảo dưỡng/kiểm tra sớm.`,
+          reason: `Phiên tư vấn AI gần đây ghi nhận dấu hiệu ${thermalOrBattery.name}; nên đặt lịch bảo dưỡng/kiểm tra sớm.`,
           suggestedServiceType: 'MAINTENANCE',
         });
       }

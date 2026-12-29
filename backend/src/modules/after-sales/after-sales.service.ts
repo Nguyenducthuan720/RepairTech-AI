@@ -6,6 +6,7 @@ import { PrismaService } from '../../prisma/prisma.module';
 import { assertProviderMember, mapDbError, withActor } from '../../middleware/transaction.helper';
 import { NotificationsService } from '../notifications/notifications.module';
 import { AttemptLimiter } from '../auth/attempt-limiter';
+import { cleanSerial } from '../repair/repair.service';
 import type { ClaimStatus, IssuedWarrantiesQuery, ResolveWarrantyDto } from './after-sales.dto';
 
 // Accepting again moves the promised date (BR-068).
@@ -17,6 +18,7 @@ const CLAIM_TEXT: Record<ClaimStatus, string> = {
 };
 const OUTCOME_TEXT = { repaired: 'Đã sửa', replaced: 'Đổi mới', refunded: 'Hoàn tiền', no_fault: 'Kiểm tra không có lỗi' };
 const PAGE = 20;
+const samePhone = (value: Prisma.Sql, phone: string) => Prisma.sql`right(regexp_replace(${value}, '\\D', '', 'g'), 9)=${phone}`;
 const EXPIRING_DAYS = 30;
 
 export const warrantyCode = (id: string) => 'BH-' + id.slice(0, 8).toUpperCase();
@@ -28,9 +30,15 @@ const DISPUTE_STEPS: Record<string, string[]> = {
   open: ['investigating', 'resolved', 'closed'], investigating: ['resolved', 'closed'],
 };
 
+interface ClaimStep { status: string; note: string; due_on: string | null; created_at: string }
+const stepsOf = (events: Prisma.JsonValue) => (events as unknown as ClaimStep[])
+  .map(e => ({ status: e.status, note: e.note, dueOn: e.due_on, at: e.created_at }));
+
 @Injectable()
 export class AfterSalesService {
   private readonly failedLookups = new AttemptLimiter(10, 15 * 60_000);
+  // A phone number alone can be guessed in bulk, so these searches also share one allowance (BR-075).
+  private readonly phoneLookups = new AttemptLimiter(300, 15 * 60_000);
 
   constructor(
     private readonly db: PrismaService,
@@ -48,7 +56,7 @@ export class AfterSalesService {
     const rows = await this.db.warranties.findMany({
       where: { customer_id: customerId },
       include: {
-        warranty_requests: { orderBy: { created_at: 'desc' }, include: { events: { orderBy: { created_at: 'asc' } } } },
+        claims: { orderBy: { created_at: 'desc' } },
         order_items: { select: { product_id: true, product_name: true, sku: true, provider_id: true } },
         repair_orders: { select: { provider_id: true, repair_requests: { select: { device_description: true } } } },
       },
@@ -66,10 +74,10 @@ export class AfterSalesService {
       shop: shops.get(providerOf(w)),
       terms: w.terms, startsAt: w.starts_at, endsAt: w.ends_at,
       active: now >= w.starts_at && now < w.ends_at,
-      requests: w.warranty_requests.map(r => ({
+      requests: w.claims.map(r => ({
         id: r.id, description: r.description, status: r.status,
         resolution: r.resolution, createdAt: r.created_at, dueOn: day(r.due_on), outcome: r.outcome,
-        steps: r.events.map(e => ({ status: e.status, note: e.note, dueOn: day(e.due_on), at: e.created_at })),
+        steps: stepsOf(r.events),
       })),
     }));
   }
@@ -81,19 +89,19 @@ export class AfterSalesService {
     const state = { active: Prisma.sql`AND r.ends_at > now()`, expired: Prisma.sql`AND r.ends_at <= now()`,
       expiring: Prisma.sql`AND r.ends_at > now() AND r.ends_at <= now() + make_interval(days => ${EXPIRING_DAYS}::int)` };
     const issued = Prisma.sql`
-      SELECT w.id, w.starts_at, w.ends_at, w.terms, coalesce(i.product_name, q.device_description) AS subject, i.sku,
+      SELECT w.id, w.starts_at, w.ends_at, w.terms, w.serial_number, coalesce(i.product_name, q.device_description) AS subject, i.sku,
         u.full_name, coalesce(u.phone, g.shipping_address->>'phone') AS phone,
-        (SELECT count(*)::int FROM warranty_requests c WHERE c.warranty_id=w.id) AS claims
+        (SELECT count(*)::int FROM claims c WHERE c.warranty_id=w.id) AS claims
       FROM warranties w JOIN users u ON u.id=w.customer_id
       LEFT JOIN order_items i ON i.id=w.order_item_id
       LEFT JOIN orders o ON o.id=i.order_id LEFT JOIN checkout_groups g ON g.id=o.checkout_group_id
       LEFT JOIN repair_orders s ON s.id=w.repair_order_id LEFT JOIN repair_requests q ON q.id=s.request_id
       WHERE i.provider_id=${providerId}::uuid OR s.provider_id=${providerId}::uuid`;
     const match = term ? Prisma.sql`AND (starts_with(r.id::text, ${term})
-      OR position(${term} IN lower(concat_ws(' ', r.subject, r.sku, r.full_name, r.phone))) > 0)` : Prisma.empty;
+      OR position(${term} IN lower(concat_ws(' ', r.subject, r.sku, r.serial_number, r.full_name, r.phone))) > 0)` : Prisma.empty;
     const [rows, [counts]] = await Promise.all([
       this.db.$queryRaw<{
-        id: string; starts_at: Date; ends_at: Date; terms: string; subject: string; sku: string | null;
+        id: string; starts_at: Date; ends_at: Date; terms: string; subject: string; sku: string | null; serial_number: string | null;
         full_name: string; phone: string | null; claims: number; total: number;
       }[]>`SELECT r.*, count(*) OVER ()::int AS total FROM (${issued}) r
         WHERE true ${match} ${query.state ? state[query.state] : Prisma.empty}
@@ -107,10 +115,76 @@ export class AfterSalesService {
     return {
       counts, total: rows[0]?.total ?? 0, page: query.page, pageSize: PAGE,
       items: rows.map(r => ({
-        id: r.id, code: warrantyCode(r.id), subject: r.subject, sku: r.sku, terms: r.terms, startsAt: r.starts_at, endsAt: r.ends_at,
+        id: r.id, code: warrantyCode(r.id), subject: r.subject, sku: r.sku, serialNumber: r.serial_number, terms: r.terms, startsAt: r.starts_at, endsAt: r.ends_at,
         active: r.ends_at > now, customerName: r.full_name, customerPhone: r.phone, claims: r.claims,
       })),
     };
+  }
+
+  /** The account's phone, or the one on the delivery address. */
+  private ownedBy(phone: string) {
+    return Prisma.sql`(${samePhone(Prisma.sql`u.phone`, phone)} OR EXISTS (
+      SELECT FROM orders o JOIN checkout_groups g ON g.id=o.checkout_group_id
+      WHERE (o.id=i.order_id OR o.repair_order_id=s.id) AND ${samePhone(Prisma.sql`g.shipping_address->>'phone'`, phone)}))`;
+  }
+
+  private async findWarranties(match: Prisma.Sql) {
+    const rows = await this.db.$queryRaw<{
+      id: string; repair: boolean; subject: string; terms: string; starts_at: Date; ends_at: Date; shop: string; address: string;
+      claim: string | null; due_on: Date | null;
+    }[]>`SELECT w.id, w.repair_order_id IS NOT NULL AS repair, coalesce(i.product_name, q.device_description) AS subject,
+        w.terms, w.starts_at, w.ends_at, p.name AS shop, p.address_line || ', ' || p.city AS address, c.status AS claim, c.due_on
+      FROM warranties w JOIN users u ON u.id=w.customer_id
+      LEFT JOIN order_items i ON i.id=w.order_item_id
+      LEFT JOIN repair_orders s ON s.id=w.repair_order_id LEFT JOIN repair_requests q ON q.id=s.request_id
+      JOIN providers p ON p.id=coalesce(i.provider_id, s.provider_id)
+      LEFT JOIN LATERAL (SELECT status, due_on FROM claims WHERE warranty_id=w.id ORDER BY created_at DESC LIMIT 1) c ON true
+      WHERE ${match}
+      ORDER BY w.ends_at DESC, w.id LIMIT 50`;
+    return rows.map(w => ({
+      type: 'warranty', code: warrantyCode(w.id), kind: w.repair ? 'repair' : 'part', subject: w.subject, terms: w.terms,
+      startsAt: w.starts_at, endsAt: w.ends_at, active: w.ends_at > new Date(), shop: { name: w.shop, address: w.address },
+      claim: w.claim ? { status: w.claim, dueOn: day(w.due_on) } : null,
+    }));
+  }
+
+  /** The phone alone lists certificates only, with the code masked and the terms left out (BR-075). */
+  warrantiesByPhone(rawPhone: string) {
+    const phone = rawPhone.replace(/\D/g, '').slice(-9);
+    return this.openLookup('only:' + phone, this.ownedBy(phone),
+      'Số điện thoại này chưa có phiếu bảo hành. Phiếu được cấp khi hàng giao thành công hoặc khi máy sửa xong. Nếu đơn đang xử lý, hãy nhập thêm mã đơn hoặc đăng nhập và mở mục Đơn hàng để xem.');
+  }
+
+  /** Same limits and the same masked answer as a search by phone. */
+  warrantiesBySerial(rawSerial: string) {
+    const serial = cleanSerial(rawSerial)!;
+    return this.openLookup('serial:' + serial, Prisma.sql`w.serial_number=${serial}`,
+      'Không có phiếu bảo hành nào với số sê-ri này. Hãy kiểm tra lại số hoặc tra bằng số điện thoại mua hàng.');
+  }
+
+  async setSerial(userId: string, providerId: string, warrantyId: string, serialNumber: string) {
+    return withActor(this.db, userId, async tx => {
+      await assertProviderMember(tx, providerId, userId);
+      const changed = await tx.warranties.updateMany({
+        where: { id: warrantyId, OR: [{ order_items: { provider_id: providerId } }, { repair_orders: { provider_id: providerId } }] },
+        data: { serial_number: cleanSerial(serialNumber) },
+      });
+      if (!changed.count) throw new NotFoundException('Không tìm thấy phiếu bảo hành của cửa hàng này');
+      return { id: warrantyId, serialNumber: cleanSerial(serialNumber) };
+    });
+  }
+
+  private async openLookup(key: string, match: Prisma.Sql, missing: string) {
+    if (this.failedLookups.blocked(key)) throw new HttpException('Bạn đã tra sai nhiều lần. Hãy thử lại sau 15 phút.', 429);
+    if (this.phoneLookups.blocked('all')) {
+      throw new HttpException('Đang có nhiều lượt tra cứu. Hãy nhập thêm mã phiếu hoặc thử lại sau 15 phút.', 429);
+    }
+    this.failedLookups.add(key);
+    this.phoneLookups.add('all');
+    const found = await this.findWarranties(match);
+    if (!found.length) throw new NotFoundException(missing);
+    this.failedLookups.clear(key);
+    return found.map(({ terms: _, code, ...w }) => ({ ...w, code: code.slice(0, 7) + '••••' }));
   }
 
   /** Works without an account, so it needs both the code and the phone and returns nothing personal (BR-069). */
@@ -124,26 +198,10 @@ export class AfterSalesService {
     // Count first so that parallel guesses cannot slip through.
     keys.forEach(key => this.failedLookups.add(key));
     const range = Prisma.sql`BETWEEN ${prefix + '-0000-0000-0000-000000000000'}::uuid AND ${prefix + '-ffff-ffff-ffff-ffffffffffff'}::uuid`;
-    const same = (value: Prisma.Sql) => Prisma.sql`right(regexp_replace(${value}, '\\D', '', 'g'), 9)=${phone}`;
+    const same = (value: Prisma.Sql) => samePhone(value, phone);
     const found: object[] = [];
     if (!kind || kind === 'bh') {
-      const rows = await this.db.$queryRaw<{
-        id: string; subject: string; terms: string; starts_at: Date; ends_at: Date; shop: string; address: string;
-        claim: string | null; due_on: Date | null;
-      }[]>`SELECT w.id, coalesce(i.product_name, q.device_description) AS subject, w.terms, w.starts_at, w.ends_at,
-          p.name AS shop, p.address_line || ', ' || p.city AS address, c.status AS claim, c.due_on
-        FROM warranties w JOIN users u ON u.id=w.customer_id
-        LEFT JOIN order_items i ON i.id=w.order_item_id
-        LEFT JOIN orders o ON o.id=i.order_id LEFT JOIN checkout_groups g ON g.id=o.checkout_group_id
-        LEFT JOIN repair_orders s ON s.id=w.repair_order_id LEFT JOIN repair_requests q ON q.id=s.request_id
-        JOIN providers p ON p.id=coalesce(i.provider_id, s.provider_id)
-        LEFT JOIN LATERAL (SELECT status, due_on FROM warranty_requests WHERE warranty_id=w.id ORDER BY created_at DESC LIMIT 1) c ON true
-        WHERE w.id ${range} AND (${same(Prisma.sql`u.phone`)} OR ${same(Prisma.sql`g.shipping_address->>'phone'`)})`;
-      found.push(...rows.map(w => ({
-        type: 'warranty', code: warrantyCode(w.id), subject: w.subject, terms: w.terms, startsAt: w.starts_at, endsAt: w.ends_at,
-        active: w.ends_at > new Date(), shop: { name: w.shop, address: w.address },
-        claim: w.claim ? { status: w.claim, dueOn: day(w.due_on) } : null,
-      })));
+      found.push(...await this.findWarranties(Prisma.sql`w.id ${range} AND ${this.ownedBy(phone)}`));
     }
     if (!kind || kind === 'dh') {
       const rows = await this.db.$queryRaw<{ id: string; status: string; created_at: Date; shop: string; address: string; items: string[] }[]>`
@@ -178,14 +236,15 @@ export class AfterSalesService {
       const warranty = await tx.warranties.findFirst({
         where: { id: warrantyId, customer_id: customerId },
         include: {
-          order_items: { select: { provider_id: true, product_name: true } }, repair_orders: { select: { provider_id: true } },
-          warranty_requests: { where: { status: { in: ['pending', 'accepted', 'ready'] } }, select: { id: true } },
+          order_items: { select: { provider_id: true, product_name: true, orders: { select: { status: true } } } }, repair_orders: { select: { provider_id: true } },
+          claims: { where: { status: { in: ['pending', 'accepted', 'ready'] } }, select: { id: true } },
         },
       });
       if (!warranty) throw new NotFoundException('Không tìm thấy phiếu bảo hành');
-      if (warranty.warranty_requests.length) throw new ConflictException('Phiếu này đang có yêu cầu bảo hành chưa xử lý xong');
-      const created = await tx.warranty_requests.create({
-        data: { warranty_id: warrantyId, customer_id: customerId, description: description.trim() },
+      if (warranty.order_items && warranty.order_items.orders.status !== 'completed') throw new ConflictException('Sản phẩm này đang trả hàng nên không gửi yêu cầu bảo hành được');
+      if (warranty.claims.length) throw new ConflictException('Phiếu này đang có yêu cầu bảo hành chưa xử lý xong');
+      const created = await tx.claims.create({
+        data: { kind: 'warranty', status: 'pending', warranty_id: warrantyId, customer_id: customerId, description: description.trim() },
       });
       await this.notifications.notifyShop((warranty.order_items ?? warranty.repair_orders)!.provider_id, 'warranty_requested',
         `Khách yêu cầu bảo hành ${warranty.order_items?.product_name ?? 'máy đã sửa'}: ${created.description.slice(0, 200)}`,
@@ -204,10 +263,11 @@ export class AfterSalesService {
       select: { provider_id: true },
     })).map(m => m.provider_id);
 
-    const rows = await this.db.warranty_requests.findMany({
+    const rows = await this.db.claims.findMany({
       where: isAdmin
-        ? {}
+        ? { kind: 'warranty' }
         : {
+            kind: 'warranty',
             OR: [
               { customer_id: userId },
               ...(providerIds.length
@@ -218,7 +278,7 @@ export class AfterSalesService {
                 : []),
             ],
           },
-      include: { events: { orderBy: { created_at: 'asc' } }, warranties: { include: {
+      include: { warranties: { include: {
         order_items: { select: { provider_id: true, order_id: true, product_name: true, sku: true } },
         repair_orders: { select: { provider_id: true, repair_requests: { select: { device_description: true } } } },
       } } },
@@ -227,20 +287,20 @@ export class AfterSalesService {
     const people = await this.people(rows.map(r => r.customer_id));
     const shops = isAdmin ? new Map((await this.db.providers.findMany({ select: { id: true, name: true } })).map(p => [p.id, p.name])) : undefined;
     const today = todayInVietnam();
-    return rows.map(r => ({
-      id: r.id, warrantyId: r.warranty_id, warrantyCode: warrantyCode(r.warranty_id), customerId: r.customer_id,
-      ...(shops ? { shopName: shops.get((r.warranties.order_items ?? r.warranties.repair_orders)?.provider_id ?? '') } : {}),
+    return rows.flatMap(({ warranties: w, ...r }) => w ? [{
+      id: r.id, warrantyId: w.id, warrantyCode: warrantyCode(w.id), customerId: r.customer_id,
+      ...(shops ? { shopName: shops.get((w.order_items ?? w.repair_orders)?.provider_id ?? '') } : {}),
       dueOn: day(r.due_on), outcome: r.outcome,
       late: r.status === 'accepted' ? Boolean(r.due_on && day(r.due_on)! < today)
         : r.status === 'pending' && Date.now() - r.created_at.getTime() > 2 * 86400_000,
-      steps: r.events.map(e => ({ status: e.status, note: e.note, dueOn: day(e.due_on), at: e.created_at })),
-      providerId: r.warranties.order_items?.provider_id ?? r.warranties.repair_orders?.provider_id ?? null,
-      subject: r.warranties.order_items?.product_name ?? r.warranties.repair_orders?.repair_requests.device_description ?? '',
-      orderId: r.warranties.order_items?.order_id ?? null, repairOrderId: r.warranties.repair_order_id,
-      endsAt: r.warranties.ends_at,
+      steps: stepsOf(r.events),
+      providerId: w.order_items?.provider_id ?? w.repair_orders?.provider_id ?? null,
+      subject: w.order_items?.product_name ?? w.repair_orders?.repair_requests.device_description ?? '',
+      orderId: w.order_items?.order_id ?? null, repairOrderId: w.repair_order_id,
+      endsAt: w.ends_at,
       customerName: people.get(r.customer_id)?.full_name ?? '', customerPhone: people.get(r.customer_id)?.phone ?? null,
       description: r.description, status: r.status, resolution: r.resolution, createdAt: r.created_at,
-    }));
+    }] : []);
   }
 
   async resolveWarrantyRequest(
@@ -249,12 +309,12 @@ export class AfterSalesService {
     { status, resolution, dueOn, outcome }: ResolveWarrantyDto,
   ) {
     return withActor(this.db, actorId, async tx => {
-      await tx.$queryRaw`SELECT id FROM warranty_requests WHERE id=${id}::uuid FOR UPDATE`;
-      const req = await tx.warranty_requests.findUnique({
-        where: { id },
+      await tx.$queryRaw`SELECT id FROM claims WHERE id=${id}::uuid FOR UPDATE`;
+      const req = await tx.claims.findUnique({
+        where: { id, kind: 'warranty' },
         include: { warranties: { include: { order_items: true, repair_orders: true } } },
       });
-      if (!req) throw new NotFoundException('Không tìm thấy yêu cầu bảo hành');
+      if (!req?.warranties) throw new NotFoundException('Không tìm thấy yêu cầu bảo hành');
       const providerId = req.warranties.order_items?.provider_id ?? req.warranties.repair_orders?.provider_id;
       if (!providerId) throw new ForbiddenException('Không xác định được đơn vị bảo hành');
       await assertProviderMember(tx, providerId, actorId, ['owner', 'manager', 'staff']);
@@ -272,13 +332,13 @@ export class AfterSalesService {
       const result = done ? outcome ?? req.outcome : null;
       if (done && !result) throw new BadRequestException('Cần chọn kết quả: đã sửa, đổi mới, hoàn tiền hoặc không có lỗi');
       const due = dueOn ? new Date(dueOn) : undefined;
-      const updated = await tx.warranty_requests.update({ where: { id }, data: {
+      const updated = await tx.claims.update({ where: { id }, data: {
         status, resolution: resolution.trim(), outcome: result, ...(due ? { due_on: due } : {}),
+        events: [...req.events as Prisma.JsonArray, { status, note: resolution.trim(), due_on: dueOn ?? null, created_at: new Date().toISOString() }],
       } });
-      await tx.warranty_request_events.create({ data: { warranty_request_id: id, status, note: resolution.trim(), due_on: due } });
       await this.notifications.notify(
         req.customer_id, 'warranty_updated',
-        `Yêu cầu bảo hành ${warrantyCode(req.warranty_id)} ${req.status === status ? 'được dời ngày hẹn' : CLAIM_TEXT[status]}.`
+        `Yêu cầu bảo hành ${warrantyCode(req.warranties.id)} ${req.status === status ? 'được dời ngày hẹn' : CLAIM_TEXT[status]}.`
           + (result ? ` Kết quả: ${OUTCOME_TEXT[result as keyof typeof OUTCOME_TEXT]}.` : '')
           + (dueOn ? ` Hẹn trả ngày ${dueOn.split('-').reverse().join('/')}.` : '') + ` ${updated.resolution}`,
         updated.id, tx,
@@ -295,26 +355,15 @@ export class AfterSalesService {
       throw new BadRequestException('Phải chọn đúng một trong hai: orderItemId hoặc repairOrderId');
     }
     return withActor(this.db, customerId, async tx => {
-      if (input.orderItemId) {
-        const review = await tx.product_reviews.create({
-          data: {
-            customer_id: customerId, order_item_id: input.orderItemId,
-            rating: input.rating, comment: input.comment?.trim() ?? null,
-          },
-        });
-        return {
-          id: review.id, kind: 'product', orderItemId: review.order_item_id,
-          rating: review.rating, comment: review.comment, createdAt: review.created_at,
-        };
-      }
-      const review = await tx.service_reviews.create({
+      const review = await tx.reviews.create({
         data: {
-          customer_id: customerId, repair_order_id: input.repairOrderId!,
+          customer_id: customerId, order_item_id: input.orderItemId ?? null, repair_order_id: input.repairOrderId ?? null,
           rating: input.rating, comment: input.comment?.trim() ?? null,
         },
       });
       return {
-        id: review.id, kind: 'service', repairOrderId: review.repair_order_id,
+        id: review.id,
+        ...(input.orderItemId ? { kind: 'product', orderItemId: review.order_item_id } : { kind: 'service', repairOrderId: review.repair_order_id }),
         rating: review.rating, comment: review.comment, createdAt: review.created_at,
       };
     }).catch(e => mapDbError(e, 'Chỉ được đánh giá một lần sau khi giao dịch hoàn tất'));
@@ -325,42 +374,28 @@ export class AfterSalesService {
       throw new BadRequestException('Loại đánh giá chỉ chấp nhận product hoặc service');
     }
     return withActor(this.db, customerId, async tx => {
-      if (kind === 'product') {
-        const existing = await tx.product_reviews.findFirst({ where: { id, customer_id: customerId } });
-        if (!existing) throw new NotFoundException('Không tìm thấy đánh giá sản phẩm');
-        const updated = await tx.product_reviews.update({
-          where: { id }, data: { rating, comment: comment?.trim() ?? existing.comment },
-        });
-        return { id: updated.id, kind, rating: updated.rating, comment: updated.comment };
-      }
-      const existing = await tx.service_reviews.findFirst({ where: { id, customer_id: customerId } });
-      if (!existing) throw new NotFoundException('Không tìm thấy đánh giá dịch vụ');
-      const updated = await tx.service_reviews.update({
+      const existing = await tx.reviews.findFirst({
+        where: { id, customer_id: customerId, ...(kind === 'product' ? { order_item_id: { not: null } } : { repair_order_id: { not: null } }) },
+      });
+      if (!existing) throw new NotFoundException(`Không tìm thấy đánh giá ${kind === 'product' ? 'sản phẩm' : 'dịch vụ'}`);
+      const updated = await tx.reviews.update({
         where: { id }, data: { rating, comment: comment?.trim() ?? existing.comment },
       });
       return { id: updated.id, kind, rating: updated.rating, comment: updated.comment };
     });
   }
 
-  async productReviews(productId: string) {
-    const rows = await this.db.product_reviews.findMany({
-      where: { order_items: { product_id: productId } },
-      include: { users: { select: { full_name: true } } },
-      orderBy: { created_at: 'desc' },
-    });
-    const avg = rows.length ? Number((rows.reduce((s, r) => s + r.rating, 0) / rows.length).toFixed(2)) : null;
-    return {
-      count: rows.length, averageRating: avg,
-      items: rows.map(r => ({
-        id: r.id, customerName: r.users.full_name, rating: r.rating,
-        comment: r.comment, createdAt: r.created_at,
-      })),
-    };
+  productReviews(productId: string) {
+    return this.reviewsOf({ order_items: { product_id: productId } });
   }
 
-  async providerReviews(providerId: string) {
-    const rows = await this.db.service_reviews.findMany({
-      where: { repair_orders: { provider_id: providerId } },
+  providerReviews(providerId: string) {
+    return this.reviewsOf({ repair_orders: { provider_id: providerId } });
+  }
+
+  private async reviewsOf(where: Prisma.reviewsWhereInput) {
+    const rows = await this.db.reviews.findMany({
+      where,
       include: { users: { select: { full_name: true } } },
       orderBy: { created_at: 'desc' },
     });
@@ -392,18 +427,19 @@ export class AfterSalesService {
         shop.providerId = order.provider_id;
       } else if (input.repairOrderId) {
         const ro = await tx.repair_orders.findFirst({
-          where: { id: input.repairOrderId, customer_id: customerId }, include: { appointments: { select: { technician_user_id: true } } },
+          where: { id: input.repairOrderId, customer_id: customerId },
         });
         if (!ro) throw new NotFoundException('Không tìm thấy đơn sửa chữa');
         if (['scheduled', 'cancelled'].includes(ro.status)) throw new ConflictException('Cửa hàng chưa nhận máy nên chưa thể khiếu nại');
-        shop = { providerId: ro.provider_id, technicianId: ro.appointments.technician_user_id };
+        shop = { providerId: ro.provider_id, technicianId: ro.technician_user_id };
       }
-      const open = await tx.disputes.findFirst({ where: {
-        ...(input.orderId ? { order_id: input.orderId } : { repair_order_id: input.repairOrderId }), status: { in: ['open', 'investigating'] },
+      const open = await tx.claims.findFirst({ where: {
+        kind: 'dispute', ...(input.orderId ? { order_id: input.orderId } : { repair_order_id: input.repairOrderId }), status: { in: ['open', 'investigating'] },
       } });
       if (open) throw new ConflictException('Đơn này đang có khiếu nại chờ xử lý');
-      const created = await tx.disputes.create({
+      const created = await tx.claims.create({
         data: {
+          kind: 'dispute',
           customer_id: customerId,
           order_id: input.orderId ?? null,
           repair_order_id: input.repairOrderId ?? null,
@@ -425,8 +461,8 @@ export class AfterSalesService {
 
   async listDisputes(userId: string, roles: string[]) {
     const isAdmin = roles.includes('admin');
-    const rows = await this.db.disputes.findMany({
-      where: isAdmin ? {} : { customer_id: userId },
+    const rows = await this.db.claims.findMany({
+      where: { kind: 'dispute', ...(isAdmin ? {} : { customer_id: userId }) },
       orderBy: { created_at: 'desc' },
     });
     const people = isAdmin ? await this.people(rows.map(d => d.customer_id)) : undefined;
@@ -444,9 +480,9 @@ export class AfterSalesService {
     resolution?: string,
   ) {
     return withActor(this.db, adminId, async tx => {
-      await tx.$queryRaw`SELECT id FROM disputes WHERE id=${id}::uuid FOR UPDATE`;
-      const existing = await tx.disputes.findUnique({
-        where: { id }, include: { orders: { select: { provider_id: true } }, repair_orders: { select: { provider_id: true } } },
+      await tx.$queryRaw`SELECT id FROM claims WHERE id=${id}::uuid FOR UPDATE`;
+      const existing = await tx.claims.findUnique({
+        where: { id, kind: 'dispute' }, include: { orders: { select: { provider_id: true } }, repair_orders: { select: { provider_id: true } } },
       });
       if (!existing) throw new NotFoundException('Không tìm thấy khiếu nại');
       if (!DISPUTE_STEPS[existing.status]?.includes(status)) {
@@ -454,7 +490,7 @@ export class AfterSalesService {
           : 'Khiếu nại này đã khép lại, không sửa kết quả được');
       }
       if (!resolution?.trim()) throw new BadRequestException('Cần ghi nội dung xử lý để báo cho khách');
-      const updated = await tx.disputes.update({ where: { id }, data: { status, resolution: resolution.trim() } });
+      const updated = await tx.claims.update({ where: { id }, data: { status, resolution: resolution.trim() } });
       await this.notifications.notify(
         existing.customer_id, 'dispute_updated',
         `Khiếu nại của bạn ${{ investigating: 'đang được xác minh', resolved: 'đã được giải quyết', closed: 'đã đóng' }[status]}. ${updated.resolution}`,

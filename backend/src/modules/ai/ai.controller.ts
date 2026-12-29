@@ -7,7 +7,7 @@ import { AuthGuard, AuthUser, CurrentUser, Roles } from '../../middleware/auth.g
 import { AuthService } from '../auth/auth.service';
 import {
   AiConfirmBundleDto, AiConfirmOrderDto, AiFeedbackDto, AiPreviewBundleDto,
-  AiPreviewOrderDto, CreateConversationDto, PreviewDto, SendMessageDto, ToCartDto, ToRepairRequestDto,
+  AiPreviewOrderDto, CreateConversationDto, HelpDto, PreviewDto, SendMessageDto, ToCartDto, ToRepairRequestDto,
   UpgradeAdvisorDto,
 } from './ai.dto';
 import { AiInsightsService } from './ai-insights.service';
@@ -32,6 +32,11 @@ export class AiController {
   async preview(@Headers('authorization') header: string | undefined, @Body() dto: PreviewDto) {
     await this.auth.profile(header);
     return this.ai.preview(dto.deviceModel, dto.symptoms);
+  }
+
+  @Post('help') @HttpCode(200)
+  help(@Body() dto: HelpDto) {
+    return this.ai.help(dto.content);
   }
 
   @Post('conversations') @UseGuards(AuthGuard) @Roles('customer')

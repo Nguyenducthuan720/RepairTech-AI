@@ -1,21 +1,28 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { ApiError, servicesApi } from '@/lib/shop-api'
-import type { DeviceModel, ServiceItem, ServiceTypeDef } from '@/types/domain'
+import type { DeviceModel, RepairShop, ServiceItem, ServiceTypeDef } from '@/types/domain'
 import type { ShopController } from '@/hooks/useShop'
 import { ServiceTypeSelector } from '@/components/repair/ServiceTypeSelector'
 import { DeviceAndItemStep } from '@/components/repair/DeviceAndItemStep'
 import { ScheduleAndContactStep } from '@/components/repair/ScheduleAndContactStep'
 import { BookingEstimateSummary } from '@/components/repair/BookingEstimateSummary'
+import { RepairFlow } from '@/components/repair/RepairFlow'
+import { ServicePriceTable } from '@/components/repair/ServicePriceTable'
+import { ServiceScope, type Channel } from '@/components/repair/ServiceScope'
 
 export function RepairBookingPage({
   models,
   shop,
+  onLookup,
 }: {
   models: DeviceModel[]
   shop: ShopController
+  onLookup: (query?: string) => void
 }) {
   const [types, setTypes] = useState<ServiceTypeDef[]>([])
   const [services, setServices] = useState<ServiceItem[]>([])
+  const [shops, setShops] = useState<RepairShop[]>([])
+  const [channel, setChannel] = useState<Channel>({ mode: 'at_store', address: '', serial: '' })
   const [selectedType, setSelectedType] = useState<ServiceTypeDef['code']>('MAINTENANCE')
   const [selectedServiceId, setSelectedServiceId] = useState('')
   const [modelId, setModelId] = useState('')
@@ -32,8 +39,13 @@ export function RepairBookingPage({
 
   useEffect(() => {
     servicesApi.types().then(setTypes).catch(() => {})
-    servicesApi.list().then(res => setServices(res.items)).catch(() => {})
+    servicesApi.shops().then(setShops).catch(() => {})
+    servicesApi.list(new URLSearchParams({ pageSize: '100' })).then(res => setServices(res.items)).catch(() => {})
   }, [])
+
+  useEffect(() => {
+    if (shop.profile?.phone) setPhone(current => current || shop.profile!.phone!)
+  }, [shop.profile?.id])
 
   const activeType = types.find(t => t.code === selectedType)
   const selectedService = services.find(s => s.id === selectedServiceId)
@@ -62,8 +74,14 @@ export function RepairBookingPage({
         deviceDescription: deviceDescription.trim(),
         city: city.trim(),
         notes: extraParts.join(' · ') || undefined,
+        contactPhone: phone.replace(/[^\d+]/g, ''),
+        serviceMode: channel.mode,
+        visitAddress: channel.mode === 'on_site' ? channel.address.trim() : undefined,
+        position: channel.mode === 'on_site' ? channel.position : undefined,
+        serialNumber: channel.serial.trim() || undefined,
       })
       setCreatedId(res.id)
+      if (!shop.profile.phone) void shop.reload().catch(() => {})
       setNotes('')
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Không thể gửi yêu cầu dịch vụ.')
@@ -76,14 +94,15 @@ export function RepairBookingPage({
     <div className="max-w-[1280px] w-full mx-auto px-4 sm:px-6 py-6 sm:py-9 flex flex-col gap-6">
       <header className="flex flex-col gap-1">
         <h1 className="shop-title">
-          Đặt lịch sửa máy
+          Dịch vụ sửa chữa
         </h1>
         <p className="text-sm text-on-surface-variant">
-          Mức phí lấy từ bảng giá của cửa hàng đã xác minh. Kỹ thuật viên xem máy rồi mới lập báo giá chính thức.
+          Đặt lịch trên web rồi mang máy tới cửa hàng, hoặc gọi kỹ thuật viên tới tận nơi. Không sửa thì miễn phí kiểm tra.
         </p>
       </header>
 
       <form onSubmit={handleBook} className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+        <div className="lg:col-span-12"><ServiceScope value={channel} onChange={setChannel} onWarranty={onLookup} shops={shops}/></div>
         <div className="lg:col-span-7 flex flex-col gap-6">
           <ServiceTypeSelector
             types={types}
@@ -113,6 +132,7 @@ export function RepairBookingPage({
             preferredDate={preferredDate}
             preferredSlot={preferredSlot}
             phone={phone}
+            profilePhone={shop.profile?.phone}
             onCityChange={setCity}
             onDateChange={setPreferredDate}
             onSlotChange={setPreferredSlot}
@@ -130,6 +150,19 @@ export function RepairBookingPage({
           createdId={createdId}
         />
       </form>
+
+      <div className="mt-6"><ServicePriceTable services={services}/></div>
+
+      <section className="mt-6">
+        <h2 className="shop-heading">Quy trình sửa chữa</h2>
+        <div className="mt-6"><RepairFlow /></div>
+        <h2 className="shop-heading mt-10">Trước khi mang máy tới</h2>
+        <ul className="mt-3 list-disc pl-5 space-y-1.5 text-on-surface-variant">
+          <li>Sao lưu dữ liệu quan trọng, vì sửa ổ cứng hoặc cài lại máy có thể làm mất dữ liệu.</li>
+          <li>Mang theo sạc và phụ kiện liên quan tới lỗi.</li>
+          <li>Máy còn bảo hành thì <button type="button" className="font-semibold text-primary underline underline-offset-4" onClick={() => onLookup()}>tra cứu phiếu</button> trước, vì lỗi thuộc bảo hành có thể được sửa miễn phí.</li>
+        </ul>
+      </section>
     </div>
   )
 }

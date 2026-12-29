@@ -6,16 +6,16 @@ import { useAction } from '@/hooks/useAction'
 import { Button } from '@/components/ui/button'
 import { Field, Message } from '@/components/ui/Field'
 import { PartImage } from '@/components/ui/PartImage'
-import { AdminPanel, EmptyState, SkeletonRows } from '@/pages/admin/components/AdminPrimitives'
+import { Panel, EmptyState, SkeletonRows } from '@/components/portal/Primitives'
 
 const STATUS: Record<string, string> = { published: 'Đang bán', pending: 'Chờ duyệt', draft: 'Bản nháp', rejected: 'Bị từ chối', archived: 'Ngừng bán' }
 const PAGE = 20
 const text = (form: FormData, name: string) => String(form.get(name) ?? '').trim()
 
-export function SellerProducts({ providerId }: { providerId: string }) {
+export function ProductsSection({ providerId }: { providerId: string }) {
   const [rows, setRows] = useState<SellerProduct[]>()
   const [categories, setCategories] = useState<Category[]>([])
-  const [brands, setBrands] = useState<{ id: string; name: string }[]>([])
+  const [brands, setBrands] = useState<{ name: string }[]>([])
   const [query, setQuery] = useState('')
   const [status, setStatus] = useState('')
   const [limit, setLimit] = useState(PAGE)
@@ -51,7 +51,7 @@ export function SellerProducts({ providerId }: { providerId: string }) {
     const done = await run(async () => {
       let id = value?.id
       if (value) await sellerApi.update(value.id, common)
-      else id = (await sellerApi.create({ ...common, providerId, categoryId: text(form, 'categoryId'), brandId: text(form, 'brandId'), sku: text(form, 'sku'), status: 'pending' })).id
+      else id = (await sellerApi.create({ ...common, providerId, categoryId: text(form, 'categoryId'), brand: text(form, 'brand'), sku: text(form, 'sku'), status: 'pending' })).id
       try {
         if (onHand !== (value?.onHand ?? 0)) await sellerApi.stock(id!, onHand)
         if (photo instanceof File && photo.size) await sellerApi.photo(id!, photo)
@@ -80,8 +80,8 @@ export function SellerProducts({ providerId }: { providerId: string }) {
           {!value && <>
             <label className="shop-label">Nhóm linh kiện<select name="categoryId" required className="shop-input" defaultValue=""><option value="" disabled>Chọn nhóm</option>
               {categories.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
-            <label className="shop-label">Hãng<select name="brandId" required className="shop-input" defaultValue=""><option value="" disabled>Chọn hãng</option>
-              {brands.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}</select></label>
+            <Field label="Hãng" name="brand" required maxLength={80} pattern=".*\S.*" list="product-brands" autoComplete="off" hint="Chọn hãng có sẵn hoặc gõ hãng mới" />
+            <datalist id="product-brands">{brands.map(b => <option key={b.name} value={b.name} />)}</datalist>
             <Field label="Mã sản phẩm (SKU)" name="sku" required minLength={2} maxLength={64} pattern="[A-Za-z0-9._\-]+" title="Chỉ dùng chữ không dấu, số, dấu chấm, gạch dưới và gạch ngang" className="lg:col-span-2" />
           </>}
           <Field label="Giá bán (đồng)" name="price" type="number" min={0} step={1} defaultValue={value?.price ?? ''} hint="Để trống nếu cần báo giá" />
@@ -98,7 +98,7 @@ export function SellerProducts({ providerId }: { providerId: string }) {
         </form>
       </section>}
 
-      <AdminPanel title={`Sản phẩm${rows ? ` (${shown.length.toLocaleString('vi-VN')})` : ''}`}
+      <Panel title={`Sản phẩm${rows ? ` (${shown.length.toLocaleString('vi-VN')})` : ''}`}
         toolbar={<Button className="h-11" onClick={() => setEditing('new')}><Plus size={18} />Thêm sản phẩm</Button>}>
         <div className="flex flex-col sm:flex-row gap-3 p-4 border-b border-outline-variant">
           <label className="relative flex-1"><Search size={18} className="absolute left-4 top-1/2 -translate-y-1/2 text-on-surface-variant" />
@@ -119,7 +119,7 @@ export function SellerProducts({ providerId }: { providerId: string }) {
             </li>)}
           </ul>}
         {shown.length > limit && <div className="p-4 text-center border-t border-outline-variant"><Button variant="outline" className="h-11" onClick={() => setLimit(n => n + PAGE)}>Xem thêm</Button></div>}
-      </AdminPanel>
+      </Panel>
     </div>
   )
 }

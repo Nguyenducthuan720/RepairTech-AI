@@ -2,6 +2,7 @@ import { ArrowRight } from 'lucide-react'
 import type { Category, PageRoute } from '@/types/domain'
 import { Button } from '@/components/ui/button'
 import { PartImage } from '@/components/ui/PartImage'
+import { RepairFlow } from '@/components/repair/RepairFlow'
 
 const LAPTOP = ['SCREEN', 'LAPTOP_BATTERY', 'KEYBOARD', 'CHARGER']
 
@@ -52,26 +53,14 @@ export function BuildBand({ onBuild }: { onBuild: (purpose: string, budget: numb
   )
 }
 
-const STEPS = [
-  ['Tả tình trạng máy', 'AI gợi ý nguyên nhân cần kiểm tra trước, kèm nguồn tài liệu.'],
-  ['Nhận báo giá', 'Cửa hàng trong khu vực gửi giá công, linh kiện và thời hạn bảo hành.'],
-  ['Kỹ thuật viên kiểm tra', 'Có phát sinh thì bạn duyệt trên web trước, thợ mới làm tiếp.'],
-  ['Nghiệm thu', 'Bạn xác nhận máy chạy tốt, phiếu bảo hành điện tử được cấp.'],
-]
-
 export function RepairSteps({ onNavigate }: { onNavigate: (route: PageRoute) => void }) {
   return (
-    <section className="max-w-[1280px] mx-auto px-4 sm:px-6 py-14 sm:py-16">
+    <section className="max-w-[1280px] mx-auto px-4 sm:px-6 pt-14">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <h2 className="shop-heading">Sửa máy, bạn biết trước từng khoản tiền</h2>
         <Button className="h-12 px-5 text-base" onClick={() => onNavigate('repair')}>Đặt lịch sửa</Button>
       </div>
-      <ol className="mt-8 grid sm:grid-cols-2 lg:grid-cols-4 gap-x-6 gap-y-8">
-        {STEPS.map(([title, detail], i) => <li key={title} className="border-t-[3px] border-primary pt-4">
-          <h3 className="font-semibold text-lg"><span className="text-primary tabular-nums">{i + 1}.</span> {title}</h3>
-          <p className="mt-2 text-[15px] leading-relaxed text-on-surface-variant">{detail}</p>
-        </li>)}
-      </ol>
+      <div className="mt-8"><RepairFlow /></div>
     </section>
   )
 }

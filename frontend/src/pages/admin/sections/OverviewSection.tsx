@@ -5,8 +5,8 @@ import { ApiError, money } from '@/lib/shop-api'
 import { BarList, ColumnChart, type Point } from '@/components/ui/Charts'
 import { cn } from '@/lib/utils'
 import {
-  AdminAlert, AdminPanel, AdminSectionHeader, FilterChips, formatDateTime, SkeletonRows, statusLabel,
-} from '@/pages/admin/components/AdminPrimitives'
+  Alert, Panel, SectionHeader, FilterChips, formatDateTime, SkeletonRows, statusLabel,
+} from '@/components/portal/Primitives'
 
 export type AdminSectionId =
   | 'overview' | 'providers' | 'products' | 'orders' | 'warranties' | 'disputes' | 'knowledge' | 'catalog-compat' | 'users'
@@ -74,13 +74,13 @@ export function OverviewSection({ stats, aiMetrics, loading, refreshKey, onJump 
   ].filter(q => q.count > 0) : []
 
   if (loading && !stats) return <div className="space-y-6">
-    <AdminSectionHeader title="Tổng quan" description="Đang tải số liệu…" />
-    <AdminPanel><SkeletonRows rows={6} /></AdminPanel>
+    <SectionHeader title="Tổng quan" description="Đang tải số liệu…" />
+    <Panel><SkeletonRows rows={6} /></Panel>
   </div>
 
   return (
     <div className="space-y-6">
-      <AdminSectionHeader title="Tổng quan" description="Việc cần xử lý, tình hình bán hàng, sửa chữa và chẩn đoán AI." />
+      <SectionHeader title="Tổng quan" description="Việc cần xử lý, tình hình bán hàng, sửa chữa và chẩn đoán AI." />
 
       {stats && <section aria-label="Việc cần xử lý" className="rounded-xl bg-board p-5 text-white">
         <h2 className="font-semibold">Việc cần xử lý</h2>
@@ -99,9 +99,9 @@ export function OverviewSection({ stats, aiMetrics, loading, refreshKey, onJump 
         <FilterChips value={String(range)} onChange={v => setRange(Number(v) as TrendRange)} options={RANGES} />
         <span className="text-sm text-on-surface-variant">Áp dụng cho số liệu và biểu đồ bên dưới</span>
       </div>
-      <AdminAlert kind="error" message={error} />
+      <Alert kind="error" message={error} />
 
-      {!trends ? !error && <AdminPanel><SkeletonRows rows={6} /></AdminPanel>
+      {!trends ? !error && <Panel><SkeletonRows rows={6} /></Panel>
         : <div aria-busy={stale} className={cn('space-y-6 transition-opacity', stale && 'opacity-60')}>
           <dl className="grid grid-cols-1 min-[420px]:grid-cols-2 xl:grid-cols-4 gap-px overflow-hidden rounded-xl border border-outline-variant bg-outline-variant">
             {([
@@ -133,7 +133,7 @@ export function OverviewSection({ stats, aiMetrics, loading, refreshKey, onJump 
           </div>
         </div>}
 
-      <AdminPanel title="Chất lượng AI" subtitle="Tính từ khi hệ thống hoạt động">
+      <Panel title="Chất lượng AI" subtitle="Tính từ khi hệ thống hoạt động">
         <dl className="divide-y divide-outline-variant/60 text-sm">
           {([
             ['Hội thoại', (aiMetrics?.conversations ?? 0).toLocaleString('vi-VN'), `${aiMetrics?.analyses ?? 0} lượt chẩn đoán`],
@@ -147,7 +147,7 @@ export function OverviewSection({ stats, aiMetrics, loading, refreshKey, onJump 
             <dd className="shrink-0 text-right"><strong>{value}</strong><span className="block text-on-surface-variant">{note}</span></dd>
           </div>)}
         </dl>
-      </AdminPanel>
+      </Panel>
     </div>
   )
 }

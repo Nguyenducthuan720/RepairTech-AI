@@ -2,6 +2,7 @@ import {
   BadRequestException, ConflictException, Injectable, NotFoundException,
 } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.module';
+import { savedAddresses } from '../addresses/addresses.service';
 import { asMoney, assertNotOwnShop, mapDbError, withActor } from '../../middleware/transaction.helper';
 import { digest } from '../commerce/cart.service';
 import { InventoryGateway } from '../platform/inventory.gateway';
@@ -68,17 +69,14 @@ export class AiWorkflowService {
 
   private async resolveAddress(userId: string, input: PreviewOrderInput) {
     if (input.addressId) {
-      const addr = await this.db.addresses.findFirst({ where: { id: input.addressId, user_id: userId } });
+      const addr = (await savedAddresses(this.db, userId)).find(a => a.id === input.addressId);
       if (!addr) throw new NotFoundException('Không tìm thấy địa chỉ nhận hàng');
       return { recipient: addr.recipient, phone: addr.phone, address: `${addr.address_line}, ${addr.city}` };
     }
     if (input.recipient && input.phone && input.address) {
       return { recipient: input.recipient.trim(), phone: input.phone, address: input.address.trim() };
     }
-    const def = await this.db.addresses.findFirst({
-      where: { user_id: userId },
-      orderBy: [{ is_default: 'desc' }, { id: 'asc' }],
-    });
+    const [def] = await savedAddresses(this.db, userId);
     if (def) {
       return { recipient: def.recipient, phone: def.phone, address: `${def.address_line}, ${def.city}` };
     }
@@ -93,10 +91,7 @@ export class AiWorkflowService {
     recommendations: { id: string; product: { id: string; sku: string; name: string } | null; unitPrice: number | null; availableStock: number | null; compatibilityStatus: string }[],
   ) {
     const proposals: Record<string, unknown>[] = [];
-    const defaultAddr = await this.db.addresses.findFirst({
-      where: { user_id: userId },
-      orderBy: [{ is_default: 'desc' }, { id: 'asc' }],
-    });
+    const [defaultAddr] = await savedAddresses(this.db, userId);
 
     for (const rec of recommendations) {
       if (rec.product && rec.compatibilityStatus === 'verified' && rec.unitPrice !== null && (rec.availableStock ?? 0) > 0) {
@@ -119,13 +114,13 @@ export class AiWorkflowService {
         if (deviceModelId) {
           const prod = await this.db.products.findUnique({
             where: { id: rec.product.id },
-            include: { seller_profiles: { include: { providers: { include: { service_profiles: true } } } } },
+            include: { providers: true },
           });
-          if (prod?.seller_profiles.providers.status === 'verified' && prod.seller_profiles.providers.service_profiles) {
+          if (prod?.providers.status === 'verified' && prod.providers.is_service) {
             proposals.push({
               action: 'BUNDLE_INSTALL_PREVIEW',
               requiresUserConfirmation: true,
-              label: `Mua ${rec.product.name} kèm lịch lắp đặt tại ${prod.seller_profiles.providers.name}`,
+              label: `Mua ${rec.product.name} kèm lịch lắp đặt tại ${prod.providers.name}`,
               endpoint: 'POST /api/v1/ai/workflows/preview-bundle',
               suggestedPayload: { productId: rec.product.id, deviceModelId, quantity: 1 },
             });
@@ -220,7 +215,7 @@ export class AiWorkflowService {
       }
 
       // Lock inventory row before verifying live price & hash.
-      await tx.$queryRaw`SELECT product_id FROM inventories WHERE product_id = ${input.productId}::uuid FOR UPDATE`;
+      await tx.$queryRaw`SELECT id FROM products WHERE id=${input.productId}::uuid FOR NO KEY UPDATE`;
       const [live] = await tx.$queryRaw<{ id: string; provider_id: string; name: string; price: bigint | null; available: number }[]>`
         SELECT c.id, p.provider_id, c.name, c.price, c.available
         FROM public.catalog c JOIN public.products p ON p.id = c.id
@@ -243,20 +238,16 @@ export class AiWorkflowService {
       const order = await tx.orders.create({
         data: { customer_id: userId, provider_id: live.provider_id, checkout_group_id: group.id },
       });
-      const [line] = await tx.$queryRaw<{ id: string }[]>`
-        INSERT INTO order_items(order_id, provider_id, product_id, quantity, unit_price)
-        VALUES (${order.id}::uuid, ${live.provider_id}::uuid, ${live.id}::uuid, ${input.quantity}, ${live.price})
-        RETURNING id`;
       const shop = await tx.providers.findUniqueOrThrow({
-        where: { id: live.provider_id }, select: { name: true, service_profiles: { select: { opening_hours: true } } },
+        where: { id: live.provider_id }, select: { name: true, opening_hours: true },
       });
-      const hours = shopHours(shop.service_profiles?.opening_hours);
+      const hours = shopHours(shop.opening_hours);
       const cod = input.paymentMethod === 'cod';
       // Nothing for the shop to confirm until an online payment arrives.
       const expires = cod ? holdUntil(group.created_at, hours) : new Date(group.created_at.getTime() + 24 * 60 * 60 * 1000);
-      await tx.stock_reservations.create({
-        data: { order_item_id: line.id, product_id: live.id, quantity: input.quantity, expires_at: expires },
-      });
+      await tx.$executeRaw`
+        INSERT INTO order_items(order_id, provider_id, product_id, quantity, unit_price, hold_expires_at)
+        VALUES (${order.id}::uuid, ${live.provider_id}::uuid, ${live.id}::uuid, ${input.quantity}, ${live.price}, ${expires})`;
       const totalBig = live.price * BigInt(input.quantity);
       const payment = await tx.payments.create({
         data: {
@@ -328,16 +319,13 @@ export class AiWorkflowService {
   async previewBundle(input: PreviewBundleInput) {
     const prod = await this.db.products.findUnique({
       where: { id: input.productId },
-      include: {
-        inventories: true,
-        seller_profiles: { include: { providers: { include: { service_profiles: true } } } },
-      },
+      include: { providers: true },
     });
     if (!prod || prod.status !== 'published' || prod.price === null) {
       throw new ConflictException('Linh kiện chưa mở bán hoặc chưa có giá');
     }
-    const provider = prod.seller_profiles.providers;
-    if (provider.status !== 'verified' || !provider.service_profiles) {
+    const provider = prod.providers;
+    if (provider.status !== 'verified' || !provider.is_service) {
       throw new ConflictException('Nhà bán linh kiện này chưa hỗ trợ dịch vụ lắp đặt tại chỗ');
     }
     const compat = await this.db.product_compatibility.findUnique({
@@ -346,17 +334,15 @@ export class AiWorkflowService {
     if (!compat || compat.status !== 'verified') {
       throw new ConflictException('Linh kiện chưa được xác minh tương thích với model thiết bị');
     }
-    const available = (prod.inventories?.on_hand ?? 0) - (prod.inventories?.reserved ?? 0);
+    const available = prod.on_hand - prod.reserved;
     if (input.quantity > available) {
       throw new ConflictException(`Số lượng yêu cầu vượt tồn kho hiện tại (${available})`);
     }
 
     const category = await this.db.categories.findUniqueOrThrow({ where: { id: prod.category_id } });
-    const model = await this.db.device_models.findUniqueOrThrow({
-      where: { id: input.deviceModelId }, include: { device_types: true },
-    });
+    const model = await this.db.device_models.findUniqueOrThrow({ where: { id: input.deviceModelId } });
     const rates = await serviceRates(this.db, {
-      providerId: provider.id, categories: [category.code], device: model.device_types.code,
+      providerId: provider.id, categories: [category.code], device: model.device_type,
     });
     const rate = rates[category.code]?.[0];
     if (!rate) throw new ConflictException('Cần yêu cầu báo giá lắp đặt cho thiết bị này.');

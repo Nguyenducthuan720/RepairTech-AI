@@ -114,7 +114,7 @@ export function RootCauseReportCard({
           <div className="flex flex-wrap gap-2">
             {latestResponse.sourceReferences.map(src => (
               <a
-                key={src.chunkId}
+                key={src.documentId}
                 href={src.sourceUrl}
                 target="_blank"
                 rel="noreferrer"

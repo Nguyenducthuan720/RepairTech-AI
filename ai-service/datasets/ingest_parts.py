@@ -121,17 +121,11 @@ def publish_modern_demo(c, items):
     c.execute("SELECT set_config('app.actor_id',%s,true)", (REVIEWER,))
     inserted = 0
     for sku, cat, brand, name, desc, price, img, spec in items:
-        c.execute("INSERT INTO brands(name) VALUES(%s) ON CONFLICT DO NOTHING", (brand,))
-        row = c.execute("""INSERT INTO products
-            (provider_id,category_id,brand_id,sku,name,description,price,image_url,warranty_months,status,reviewed_at,reviewed_by)
-            SELECT %s,c.id,b.id,%s,%s,%s,%s,%s,12,'published',now(),%s FROM categories c,brands b
-            WHERE c.code=%s AND b.name=%s ON CONFLICT(provider_id,sku) DO NOTHING RETURNING id""",
-            (DEMO,sku,name,'[DEMO • Giá giả lập] '+desc,price,img,REVIEWER,cat,brand)).fetchone()
-        if row:
-            c.execute("""INSERT INTO product_specifications(product_id,name,value)
-                SELECT %s,key,value FROM jsonb_each_text(%s::jsonb)""", (row[0],spec))
-            c.execute("UPDATE inventories SET on_hand=15 WHERE product_id=%s", (row[0],))
-            inserted += 1
+        inserted += c.execute("""INSERT INTO products
+            (provider_id,category_id,brand,sku,name,description,price,image_url,specifications,on_hand,warranty_months,status,reviewed_at,reviewed_by)
+            SELECT %s,id,%s,%s,%s,%s,%s,%s,%s::jsonb,15,12,'published',now(),%s FROM categories
+            WHERE code=%s ON CONFLICT(provider_id,sku) DO NOTHING""",
+            (DEMO,brand,sku,name,'[DEMO • Giá giả lập] '+desc,price,img,spec,REVIEWER,cat)).rowcount
     return {"inserted": inserted}
 
 
@@ -195,34 +189,26 @@ def read_rows():
 
 
 def ingest_parts(conn, rows):
-    conn.execute("""INSERT INTO providers(id, name, city, address_line, is_demo)
-        VALUES (%s, 'RepairTech • Kho mẫu Kaggle', 'Demo', 'Dữ liệu kiểm thử', true)
+    conn.execute("""INSERT INTO providers(id, name, city, address_line, is_demo, is_seller)
+        VALUES (%s, 'RepairTech • Kho mẫu Kaggle', 'Demo', 'Dữ liệu kiểm thử', true, true)
         ON CONFLICT (id) DO NOTHING""", (DEMO,))
     if not conn.execute("SELECT 1 FROM providers WHERE id=%s AND is_demo AND status='pending' FOR UPDATE",
                         (DEMO,)).fetchone():
         raise ValueError("Refusing to modify a live provider")
-    conn.execute("INSERT INTO seller_profiles(provider_id) VALUES (%s) ON CONFLICT DO NOTHING", (DEMO,))
     conn.execute("""CREATE TEMP TABLE part_stage(sku text PRIMARY KEY, category text, brand text,
         name text, description text, price bigint, image text, specs jsonb) ON COMMIT DROP""")
     with conn.cursor().copy("COPY part_stage FROM STDIN") as copy:
         for row in with_local_images(rows):
             copy.write_row(row)
-    conn.execute("INSERT INTO brands(name) SELECT DISTINCT brand FROM part_stage ON CONFLICT DO NOTHING")
     result = conn.execute("""
-        WITH added AS (
-            INSERT INTO products(provider_id, category_id, brand_id, sku, name, description, price, image_url)
-            SELECT %s, c.id, b.id, s.sku, s.name, '[DEMO • Giá giả lập] ' || s.description, s.price, s.image
-            FROM part_stage s JOIN categories c ON c.code=s.category JOIN brands b ON b.name=s.brand
-            ON CONFLICT (provider_id, sku) DO NOTHING RETURNING id, sku
-        ), specs AS (
-            INSERT INTO product_specifications(product_id,name,value)
-            SELECT a.id, x.key, x.value FROM added a JOIN part_stage s USING(sku)
-            CROSS JOIN LATERAL jsonb_each_text(s.specs) x RETURNING product_id
-        ) SELECT count(*) FROM added""", (DEMO,)).fetchone()[0]
+        INSERT INTO products(provider_id, category_id, brand, sku, name, description, price, image_url, specifications)
+        SELECT %s, c.id, s.brand, s.sku, s.name, '[DEMO • Giá giả lập] ' || s.description, s.price, s.image, s.specs
+        FROM part_stage s JOIN categories c ON c.code=s.category
+        ON CONFLICT (provider_id, sku) DO NOTHING""", (DEMO,)).rowcount
     count = conn.execute("""SELECT count(*) FROM products p JOIN part_stage s USING(sku)
-        JOIN inventories i ON p.id=i.product_id WHERE p.provider_id=%s""", (DEMO,)).fetchone()[0]
+        WHERE p.provider_id=%s""", (DEMO,)).fetchone()[0]
     if count != len(rows):
-        raise ValueError("Category or inventory missing, rolling back")
+        raise ValueError("Category missing, rolling back")
     return dict(loaded=count, inserted=result, source_images=sum(r[6].startswith("https://") for r in rows))
 
 

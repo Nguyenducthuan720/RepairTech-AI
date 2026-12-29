@@ -1,9 +1,9 @@
-import type { Category, DiagnosticDraft, PageRoute, Product } from '@/types/domain'
-import { AskHero } from '@/components/home/AskHero'
+import type { Category, PageRoute, Product } from '@/types/domain'
+import { ShopHero } from '@/components/home/ShopHero'
 import { FeaturedPartsSection } from '@/components/home/FeaturedPartsSection'
 import { BuildBand, LaptopParts, RepairSteps } from '@/components/home/HomeSections'
 
-export function HomePage({ categories, featured, totalProducts, onNavigate, onSelectProduct, onQuickAdd, onBrowseCategory, onBuild, onAsk }: {
+export function HomePage({ categories, featured, totalProducts, onNavigate, onSelectProduct, onQuickAdd, onBrowseCategory, onBuild, onLookup }: {
   categories: Category[]
   featured: Product[]
   totalProducts: number
@@ -12,14 +12,14 @@ export function HomePage({ categories, featured, totalProducts, onNavigate, onSe
   onQuickAdd: (product: Product) => void
   onBrowseCategory: (categoryCode: string) => void
   onBuild: (purpose: string, budget: number) => void
-  onAsk: (draft: DiagnosticDraft) => void
+  onLookup: (phone: string) => void
 }) {
-  return <>
-    <AskHero categories={categories} onAsk={onAsk} onBrowse={onBrowseCategory} />
-    <LaptopParts categories={categories} onBrowse={onBrowseCategory} />
+  return <div className="pb-14 sm:pb-16">
+    <ShopHero categories={categories} onNavigate={onNavigate} onBrowse={onBrowseCategory} onLookup={onLookup} />
     <FeaturedPartsSection products={featured} total={totalProducts} onSelectProduct={onSelectProduct}
       onQuickAdd={onQuickAdd} onViewAll={() => onNavigate('store')} />
-    <BuildBand onBuild={onBuild} />
+    <LaptopParts categories={categories} onBrowse={onBrowseCategory} />
     <RepairSteps onNavigate={onNavigate} />
-  </>
+    <BuildBand onBuild={onBuild} />
+  </div>
 }

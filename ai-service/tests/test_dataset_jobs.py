@@ -9,9 +9,21 @@ from psycopg.conninfo import conninfo_to_dict
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "datasets"))
 from project_db import owner_dsn, project_connection
 from ingest_parts import preview_url, sample_price
+from prepare_pc_parts import process_storage
 
 
 class DatasetJobTests(unittest.TestCase):
+    def test_drive_capacity_comes_from_the_name(self):
+        for name, space, expected in [
+            ("Inland 1TB TD510 NVME 1 TB M.2-2280 Solid State Drive (1TB TD510 NVME)", "2000", "1000 GB"),
+            ("Acer SA100 1.92 TB 2.5\" Solid State Drive (BL.9BWWA.105)", "1000", "1920 GB"),
+            ("Seagate Exos X16 12 TB 3.5\" 7200 RPM Internal Hard Drive (ST12000NM001G)", "1000", "12000 GB"),
+            ("Unnamed Solid State Drive", "500", "500 GB")]:
+            with self.subTest(name=name):
+                part = process_storage({"name": name, "space": space, "type": "NVME"})
+                self.assertIn({"name": "Capacity", "value": expected}, part["specifications"])
+                self.assertIn(expected, part["description"])
+
     def test_refuses_foreign_cluster_settings_before_connecting(self):
         for key, value in [("POSTGRES_PORT", "5432"), ("POSTGRES_DB", "postgres"),
                            ("POSTGRES_HOST", "localhost"), ("POSTGRES_USER", "postgres"),

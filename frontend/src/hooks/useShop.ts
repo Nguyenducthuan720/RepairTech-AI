@@ -57,7 +57,8 @@ export function useShop() {
       call<Cart>('cart').catch(() => undefined),
       call<NonNullable<Profile['stores']>>('providers/mine').catch(() => []),
     ])
-    const stores = memberships.filter(m => m.status === 'verified' && ['owner', 'manager'].includes(m.memberRole))
+    // A technician who holds no other position works from the assigned visits, not the shop's counter.
+    const stores = memberships.filter(m => m.status === 'verified' && !(m.memberRole === 'staff' && m.isTechnician))
     const loaded: Profile = { ...user, stores }
     setProfile(loaded)
     setCart(current)

@@ -23,68 +23,34 @@ PREPARED_DIR = Path(__file__).resolve().parent / "raw" / "prepared"
 def ingest_taxonomy(conn: psycopg.Connection, taxonomy_path: Path) -> dict:
     data = json.loads(taxonomy_path.read_text(encoding="utf-8"))
     source_ref = data["source_ref"]
-    cat_ids: dict[str, str] = {}
-    for name in data["fault_categories"]:
-        row = conn.execute(
-            """
-            INSERT INTO fault_categories(name) VALUES (%s)
-            ON CONFLICT (name) DO NOTHING
-            RETURNING id::text
-            """,
-            (name,),
-        ).fetchone()
-        cat_ids[name] = (row or conn.execute(
-            "SELECT id::text FROM fault_categories WHERE name=%s", (name,)
-        ).fetchone())[0]
-
-    part_cats = {
-        r[0]: r[1]
-        for r in conn.execute("SELECT code, id::text FROM categories").fetchall()
-    }
-    fault_count = 0
+    part_codes = {r[0] for r in conn.execute("SELECT code FROM categories")}
     mapping_count = 0
     for f in data["faults"]:
-        row = conn.execute(
+        parts = {code: source_ref for code in f["part_categories"] if code in part_codes}
+        # Links an admin has edited win over the taxonomy file.
+        conn.execute(
             """
-            INSERT INTO faults(fault_category_id, code, name)
-            VALUES (%s::uuid, %s, %s)
-            ON CONFLICT (code) DO NOTHING
-            RETURNING id::text
+            INSERT INTO faults(category, code, name, parts) VALUES (%s, %s, %s, %s::jsonb)
+            ON CONFLICT (code) DO UPDATE SET parts = EXCLUDED.parts || faults.parts
             """,
-            (cat_ids[f["category"]], f["code"], f["name"]),
-        ).fetchone()
-        fault_id = (row or conn.execute(
-            "SELECT id::text FROM faults WHERE code=%s", (f["code"],)
-        ).fetchone())[0]
-        fault_count += 1
-        for pcode in f["part_categories"]:
-            if pcode in part_cats:
-                conn.execute(
-                    """
-                    INSERT INTO fault_part_mappings(fault_id, category_id, source_ref)
-                    VALUES (%s::uuid, %s::uuid, %s)
-                    ON CONFLICT (fault_id, category_id) DO NOTHING
-                    """,
-                    (fault_id, part_cats[pcode], source_ref),
-                )
-                mapping_count += 1
-    return {"fault_categories": len(cat_ids), "faults": fault_count, "fault_part_mappings": mapping_count}
+            (f["category"], f["code"], f["name"], json.dumps(parts, ensure_ascii=False)),
+        )
+        mapping_count += len(parts)
+    return {"faults": len(data["faults"]), "part_links": mapping_count}
 
 
 def ingest_draft_knowledge(conn: psycopg.Connection, jsonl_path: Path, limit: int | None = None) -> dict:
     inserted_docs = 0
-    inserted_chunks = 0
     with open(jsonl_path, encoding="utf-8") as f:
         for idx, line in enumerate(f):
             if limit is not None and idx >= limit:
                 break
             doc = json.loads(line)
-            row = conn.execute(
+            inserted_docs += conn.execute(
                 """
-                INSERT INTO knowledge_documents(code, title, version, source_url, metadata, is_demo, status)
-                VALUES (%s, %s, %s, %s, %s::jsonb, false, 'draft')
+                INSERT INTO knowledge_documents(code, title, version, source_url, metadata, is_demo, status, content)
+                VALUES (%s, %s, %s, %s, %s::jsonb, false, 'draft', %s)
                 ON CONFLICT (code, version) DO NOTHING
-                RETURNING id::text
                 """,
                 (
                     doc["code"],
@@ -92,26 +58,13 @@ def ingest_draft_knowledge(conn: psycopg.Connection, jsonl_path: Path, limit: in
                     doc["version"],
                     doc["source_url"],
                     json.dumps(doc["metadata"], ensure_ascii=False),
+                    "\n\n".join(doc["chunks"]),
                 ),
-            ).fetchone()
-            if not row:
-                continue
-            doc_id = row[0]
-            inserted_docs += 1
-            for chunk_no, content in enumerate(doc["chunks"]):
-                conn.execute(
-                    """
-                    INSERT INTO knowledge_chunks(doc_id, chunk_no, content)
-                    VALUES (%s::uuid, %s, %s)
-                    ON CONFLICT (doc_id, chunk_no) DO NOTHING
-                    """,
-                    (doc_id, chunk_no, content),
-                )
-                inserted_chunks += 1
-    return {"inserted_draft_docs": inserted_docs, "inserted_chunks": inserted_chunks}
+            ).rowcount
+    return {"inserted_draft_docs": inserted_docs}
 
 
-def embed_approved_chunks(conn: psycopg.Connection, batch_size: int = 20, limit: int = 200) -> dict:
+def embed_approved_documents(conn: psycopg.Connection, batch_size: int = 20, limit: int = 200) -> dict:
     from google import genai
     from google.genai import types
 
@@ -126,12 +79,11 @@ def embed_approved_chunks(conn: psycopg.Connection, batch_size: int = 20, limit:
 
     rows = conn.execute(
         """
-        SELECT k.id::text, k.content
-        FROM knowledge_chunks k
-        JOIN knowledge_documents d ON d.id = k.doc_id
-        WHERE d.status = 'approved' AND NOT d.is_demo
-          AND (k.embedding IS NULL OR k.embedding_model IS DISTINCT FROM %s)
-        ORDER BY k.id
+        SELECT id::text, content
+        FROM knowledge_documents
+        WHERE status = 'approved' AND NOT is_demo
+          AND (embedding IS NULL OR embedding_model IS DISTINCT FROM %s)
+        ORDER BY id
         LIMIT %s
         """,
         (model, limit),
@@ -142,20 +94,20 @@ def embed_approved_chunks(conn: psycopg.Connection, batch_size: int = 20, limit:
         for i in range(0, len(rows), batch_size):
             batch = rows[i : i + batch_size]
             res = client.models.embed_content(model=model, contents=[r[1] for r in batch])
-            for (chunk_id, _), emb in zip(batch, res.embeddings, strict=True):
+            for (doc_id, _), emb in zip(batch, res.embeddings, strict=True):
                 values = list(emb.values)
                 if has_vector:
                     conn.execute(
-                        "UPDATE knowledge_chunks SET embedding = %s::vector, embedding_model = %s WHERE id = %s::uuid",
-                        (json.dumps(values, allow_nan=False), model, chunk_id),
+                        "UPDATE knowledge_documents SET embedding = %s::vector, embedding_model = %s WHERE id = %s::uuid",
+                        (json.dumps(values, allow_nan=False), model, doc_id),
                     )
                 else:
                     conn.execute(
-                        "UPDATE knowledge_chunks SET embedding = %s::real[], embedding_model = %s WHERE id = %s::uuid",
-                        (values, model, chunk_id),
+                        "UPDATE knowledge_documents SET embedding = %s::real[], embedding_model = %s WHERE id = %s::uuid",
+                        (values, model, doc_id),
                     )
                 embedded += 1
-    return {"embedded_chunks": embedded, "embedding_model": model, "pgvector": has_vector}
+    return {"embedded_documents": embedded, "embedding_model": model, "pgvector": has_vector}
 
 
 def main() -> None:
@@ -176,7 +128,7 @@ def main() -> None:
         if args.reviewed_vi:
             result["new_vi_cards"] = publish_cards(conn)
         if args.embed:
-            result["embeddings"] = embed_approved_chunks(conn, limit=args.limit)
+            result["embeddings"] = embed_approved_documents(conn, limit=args.limit)
         conn.commit()
     print(json.dumps(result, ensure_ascii=False, indent=2))
 

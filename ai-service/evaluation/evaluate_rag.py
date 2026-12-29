@@ -376,9 +376,7 @@ def diagnostic_report(mode):
     with project_connection() as db:
         db.execute("SET TRANSACTION READ ONLY")
         faults = [dict(code=code, name=name, part_categories=parts) for code, name, parts in db.execute("""
-            SELECT f.code,f.name,coalesce(array_agg(c.code ORDER BY c.code) FILTER (WHERE c.code IS NOT NULL),'{}')
-            FROM faults f LEFT JOIN fault_part_mappings m ON f.id=m.fault_id
-            LEFT JOIN categories c ON c.id=m.category_id GROUP BY f.code,f.name ORDER BY f.code""")]
+            SELECT code,name,ARRAY(SELECT jsonb_object_keys(parts) ORDER BY 1) FROM faults ORDER BY code""")]
     allowed = {f["code"] for f in faults}
     if any(labels - allowed - ACTIONS for _, _, _, labels in cases()):
         raise ValueError("Draft label absent from fault taxonomy")

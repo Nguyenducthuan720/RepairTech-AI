@@ -3,7 +3,7 @@ import { PrismaService } from '../../prisma/prisma.module';
 import { asMoney, assertProviderMember, mapDbError, Tx, withActor } from '../../middleware/transaction.helper';
 import { InventoryGateway } from '../platform/inventory.gateway';
 import { NotificationsService } from '../notifications/notifications.module';
-import { checkoutSummary, lockSubject, confirmHeld } from './settlement';
+import { checkoutSummary, lockSubject, confirmHeld, RETURN_DAYS, returnWindows } from './settlement';
 import { cancelPending } from './orders.service';
 
 export type OrderStatus =
@@ -24,12 +24,9 @@ const SELLER_TRANSITIONS: Record<string, OrderStatus[]> = {
   processing: ['shipping'],
   shipping: ['delivered', 'delivery_failed'],
   delivery_failed: ['shipping', 'cancelled'],
-  // A delivered order closes when the customer confirms it, or by itself after RETURN_DAYS (BR-042).
+  // Delivered goes straight on to completed (BR-042).
   return_requested: ['returned', 'completed'],
 };
-
-// Days a customer has to confirm or return a delivered order before it closes by itself.
-export const RETURN_DAYS = 7;
 
 export async function issueOrderWarranties(tx: Tx, orderId: string, customerId: string) {
   const items = await tx.order_items.findMany({
@@ -51,6 +48,15 @@ export async function issueOrderWarranties(tx: Tx, orderId: string, customerId: 
       },
     });
   }
+}
+
+/** Closes an order the customer has received, with no confirmation from them (BR-042). */
+export async function completeDelivery(tx: Tx, notifications: NotificationsService, order: { id: string; customer_id: string }) {
+  await tx.orders.update({ where: { id: order.id }, data: { status: 'completed' } });
+  await issueOrderWarranties(tx, order.id, order.customer_id);
+  await notifications.notify(order.customer_id, 'order_completed',
+    `Đơn hàng ${order.id.slice(0, 8)} đã giao thành công và hoàn tất. Phiếu bảo hành đã được cấp (nếu có). `
+    + `Nếu chưa nhận được hàng hoặc hàng có lỗi, hãy mở đơn để trả hàng trong ${RETURN_DAYS} ngày hoặc gửi khiếu nại.`, order.id, tx);
 }
 
 @Injectable()
@@ -132,15 +138,13 @@ export class SellerOrdersService {
       await lockSubject(tx, target.checkout_group_id);
       const order = await tx.orders.findUnique({
         where: { id: orderId },
-        include: { order_items: { include: { stock_reservations: true } } },
+        include: { order_items: true },
       });
       if (!order) throw new NotFoundException('Không tìm thấy đơn hàng');
       await assertProviderMember(tx, order.provider_id, userId, ['owner', 'manager', 'staff']);
       const allowed = SELLER_TRANSITIONS[order.status] ?? [];
       if (!allowed.includes(nextStatus)) {
-        throw new ConflictException(order.status === 'delivered'
-          ? `Đơn đã giao chờ khách xác nhận, hoặc tự hoàn tất sau ${RETURN_DAYS} ngày khi đã thu đủ tiền`
-          : `Đơn đang ở trạng thái "${STATUS_TEXT[order.status as OrderStatus]}", không chuyển sang "${STATUS_TEXT[nextStatus]}" được`);
+        throw new ConflictException(`Đơn đang ở trạng thái "${STATUS_TEXT[order.status as OrderStatus]}", không chuyển sang "${STATUS_TEXT[nextStatus]}" được`);
       }
       const refusing = order.status === 'return_requested' && nextStatus === 'completed';
       if (refusing && !reason?.trim()) throw new BadRequestException('Cần ghi lý do từ chối trả hàng để báo cho khách');
@@ -156,27 +160,21 @@ export class SellerOrdersService {
         inventoryTouched = true;
         // Restock items that were already consumed upon confirmation.
         for (const item of order.order_items) {
-          if (item.stock_reservations?.status === 'consumed') {
-            await tx.inventories.update({
-              where: { product_id: item.product_id },
-              data: { on_hand: { increment: item.quantity } },
+          if (item.hold_status === 'consumed') {
+            await tx.products.update({
+              where: { id: item.product_id }, data: { on_hand: { increment: item.quantity } },
             });
-            await tx.stock_movements.create({
-              data: {
-                product_id: item.product_id,
-                reservation_id: item.stock_reservations.id,
-                delta_on_hand: item.quantity,
-                delta_reserved: 0,
-                reason: 'order_cancelled_restock',
-              },
-            });
-            inventoryTouched = true;
           }
         }
       } else {
         await tx.orders.update({ where: { id: orderId }, data: { status: nextStatus } });
-        if (nextStatus === 'completed') {
-          await issueOrderWarranties(tx, orderId, order.customer_id);
+        if (nextStatus === 'delivered') {
+          await completeDelivery(tx, this.notifications, order);
+          return;
+        }
+        if (nextStatus === 'returned') {
+          const now = new Date();
+          await tx.warranties.updateMany({ where: { order_items: { order_id: orderId }, ends_at: { gt: now } }, data: { ends_at: now } });
         }
       }
       await this.notifications.notify(
@@ -200,30 +198,15 @@ export class SellerOrdersService {
     return tx.orders.findUniqueOrThrow({ where: { id: orderId } });
   }
 
-  async customerConfirmDelivery(customerId: string, orderId: string) {
-    return withActor(this.db, customerId, async tx => {
-      const order = await this.lockOwnOrder(tx, customerId, orderId);
-      if (order.status !== 'delivered') {
-        throw new ConflictException('Chỉ có thể xác nhận hoàn tất khi đơn đã giao');
-      }
-      await tx.orders.update({ where: { id: orderId }, data: { status: 'completed' } });
-      await issueOrderWarranties(tx, orderId, customerId);
-      await this.notifications.notify(
-        customerId, 'order_completed',
-        `Đơn hàng ${orderId.slice(0, 8)} đã hoàn tất và cấp phiếu bảo hành điện tử (nếu có).`,
-        orderId, tx,
-      );
-      await this.notifications.notifyShop(order.provider_id, 'order_completed',
-        `Khách đã xác nhận nhận đơn #${orderId.slice(0, 8).toUpperCase()}.`, orderId, tx);
-      return { id: orderId, status: 'completed' };
-    });
-  }
-
   async customerRequestReturn(customerId: string, orderId: string, reason?: string) {
     return withActor(this.db, customerId, async tx => {
       const order = await this.lockOwnOrder(tx, customerId, orderId);
-      if (order.status !== 'delivered') {
-        throw new ConflictException('Chỉ có thể yêu cầu đổi trả khi đơn đã giao');
+      const until = (await returnWindows(tx, [orderId])).get(orderId);
+      if (order.status !== 'completed' || !until || until <= new Date()) {
+        throw new ConflictException(`Chỉ yêu cầu trả hàng được một lần, trong ${RETURN_DAYS} ngày sau khi đơn được giao. Sau đó hãy dùng phiếu bảo hành hoặc gửi khiếu nại.`);
+      }
+      if (await tx.claims.count({ where: { kind: 'warranty', status: { in: ['pending', 'accepted', 'ready'] }, warranties: { order_items: { order_id: orderId } } } })) {
+        throw new ConflictException('Đơn đang có yêu cầu bảo hành chưa xử lý xong nên chưa trả hàng được');
       }
       await tx.orders.update({ where: { id: orderId }, data: { status: 'return_requested' } });
       await this.notifications.notifyShop(order.provider_id, 'return_requested',

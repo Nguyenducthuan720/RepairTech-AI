@@ -127,7 +127,6 @@ function OrderActions({ repair, request, busy, run }: {
     const mine = request?.quotations.filter(q => q.providerId === repair.providerId) ?? []
     const official = mine.find(q => q.kind === 'official' && q.status === 'sent')
     const agreed = mine.find(q => q.status === 'accepted')
-    const fee = agreed?.items.filter(i => i.kind === 'fee').reduce((sum, i) => sum + i.subtotal, 0) ?? 0
     const quote = official ?? agreed
     return <div className="space-y-4">
       {!official && <p>Cửa hàng giữ nguyên giá đã thống nhất.</p>}
@@ -135,7 +134,7 @@ function OrderActions({ repair, request, busy, run }: {
       <Button className="h-12 text-base" disabled={busy}
         onClick={() => run(() => repairApi.decideOfficial(repair.id, true, official?.id), 'Đã duyệt báo giá. Cửa hàng sẽ bắt đầu sửa.')}>Đồng ý sửa</Button>
       <ConfirmAction label="Không sửa nữa" confirmLabel="Xác nhận không sửa" busy={busy}
-        question={fee ? `Dừng tại đây? Bạn chỉ trả phí kiểm tra ${money(fee)} đã báo trước.` : 'Dừng tại đây? Báo giá ban đầu không có phí kiểm tra.'}
+        question="Dừng tại đây? Bạn nhận lại máy và được miễn phí kiểm tra."
         onConfirm={() => void run(() => repairApi.decideOfficial(repair.id, false), 'Đã ghi nhận bạn không sửa.')}/>
     </div>
   }

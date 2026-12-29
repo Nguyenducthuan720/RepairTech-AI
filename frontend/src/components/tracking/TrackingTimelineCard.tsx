@@ -1,6 +1,8 @@
 import { Check, ChevronDown, MapPin, Store, Wallet, Wrench } from 'lucide-react'
 import { money, paymentsApi, type Dispute, type Order, type PaymentMethod } from '@/lib/shop-api'
-import type { RepairOrderSummary, RepairRequestSummary } from '@/types/domain'
+import type { RepairOrderSummary, RepairRequestSummary, WarrantyItem } from '@/types/domain'
+import { REPAIR_FLOW } from '@/lib/repair-flow'
+import { showDay } from '@/lib/warranty'
 import { Button } from '@/components/ui/button'
 import { PartImage } from '@/components/ui/PartImage'
 import { OrderProblem } from './OrderProblem'
@@ -62,14 +64,14 @@ function Progress({ steps, current, finished }: { steps: string[]; current: numb
   )
 }
 
-export function TrackingTimelineCard({ order, disputes, expanded, onToggle, busy, onAction, run }: {
+export function TrackingTimelineCard({ order, disputes, expanded, onToggle, busy, onCancel, run }: {
   disputes: Dispute[]
   run: RunAction
   order: Order
   expanded: boolean
   onToggle: () => void
   busy: boolean
-  onAction: (action: 'cancel' | 'receive') => void
+  onCancel: () => void
 }) {
   const stage = ['pending','confirmed','processing','shipping','delivered','completed'].indexOf(order.status)
   const progress = stage < 0 ? -1 : [-1,0,1,1,2,3,3][stage+1]
@@ -139,31 +141,30 @@ export function TrackingTimelineCard({ order, disputes, expanded, onToggle, busy
       </div>
       <footer className="flex flex-wrap gap-3 mt-5 sm:justify-end">
         {order.status === 'pending' && <Button className="h-12 text-base text-error hover:bg-rose-50 hover:text-error" variant="ghost" disabled={busy}
-          onClick={() => onAction('cancel')}>Hủy đơn</Button>}
+          onClick={onCancel}>Hủy đơn</Button>}
         <Button className="flex-1 sm:flex-none h-12 text-base" variant="outline" aria-expanded={expanded} onClick={onToggle}>
           {expanded ? 'Thu gọn' : 'Xem chi tiết'}<ChevronDown size={19} className={expanded ? 'rotate-180' : ''}/>
         </Button>
-        {order.status === 'delivered' && <Button className="h-12 text-base w-full sm:w-auto" disabled={busy}
-          onClick={() => onAction('receive')}>Xác nhận đã nhận hàng</Button>}
       </footer>
-      {order.status === 'delivered' && <p className="mt-4 text-on-surface-variant">Kiểm tra hàng rồi xác nhận, hoặc mở chi tiết để trả hàng trong 7 ngày. Sau đó đơn tự hoàn tất.</p>}
+      {order.returnUntil && <p className="mt-4 text-on-surface-variant">Đơn đã giao và tự hoàn tất. Nếu hàng có vấn đề, mở chi tiết để trả hàng trước {date(order.returnUntil)}.</p>}
       {order.status === 'return_requested' && <p className="mt-4 text-on-surface-variant">Cửa hàng đã nhận yêu cầu và sẽ liên hệ bạn để lấy lại hàng.</p>}
       {expanded && <OrderProblem target={{ orderId: order.id }} disputes={disputes} busy={busy} run={run}
-        canReturn={order.status === 'delivered'} canDispute={!['pending','cancelled'].includes(order.status)}/>}
+        canReturn={Boolean(order.returnUntil)} canDispute={!['pending','cancelled'].includes(order.status)}/>}
     </article>
   )
 }
 
-export function RepairTimeline({ repair, request, latest = true, disputes, busy, run }: {
+export function RepairTimeline({ repair, request, latest = true, warranty, hasPhone, onOpenWarranty, disputes, busy, run }: {
   disputes: Dispute[]
+  warranty?: WarrantyItem
+  hasPhone: boolean
+  onOpenWarranty: () => void
   /** False for an earlier cancelled visit of a request that was booked again. */
   latest?: boolean
   repair?: RepairOrderSummary; request?: RepairRequestSummary; busy: boolean; run: RunAction
 }) {
   const entry = repair || request
   if (!entry) return null
-  const phases = [['open','requested','submitted','accepted','scheduled'],['inspecting','quoted','awaiting_approval'],
-    ['repairing','awaiting_additional_approval','testing'], ['awaiting_acceptance','awaiting_settlement','completed']]
   return <article className="shop-sheet">
     <div className="flex flex-wrap justify-between gap-4">
       <div>
@@ -174,8 +175,8 @@ export function RepairTimeline({ repair, request, latest = true, disputes, busy,
       <div><Status value={entry.status} label={repairLabels[entry.status] || entry.status}/></div>
     </div>
     <p className="mt-2 text-on-surface-variant">{request?.city && request.city + ' · '}{date(entry.createdAt)}</p>
-    <Progress steps={['Tiếp nhận','Kiểm tra và báo giá','Sửa chữa','Bàn giao']}
-      current={phases.findIndex(group => group.includes(entry.status))} finished={entry.status === 'completed'}/>
+    <Progress steps={REPAIR_FLOW.map(s => s.name)}
+      current={REPAIR_FLOW.findIndex(s => s.statuses.includes(entry.status))} finished={entry.status === 'completed'}/>
     <div className="border-t border-slate-200 mt-5 pt-4 space-y-3">
       {request && <p>{request.symptoms}</p>}
       {repair?.startAt && <p><strong>Lịch hẹn</strong> · {date(repair.startAt)}</p>}
@@ -183,6 +184,10 @@ export function RepairTimeline({ repair, request, latest = true, disputes, busy,
       {repair?.testResult && <p><strong>Kết quả chạy thử</strong> · {repair.testResult}</p>}
       {repair?.items.map(i => <p key={i.id} className="flex justify-between gap-3"><span>{i.description} × {i.quantity}</span><strong>{money(i.subtotal)}</strong></p>)}
       {!!repair?.items.length && <p className="text-right text-lg font-semibold">Tổng chi phí <span className="text-primary ml-2">{money(repair.total)}</span></p>}
+      {warranty && <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-secondary-container text-on-secondary-container p-4">
+        <p>Phiếu bảo hành <strong>{warranty.code}</strong>, đến {showDay(warranty.endsAt)}. {hasPhone ? 'Tra cứu được bằng số điện thoại trong hồ sơ.' : 'Thêm số điện thoại vào hồ sơ để tra cứu không cần đăng nhập.'}</p>
+        <button type="button" className="min-h-11 font-semibold underline underline-offset-4" onClick={onOpenWarranty}>Xem phiếu</button>
+      </div>}
       {repair?.status === 'completed' && <ReviewForm target={{ repairOrderId: repair.id }} review={repair.review} label="Đánh giá dịch vụ"/>}
       <RepairActions repair={repair} request={request} latest={latest} busy={busy} run={run}/>
       {repair && <OrderProblem target={{ repairOrderId: repair.id }} disputes={disputes} busy={busy} run={run}

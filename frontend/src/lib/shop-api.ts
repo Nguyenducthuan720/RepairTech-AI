@@ -1,4 +1,4 @@
-import type {
+import type { ChatAction, RepairGroup, RepairShop,
   AiMessageResponse, BookingSlot, Category, DeviceModel, PcBuildSuggestionResponse,
   Product, ProductCompatibility, ProductPage, QuoteItem, RepairOrderSummary, RepairRequestSummary,
   ServiceItem, ServiceTypeDef, WarrantyItem, Review,
@@ -23,6 +23,8 @@ export type Order = {
   id: string; seller: string; status: string; createdAt: string; expiresAt: string | null; total: number
   /** When a closed shop opens again, while it has yet to confirm this order. */
   shopOpensAt: string | null
+  /** The last moment to ask for a return, while that is still possible. */
+  returnUntil: string | null
   address: { recipient: string; phone: string; address: string }
   items: { id: string; productId: string; review: Review | null; name: string; quantity: number; price: number; sku: string; imageUrl?: string | null; categoryCode?: string }[]
 }
@@ -96,7 +98,7 @@ export const catalogApi = {
   productSpecs: (id: string) => call<{ name: string; value: string }[]>(`products/${id}/specifications`),
   productCompatibility: (id: string) => call<ProductCompatibility[]>(`products/${id}/compatibility`),
   categories: () => call<Category[]>('categories'),
-  brands: () => call<{ id: string; name: string }[]>('brands'),
+  brands: () => call<{ name: string }[]>('brands'),
   deviceModels: () => call<DeviceModel[]>('device-models'),
 }
 
@@ -106,6 +108,7 @@ export type InstallOffer = { available: false; reason: string } | {
 }
 
 export const servicesApi = {
+  shops: () => call<RepairShop[]>('providers?type=service'),
   installOffer: (productId: string, deviceModelId: string) =>
     call<InstallOffer>(`services/install-offer?productId=${productId}&deviceModelId=${deviceModelId}`),
   types: () => call<ServiceTypeDef[]>('services/types'),
@@ -117,8 +120,13 @@ export const servicesApi = {
     deviceModelId?: string
     deviceDescription: string
     city: string
+    contactPhone?: string
     notes?: string
-  }) => call<{ id: string; status: string; checklist: string[] }>('services/book', 'POST', payload),
+    serviceMode?: 'at_store' | 'on_site'
+    visitAddress?: string
+    position?: { latitude: number; longitude: number }
+    serialNumber?: string
+  }) => call<{ id: string; status: string; checklist: string[]; needsConsult: boolean }>('services/book', 'POST', payload),
   suggestPcBuild: (payload: {
     task?: string
     modernOnly?: boolean
@@ -163,6 +171,8 @@ export type UpgradeAdvice = {
 }
 
 export const aiApi = {
+  /** Works before signing in. */
+  help: (content: string) => call<{ matched: boolean; summary?: string; actions?: ChatAction[] }>('ai/help', 'POST', { content }),
   compareQuotes: (requestId: string) => call<QuoteComparison>(`ai/repair-requests/${requestId}/compare-quotations`, 'POST'),
   upgradeAdvice: (body: { deviceModelId: string; goal: string; budgetVnd?: number }) => call<UpgradeAdvice>('ai/upgrade-advisor', 'POST', body),
   createConversation: (payload: { deviceModelId?: string; deviceDescription?: string }) =>
@@ -226,7 +236,6 @@ export const trackingApi = {
   openDispute: (body: { orderId?: string; repairOrderId?: string; description: string }) => call('disputes', 'POST', body),
   orders: () => call<Order[]>('orders'),
   cancelOrder: (id: string) => call<Order>(`orders/${id}/cancel`, 'POST'),
-  confirmDelivery: (id: string) => call<Order>(`orders/${id}/confirm-delivery`, 'POST'),
   repairRequests: () => call<RepairRequestSummary[]>('repair-requests'),
   repairOrders: () => call<RepairOrderSummary[]>('repair-orders'),
   warranties: () => call<WarrantyItem[]>('warranties'),
@@ -236,7 +245,15 @@ export const trackingApi = {
 
 type QuoteTerms = { terms: string; warrantyTerms: string; durationMinutes: number; expiresAt: string; items: QuoteItem[] }
 
+export type IntakeResult = { requestId: string; ticket: string; waiting: number; queued: boolean; repairOrderId: string | null }
+
 export const repairApi = {
+  intake: (providerId: string, body: { fullName: string; phone: string; deviceDescription: string; symptoms: string; condition?: string; serialNumber?: string; customerGroup: RepairGroup }) =>
+    call<IntakeResult>(`providers/${providerId}/intakes`, 'POST', body),
+  receiveSlip: (providerId: string, requestId: string) => call(`providers/${providerId}/intakes/${requestId}/receive`, 'POST'),
+  closeSlip: (providerId: string, requestId: string) => call(`providers/${providerId}/intakes/${requestId}/close`, 'POST'),
+  counterDecision: (orderId: string, action: string, reason?: string) => call(`repair-orders/${orderId}/counter-decision`, 'POST', { action, reason }),
+  receiveDevice: (orderId: string, body: { condition?: string; serialNumber?: string }) => call(`repair-orders/${orderId}/start-inspection`, 'POST', body),
   cancelRequest: (id: string) => call(`repair-requests/${id}/cancel`, 'POST'),
   declineRequest: (id: string, providerId: string) => call(`repair-requests/${id}/recipients/respond`, 'POST', { providerId, status: 'declined' }),
   acceptQuote: (id: string) => call(`quotations/${id}/accept`, 'POST'),
@@ -319,14 +336,17 @@ export type WarrantyClaim = {
 export type ClaimAnswer = { status: 'accepted' | 'ready' | 'rejected' | 'resolved'; resolution: string; dueOn?: string; outcome?: string }
 export type IssuedWarranties = {
   counts: { all: number; active: number; expiring: number; expired: number }; total: number; page: number; pageSize: number
-  items: { id: string; code: string; subject: string; sku: string | null; terms: string; startsAt: string; endsAt: string
+  items: { id: string; code: string; subject: string; serialNumber: string | null; sku: string | null; terms: string; startsAt: string; endsAt: string
     active: boolean; customerName: string; customerPhone: string | null; claims: number }[]
 }
 export type LookupResult = { code: string; shop: { name: string; address: string } } & (
-  | { type: 'warranty'; subject: string; terms: string; startsAt: string; endsAt: string; active: boolean; claim: { status: string; dueOn: string | null } | null }
+  | { type: 'warranty'; kind: 'part' | 'repair'; subject: string; terms?: string; startsAt: string; endsAt: string; active: boolean; claim: { status: string; dueOn: string | null } | null }
   | { type: 'order'; status: string; createdAt: string; items: string[] }
   | { type: 'repair'; status: string; createdAt: string; subject: string })
-export const lookupApi = (code: string, phone: string) => call<LookupResult[]>('lookup', 'POST', { code, phone })
+/** `key` is a phone number, or the serial number or IMEI of the device. */
+export const lookupApi = (key: string, code?: string) =>
+  call<LookupResult[]>('lookup', 'POST', isPhone(key) ? { code, phone: key } : { serial: key })
+export const isPhone = (text: string) => /^\s*(0|\+84)[\d .-]{9,14}\s*$/.test(text) && text.replace(/\D/g, '').length <= 11
 export const favoritesApi = {
   list: () => call<Product[]>('favorites'),
   add: (id: string) => call('favorites/' + id, 'PUT'),
@@ -336,7 +356,8 @@ export const sellerApi = {
   warrantyClaims: () => call<WarrantyClaim[]>('warranty-requests'),
   answerClaim: (id: string, answer: ClaimAnswer) => call(`warranty-requests/${id}`, 'PATCH', answer),
   issuedWarranties: (providerId: string, params: URLSearchParams) => call<IssuedWarranties>(`providers/${providerId}/warranties?${params}`),
-  updateStore: (id: string, body: { name: string; city: string; addressLine: string; returnPolicy?: string; specialties?: string[]; openingHours?: OpeningHours }) =>
+  setSerial: (providerId: string, warrantyId: string, serialNumber: string) => call(`providers/${providerId}/warranties/${warrantyId}`, 'PATCH', { serialNumber }),
+  updateStore: (id: string, body: { hotline?: string; position?: { latitude: number; longitude: number }; name: string; city: string; addressLine: string; returnPolicy?: string; specialties?: string[]; openingHours?: OpeningHours }) =>
     call(`providers/${id}`, 'PATCH', body),
   members: (id: string) => call<StaffMember[]>(`providers/${id}/members`),
   removeMember: (id: string, userId: string) => call(`providers/${id}/members/${userId}`, 'DELETE'),
@@ -346,7 +367,7 @@ export const sellerApi = {
   addPrice: (id: string, body: PriceInput & { categoryId?: string; sourceRef: string }) => call(`providers/${id}/service-prices`, 'POST', body),
   updatePrice: (id: string, priceId: string, body: PriceInput) => call(`providers/${id}/service-prices/${priceId}`, 'PATCH', body),
   products: (providerId: string) => call<SellerProduct[]>(`seller/products?providerId=${providerId}`),
-  create: (body: ProductInput & { providerId: string; categoryId: string; brandId: string; sku: string; status: 'pending' }) =>
+  create: (body: ProductInput & { providerId: string; categoryId: string; brand: string; sku: string; status: 'pending' }) =>
     call<{ id: string }>('products', 'POST', body),
   update: (id: string, body: ProductInput) => call(`products/${id}`, 'PATCH', body),
   stock: (id: string, onHand: number) => call(`products/${id}/inventory`, 'PATCH', { onHand }),

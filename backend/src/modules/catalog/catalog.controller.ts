@@ -24,8 +24,6 @@ export class CatalogController {
   @Get('brands')
   brands() { return this.catalog.brands(); }
 
-  @Get('device-types')
-  deviceTypes() { return this.catalog.deviceTypes(); }
 
   @Get('products')
   list(@Query() query: CatalogQuery) { return this.catalog.list(query); }

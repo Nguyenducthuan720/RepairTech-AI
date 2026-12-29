@@ -4,8 +4,8 @@ import { adminApi, type AdminProvider, type AdminServicePrice } from '@/lib/admi
 import { ApiError, money } from '@/lib/shop-api'
 import { Button } from '@/components/ui/button'
 import {
-  AdminAlert, AdminPanel, AdminSectionHeader, EmptyState, FilterChips, formatDate, SkeletonRows, StatusBadge, partLabel,
-} from '@/pages/admin/components/AdminPrimitives'
+  Alert, Panel, SectionHeader, EmptyState, FilterChips, formatDate, SkeletonRows, StatusBadge, partLabel,
+} from '@/components/portal/Primitives'
 
 type StatusFilter = 'all' | 'verified' | 'pending' | 'suspended' | 'rejected'
 
@@ -82,15 +82,15 @@ export function ProvidersSection({ refreshKey, onGlobalRefresh }: { refreshKey: 
 
   return (
     <div className="space-y-6">
-      <AdminSectionHeader
+      <SectionHeader
         title="Cửa hàng & Bảng giá công"
         description="Xác minh đối tác bán linh kiện/sửa chữa và rà soát bảng giá công niêm yết tại từng khu vực."
       />
 
-      <AdminAlert kind="success" message={notice} />
-      <AdminAlert kind="error" message={err} />
+      <Alert kind="success" message={notice} />
+      <Alert kind="error" message={err} />
 
-      <AdminPanel
+      <Panel
         title={`Danh sách đơn vị cung cấp (${filtered.length}/${providers.length})`}
         toolbar={
           <>
@@ -122,8 +122,8 @@ export function ProvidersSection({ refreshKey, onGlobalRefresh }: { refreshKey: 
         ) : filtered.length === 0 ? (
           <EmptyState title="Không tìm thấy cửa hàng phù hợp" hint="Thử đổi bộ lọc trạng thái hoặc từ khóa khu vực." />
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm border-collapse">
+          <div className="relative overflow-x-auto">
+            <table className="admin-table w-full text-sm border-collapse">
               <thead>
                 <tr className="bg-surface-container-low text-left text-xs text-on-surface-variant border-b border-outline-variant">
                   <th className="py-2.5 px-5 font-semibold">Đơn vị / Địa chỉ</th>
@@ -148,19 +148,19 @@ export function ProvidersSection({ refreshKey, onGlobalRefresh }: { refreshKey: 
                         <p className="font-semibold text-on-surface">{p.name}</p>
                         <p className="text-xs text-on-surface-variant mt-0.5">{p.addressLine}</p>
                       </td>
-                      <td className="py-3 px-4 whitespace-nowrap font-medium text-on-surface">{p.city}</td>
-                      <td className="py-3 px-4">
+                      <td data-label="Khu vực" className="py-3 px-4 whitespace-nowrap font-medium text-on-surface">{p.city}</td>
+                      <td data-label="Loại hình" className="py-3 px-4">
                         <div className="flex flex-wrap gap-1 text-xs font-medium">
-                          {p.isSeller && <span className="px-2 py-0.5 rounded bg-surface-container text-on-surface">Bán linh kiện</span>}
+                          {p.isSeller && <span className="px-2 py-0.5 rounded whitespace-nowrap bg-surface-container text-on-surface">Bán linh kiện</span>}
                           {p.isServiceProvider && (
-                            <span className="px-2 py-0.5 rounded bg-surface-container text-primary">
+                            <span className="px-2 py-0.5 rounded whitespace-nowrap bg-surface-container text-primary">
                               Sửa chữa ({tariffCount} giá)
                             </span>
                           )}
                         </div>
                       </td>
-                      <td className="py-3 px-4"><StatusBadge status={p.status} /></td>
-                      <td className="py-3 px-4 text-xs text-on-surface-variant tabular-nums whitespace-nowrap">{formatDate(p.createdAt)}</td>
+                      <td data-label="Trạng thái" className="py-3 px-4"><StatusBadge status={p.status} /></td>
+                      <td data-label="Ngày tạo" className="py-3 px-4 text-xs text-on-surface-variant tabular-nums whitespace-nowrap">{formatDate(p.createdAt)}</td>
                       <td className="py-3 px-5 text-right whitespace-nowrap" onClick={e => e.stopPropagation()}>
                         <div className="inline-flex items-center gap-1.5">
                           {p.status !== 'verified' && (
@@ -187,11 +187,11 @@ export function ProvidersSection({ refreshKey, onGlobalRefresh }: { refreshKey: 
             </table>
           </div>
         )}
-      </AdminPanel>
+      </Panel>
 
       {/* Selected Store Tariffs Inspector */}
       {selectedProvider && (
-        <AdminPanel
+        <Panel
           title={`Bảng giá công sửa chữa — ${selectedProvider.name}`}
           subtitle={`${selectedProvider.city} · ${selectedTariffs.length} hạng mục niêm yết`}
           toolbar={<span className="inline-flex items-center gap-1.5 text-xs font-medium text-primary"><Wrench size={14} /> Chọn dòng cửa hàng phía trên để đối chiếu</span>}
@@ -199,8 +199,8 @@ export function ProvidersSection({ refreshKey, onGlobalRefresh }: { refreshKey: 
           {selectedTariffs.length === 0 ? (
             <EmptyState title="Cửa hàng chưa có bảng giá công" hint="Đơn vị này chỉ bán linh kiện hoặc chưa khai báo khung giá dịch vụ sửa chữa." />
           ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-sm border-collapse">
+            <div className="relative overflow-x-auto">
+              <table className="admin-table w-full text-sm border-collapse">
                 <thead>
                   <tr className="bg-surface-container-low text-left text-xs text-on-surface-variant border-b border-outline-variant">
                     <th className="py-2.5 px-5 font-semibold">Hạng mục dịch vụ</th>
@@ -214,14 +214,14 @@ export function ProvidersSection({ refreshKey, onGlobalRefresh }: { refreshKey: 
                   {selectedTariffs.map(sp => (
                     <tr key={sp.id} className="hover:bg-surface-container-low/40">
                       <td className="py-2.5 px-5 font-medium text-on-surface">{sp.serviceName}</td>
-                      <td className="py-2.5 px-4 text-on-surface-variant">{sp.categoryCode ? partLabel(sp.categoryCode) : 'Dịch vụ riêng'}</td>
-                      <td className="py-2.5 px-4 tabular-nums font-semibold text-primary whitespace-nowrap">
+                      <td data-label="Nhóm linh kiện" className="py-2.5 px-4 text-on-surface-variant">{sp.categoryCode ? partLabel(sp.categoryCode) : 'Dịch vụ riêng'}</td>
+                      <td data-label="Khung tiền công" className="py-2.5 px-4 tabular-nums font-semibold text-primary whitespace-nowrap">
                         {money(sp.laborMin)} – {money(sp.laborMax)}
                       </td>
-                      <td className="py-2.5 px-4 tabular-nums text-on-surface-variant">
+                      <td data-label="Phí kiểm tra" className="py-2.5 px-4 tabular-nums text-on-surface-variant">
                         {sp.inspectionFee ? money(sp.inspectionFee) : 'Miễn phí'}
                       </td>
-                      <td className="py-2.5 px-5 text-right">
+                      <td data-label="Duyệt giá" className="py-2.5 px-5 text-right">
                         <StatusBadge status={sp.approved ? 'approved' : 'pending'} label={sp.approved ? 'Đã duyệt' : 'Chờ duyệt'} />
                       </td>
                     </tr>
@@ -230,7 +230,7 @@ export function ProvidersSection({ refreshKey, onGlobalRefresh }: { refreshKey: 
               </table>
             </div>
           )}
-        </AdminPanel>
+        </Panel>
       )}
     </div>
   )

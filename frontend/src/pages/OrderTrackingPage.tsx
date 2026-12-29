@@ -32,7 +32,7 @@ export function OrderTrackingPage({ shop, onNavigate, initialTab, initialOrderId
   const [busy, setBusy] = useState(true)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
-  const [pending, setPending] = useState<{ id: string; action: 'cancel' | 'receive' }>()
+  const [pending, setPending] = useState<string>()
   const dialog = useRef<HTMLDialogElement>(null)
   const generation = useRef(0)
 
@@ -73,15 +73,15 @@ export function OrderTrackingPage({ shop, onNavigate, initialTab, initialOrderId
 
   async function confirmAction() {
     if (!pending || busy) return
-    const { id, action } = pending
+    const id = pending
     setPending(undefined)
     setBusy(true)
     setError('')
     setNotice('')
     try {
-      const update = action === 'cancel' ? await trackingApi.cancelOrder(id) : await trackingApi.confirmDelivery(id)
+      const update = await trackingApi.cancelOrder(id)
       setOrders(prev => prev.map(o => o.id === id ? { ...o, ...update } : o))
-      setNotice((action === 'cancel' ? 'Đã hủy đơn ' : 'Đã xác nhận nhận hàng cho đơn ') + shortId(id) + '.')
+      setNotice('Đã hủy đơn ' + shortId(id) + '.')
       await loadAll()
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Chưa cập nhật được đơn. Hãy làm mới và thử lại.')
@@ -180,7 +180,7 @@ export function OrderTrackingPage({ shop, onNavigate, initialTab, initialOrderId
             : tab === 'orders' ? <>
               {filtered.slice(0,limit).map(o => <TrackingTimelineCard key={o.id} order={o} run={run} disputes={disputes.filter(d => d.orderId === o.id)} expanded={o.id === expanded}
                 onToggle={() => setExpanded(o.id === expanded ? undefined : o.id)} busy={busy}
-                onAction={action => setPending({ id: o.id, action })}/>)}
+                onCancel={() => setPending(o.id)}/>)}
               {filtered.length > limit && <Button variant="outline" className="h-12 self-center text-base" onClick={() => setLimit(n => n+10)}>Xem thêm đơn hàng</Button>}
               {!filtered.length && <section className="shop-sheet text-center py-12">
                 <Package className="mx-auto text-primary mb-4" size={48} strokeWidth={1.5}/>
@@ -193,23 +193,20 @@ export function OrderTrackingPage({ shop, onNavigate, initialTab, initialOrderId
               <div className="flex flex-wrap items-center gap-3 justify-between">
                 <h2 className="shop-heading">{history.length ? 'Lịch sử sửa chữa' : 'Chưa có yêu cầu sửa chữa'}</h2>
                 <div className="flex flex-wrap gap-3">
-                  <Button className="h-12 text-base" variant="outline" onClick={() => onNavigate('ai')}>Chẩn đoán AI</Button>
                   <Button className="h-12 text-base" onClick={() => onNavigate('repair')}>Đặt lịch mới</Button>
                 </div>
               </div>
-              {history.map(({repair,request,entry}) => <RepairTimeline key={entry.id} repair={repair} request={request} latest={repairs.find(r => r.requestId === repair?.requestId)?.id === repair?.id} disputes={disputes.filter(d => d.repairOrderId === repair?.id)} busy={busy} run={run}/>)}
+              {history.map(({repair,request,entry}) => <RepairTimeline key={entry.id} hasPhone={!!shop.profile?.phone} warranty={warranties.find(w => w.repairOrderId === repair?.id && repair)} onOpenWarranty={() => { setTab('warranties'); window.scrollTo({ top: 0 }) }} repair={repair} request={request} latest={repairs.find(r => r.requestId === repair?.requestId)?.id === repair?.id} disputes={disputes.filter(d => d.repairOrderId === repair?.id)} busy={busy} run={run}/>)}
             </> : <ElectronicWarrantyCard warranties={warranties} busy={busy} onSubmitClaim={claim}/>}
         </div>}
       <dialog ref={dialog} onCancel={() => setPending(undefined)} aria-labelledby="order-confirm"
         className="m-auto rounded-2xl p-6 sm:p-8 w-[min(94vw,480px)] text-on-surface">
         {pending && <>
-          <h2 id="order-confirm" className="shop-heading">{pending.action === 'cancel' ? 'Hủy đơn ' : 'Đã nhận đơn '}{shortId(pending.id)}?</h2>
-          <p className="my-5 text-on-surface-variant">{pending.action === 'cancel' ? 'Sau khi hủy, bạn cần đặt đơn mới nếu muốn mua lại.' : 'Chỉ xác nhận khi bạn đã nhận đủ và kiểm tra các sản phẩm trong đơn.'}</p>
+          <h2 id="order-confirm" className="shop-heading">Hủy đơn {shortId(pending)}?</h2>
+          <p className="my-5 text-on-surface-variant">Sau khi hủy, bạn cần đặt đơn mới nếu muốn mua lại.</p>
           <div className="flex flex-wrap justify-end gap-3">
             <Button className="text-base h-12" variant="outline" onClick={() => setPending(undefined)}>Quay lại</Button>
-            <Button className="text-base h-12" variant={pending.action === 'cancel' ? 'danger' : 'default'} onClick={confirmAction}>
-              {pending.action === 'cancel' ? 'Xác nhận hủy' : 'Đã nhận đủ'}
-            </Button>
+            <Button className="text-base h-12" variant="danger" onClick={confirmAction}>Xác nhận hủy</Button>
           </div>
         </>}
       </dialog>

@@ -1,9 +1,9 @@
-import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from 'react'
 import {
   AlertTriangle, Bot, ExternalLink, Laptop, LogIn, Monitor, Send,
   Sparkles, Terminal, ThumbsDown, ThumbsUp, UserRound, X,
 } from 'lucide-react'
-import type { AiMessageResponse, DeviceModel } from '@/types/domain'
+import type { AiMessageResponse, ChatAction, DeviceModel } from '@/types/domain'
 import { ModelPicker } from '@/components/ui/ModelPicker'
 import { Button } from '@/components/ui/button'
 
@@ -59,7 +59,26 @@ const PC_PRESETS = [
   },
 ] as const
 
+/** Buying and repair questions, answered without Gemini and without an account. */
+const HELP_QUESTIONS = [
+  ['Cách đặt hàng', 'Quy trình đặt hàng như thế nào?'],
+  ['Thanh toán', 'Có những cách thanh toán nào?'],
+  ['Giao hàng', 'Phí giao hàng và thời gian nhận thế nào?'],
+  ['Đổi trả', 'Đổi trả hàng như thế nào?'],
+  ['Bảo hành', 'Tra cứu bảo hành thế nào?'],
+  ['Quy trình sửa chữa', 'Quy trình sửa chữa như thế nào?'],
+  ['Đơn hàng của tôi', 'Đơn hàng của tôi tới đâu rồi?'],
+] as const
+const HELP_PREFIX = 'Hỗ trợ mua hàng · '
+
 interface DiagnosticChatPanelProps {
+  /** Inside the floating panel: one column, device details folded, results under the last answer. */
+  compact: boolean
+  visible: boolean
+  needLogin: boolean
+  onAsk: (question: string) => void
+  onAction: (action: ChatAction) => void
+  children?: ReactNode
   deviceType: 'pc' | 'laptop'
   onDeviceTypeChange: (type: 'pc' | 'laptop') => void
   city: string
@@ -88,6 +107,12 @@ interface DiagnosticChatPanelProps {
 }
 
 export function DiagnosticChatPanel({
+  compact,
+  visible,
+  needLogin,
+  onAsk,
+  onAction,
+  children,
   deviceType,
   onDeviceTypeChange,
   city,
@@ -115,6 +140,8 @@ export function DiagnosticChatPanel({
   onStillBroken,
 }: DiagnosticChatPanelProps) {
   const [showErrorCode, setShowErrorCode] = useState(Boolean(errorCode))
+  const [showDevice, setShowDevice] = useState(false)
+  const model = models.find(m => m.id === modelId)
   const scrollRef = useRef<HTMLDivElement>(null)
   const presets = deviceType === 'pc' ? PC_PRESETS : LAPTOP_PRESETS
   const canSend = Boolean(symptomText.trim() || errorCode.trim())
@@ -125,22 +152,32 @@ export function DiagnosticChatPanel({
 
   useEffect(() => {
     const el = scrollRef.current
-    if (el) el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' })
-  }, [messages.length, busy])
+    // A hidden panel loses its scroll position, so this also runs when it is opened again.
+    if (!el || !visible || !messages.length) return
+    // Start a long answer at its first line, with its results below.
+    const last = compact && !busy && messages.at(-1)?.role === 'assistant' ? el.querySelector<HTMLElement>('[data-last-answer]') : null
+    el.scrollTo({ top: last ? last.offsetTop - 16 : el.scrollHeight, behavior: 'smooth' })
+  }, [messages.length, busy, compact, visible])
 
   function handleKeyDown(e: KeyboardEvent<HTMLTextAreaElement>) {
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault()
-      if (canSend && !busy && isLoggedIn) {
+      if (canSend && !busy) {
         onSubmit()
       }
     }
   }
 
   return (
-    <section className="lg:col-span-7 min-w-0 bg-surface-container-lowest border border-outline-variant rounded-xl flex flex-col overflow-hidden min-h-[600px] lg:h-[calc(100vh-220px)] lg:min-h-[600px] lg:max-h-[860px]">
+    <section className={'min-w-0 bg-surface-container-lowest flex flex-col overflow-hidden ' + (compact ? 'flex-1 min-h-0'
+      : 'lg:col-span-7 border border-outline-variant rounded-xl min-h-[600px] lg:h-[calc(100vh-220px)] lg:max-h-[860px]')}>
       {/* Compact Device Context Header */}
-      <div className="border-b border-outline-variant bg-surface-container-lowest px-4 sm:px-5 py-3.5 flex flex-col gap-3">
+      {compact && <button type="button" aria-expanded={showDevice} onClick={() => setShowDevice(v => !v)}
+        className="shrink-0 flex items-center justify-between gap-3 min-h-11 px-4 border-b border-outline-variant text-left text-sm">
+        <span className="min-w-0 truncate">Máy cần tư vấn: <strong>{model ? `${model.brand} ${model.model}` : deviceDesc.trim() || (deviceType === 'pc' ? 'PC' : 'Laptop')}</strong></span>
+        <span className="shrink-0 font-semibold text-primary">{showDevice ? 'Xong' : 'Đổi'}</span>
+      </button>}
+      {(!compact || showDevice) && <div className="shrink-0 border-b border-outline-variant bg-surface-container-lowest px-4 sm:px-5 py-3.5 flex flex-col gap-3">
         <div className="flex flex-wrap items-center justify-between gap-2.5">
           <div role="group" aria-label="Loại thiết bị" className="inline-flex p-1 bg-surface rounded-lg border border-outline-variant/80">
             {(['laptop', 'pc'] as const).map(type => (
@@ -173,7 +210,7 @@ export function DiagnosticChatPanel({
           </button>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-[1fr_1fr_0.8fr] gap-2.5">
+        <div className={'grid grid-cols-1 gap-2.5' + (compact ? '' : ' sm:grid-cols-[1fr_1fr_0.8fr]')}>
           <ModelPicker models={models} value={modelId} onChange={onModelIdChange} disabled={busy}
             label="Model trong hệ thống" placeholder="Tìm model máy (tùy chọn)"
             className="h-11 rounded-lg border border-outline-variant bg-surface px-3 text-sm text-on-surface focus:border-primary focus:bg-white focus:outline-none focus:ring-1 focus:ring-primary"/>
@@ -190,26 +227,36 @@ export function DiagnosticChatPanel({
             onChange={e => onCityChange(e.target.value)}
             className="h-11 rounded-lg border border-outline-variant bg-surface px-3 text-sm placeholder:text-on-surface-variant focus:border-primary focus:bg-white focus:outline-none focus:ring-1 focus:ring-primary" />
         </div>
-      </div>
+      </div>}
 
       {/* Spacious Chat Messages Area */}
       <div
         ref={scrollRef}
         aria-live="polite"
-        className="flex-1 overflow-y-auto px-4 sm:px-6 py-5 bg-surface/60 flex flex-col gap-5"
+        className={'relative flex-1 min-h-0 overflow-y-auto overscroll-contain py-5 bg-surface/60 flex flex-col gap-5 px-4' + (compact ? '' : ' sm:px-6')}
       >
         {messages.length === 0 ? (
-          <div className="my-auto py-6 max-w-xl mx-auto w-full flex flex-col gap-5">
+          <div className={'max-w-xl mx-auto w-full flex flex-col gap-5' + (compact ? '' : ' my-auto py-6')}>
             <div className="flex flex-col gap-1.5">
-              <h2 className="font-headline text-xl sm:text-2xl font-bold tracking-[-0.02em] text-on-surface">
-                Kể chuyện gì đang xảy ra với máy
+              <h2 className="font-headline text-xl font-bold tracking-[-0.02em] text-on-surface">
+                Bạn cần giúp gì?
               </h2>
               <p className="text-sm sm:text-[15px] leading-relaxed text-on-surface-variant">
-                Bạn cũng có thể hỏi giá linh kiện, tiền công hoặc nhờ ghép cả bộ PC theo ngân sách.
+                Hỏi về mua hàng, giá linh kiện, tiền công, ghép bộ PC hoặc lỗi của máy.
               </p>
             </div>
 
-            <div className="w-full grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-left">
+            <div>
+              <h3 className="text-sm font-semibold">Mua hàng và sửa chữa</h3>
+              <div className="mt-2 flex flex-wrap gap-2">
+                {HELP_QUESTIONS.map(([label, question]) => <button key={label} type="button" disabled={busy} onClick={() => onAsk(question)}
+                  className="min-h-11 px-3.5 rounded-lg bg-surface-container-lowest border border-outline-variant text-sm font-medium hover:border-primary hover:text-primary transition-colors">{label}</button>)}
+              </div>
+            </div>
+
+            <div>
+            <h3 className="text-sm font-semibold">Máy đang gặp lỗi</h3>
+            <div className={'mt-2 w-full grid grid-cols-1 gap-2 text-left' + (compact ? '' : ' sm:grid-cols-2')}>
               {presets.map(p => (
                 <button
                   key={p.label}
@@ -228,9 +275,10 @@ export function DiagnosticChatPanel({
                   className="p-3.5 text-left rounded-xl bg-surface-container-lowest border border-outline-variant hover:border-primary hover:bg-surface-container-low/60 transition-colors flex flex-col gap-1"
                 >
                   <span className="text-sm font-semibold text-on-surface">{p.label}</span>
-                  <span className="text-xs text-on-surface-variant line-clamp-2 leading-relaxed">{p.symptom}</span>
+                  {!compact && <span className="text-xs text-on-surface-variant line-clamp-2 leading-relaxed">{p.symptom}</span>}
                 </button>
               ))}
+            </div>
             </div>
           </div>
         ) : (
@@ -254,7 +302,7 @@ export function DiagnosticChatPanel({
               }
 
               return (
-                <div key={idx} className="flex items-start gap-2.5">
+                <div key={idx} data-last-answer={isLatestAssistant || undefined} className="flex items-start gap-2.5">
                   <span className="inline-flex items-center justify-center w-8 h-8 rounded-full bg-primary text-on-primary shrink-0 mt-0.5">
                     <Bot size={16} aria-hidden="true" />
                   </span>
@@ -263,7 +311,7 @@ export function DiagnosticChatPanel({
                     <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-on-surface-variant">
                       <span className="font-semibold text-on-surface">RepairTech AI</span>
                       <span className="tabular-nums">
-                        {resp?.intent === 'shopping' ? 'Kho linh kiện' : resp?.modelVersion
+                        {resp?.intent === 'help' || turn.text.startsWith(HELP_PREFIX) ? 'Hỗ trợ mua hàng' : resp?.intent === 'shopping' ? 'Kho linh kiện' : resp?.modelVersion
                           ? resp.modelVersion.startsWith('local')
                             ? 'Tra cứu kỹ thuật'
                             : 'Gemini AI'
@@ -281,9 +329,13 @@ export function DiagnosticChatPanel({
 
                     {/* The warning box above already shows this text. */}
                     {turn.text !== resp?.safetyWarning && <p className="text-[15px] leading-relaxed text-on-surface whitespace-pre-line break-words">
-                      {resp?.safetyWarning ? turn.text.replace(resp.safetyWarning, '').trim() : turn.text}
+                      {resp?.safetyWarning ? turn.text.replace(resp.safetyWarning, '').trim() : turn.text.replace(HELP_PREFIX, '')}
                     </p>}
-                    {isLatestAssistant && resp?.intent === 'shopping' && !!resp.products?.length && (
+                    {!!resp?.actions?.length && <div className="flex flex-wrap gap-2">
+                      {resp.actions.map(a => <button key={a.label} type="button" onClick={() => onAction(a)}
+                        className="min-h-11 px-4 rounded-lg border border-primary text-primary text-sm font-semibold hover:bg-surface-container-low">{a.label}</button>)}
+                    </div>}
+                    {!compact && isLatestAssistant && resp?.intent === 'shopping' && !!resp.products?.length && (
                       <button type="button" className="text-primary text-sm font-semibold underline underline-offset-4 lg:hidden"
                         onClick={() => document.getElementById('diagnostic-result')?.scrollIntoView({ block: 'start' })}>
                         Xem ảnh và thông tin linh kiện
@@ -296,7 +348,7 @@ export function DiagnosticChatPanel({
                         Đã thử, máy vẫn chưa được
                       </button>
                     )}
-                    {isLatestAssistant && resp?.unresolved && (
+                    {!compact && isLatestAssistant && resp?.unresolved && (
                       <button type="button" className="self-start min-h-11 text-primary text-sm font-semibold underline underline-offset-4 lg:hidden"
                         onClick={() => document.getElementById('diagnostic-result')?.scrollIntoView({ block: 'start' })}>
                         Xem hai cách xử lý
@@ -328,7 +380,7 @@ export function DiagnosticChatPanel({
                         <span className="text-xs text-on-surface-variant mr-1">Tài liệu tham khảo:</span>
                         {resp.sourceReferences.map(src => (
                           <a
-                            key={src.chunkId}
+                            key={src.documentId}
                             href={src.sourceUrl}
                             target="_blank"
                             rel="noreferrer"
@@ -388,16 +440,17 @@ export function DiagnosticChatPanel({
                     <span className="w-2 h-2 rounded-full bg-primary/70 animate-bounce [animation-delay:-0.1s]" />
                     <span className="w-2 h-2 rounded-full bg-primary/70 animate-bounce" />
                   </span>
-                  <span>Đang tra tài liệu và kho linh kiện…</span>
+                  <span>Đang tìm câu trả lời…</span>
                 </div>
               </div>
             )}
+            {!busy && children}
           </>
         )}
       </div>
 
       {/* Generous Bottom Chat Composer */}
-      <form onSubmit={onSubmit} className="border-t border-outline-variant bg-surface-container-lowest p-3.5 sm:p-4 flex flex-col gap-2.5">
+      <form onSubmit={onSubmit} className="shrink-0 border-t border-outline-variant bg-surface-container-lowest p-3.5 sm:p-4 flex flex-col gap-2.5">
         {replyTo && (
           <div className="flex items-center justify-between gap-2 px-3 py-1.5 rounded-lg bg-surface-container-low text-xs text-primary">
             <span className="truncate">
@@ -428,17 +481,17 @@ export function DiagnosticChatPanel({
           </div>
         )}
 
-        {!isLoggedIn ? (
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-surface border border-outline-variant px-4 py-3">
+        {needLogin && !isLoggedIn && (
+          <div role="status" className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-surface border border-outline-variant px-4 py-3">
             <span className="text-sm text-on-surface-variant">
-              Đăng nhập tài khoản để lưu hội thoại và bắt đầu chẩn đoán cùng AI.
+              Câu này cần đăng nhập. Đăng nhập xong, câu hỏi sẽ được gửi ngay.
             </span>
             <Button type="button" onClick={onRequireLogin}>
               <LogIn size={16} aria-hidden="true" />
-              <span>Đăng nhập ngay</span>
+              <span>Đăng nhập</span>
             </Button>
           </div>
-        ) : (
+        )}
           <div className="flex items-end gap-2.5">
             <textarea
               id="diagnostic-chat-input"
@@ -449,8 +502,8 @@ export function DiagnosticChatPanel({
               onKeyDown={handleKeyDown}
               placeholder={
                 messages.length === 0
-                  ? 'Mô tả sự cố hoặc hỏi giá linh kiện…'
-                  : 'Nhập câu trả lời hoặc bổ sung thêm hiện tượng mới (Enter để gửi)...'
+                  ? 'Nhập câu hỏi của bạn…'
+                  : 'Nhập câu trả lời hoặc câu hỏi khác…'
               }
               className="flex-1 resize-none rounded-xl border border-outline-variant bg-surface px-4 py-2.5 text-[15px] leading-relaxed text-on-surface placeholder:text-on-surface-variant focus:border-primary focus:bg-white focus:outline-none focus:ring-1 focus:ring-primary"
             />
@@ -463,7 +516,6 @@ export function DiagnosticChatPanel({
               <span>Gửi</span>
             </Button>
           </div>
-        )}
       </form>
     </section>
   )

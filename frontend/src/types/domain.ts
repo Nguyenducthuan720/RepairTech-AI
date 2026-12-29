@@ -1,8 +1,14 @@
 export type PageRoute = 'home' | 'store' | 'part-detail' | 'cart' | 'ai' | 'pc-build' | 'repair' | 'tracking' | 'dashboard' | 'account' | 'payment-result' | 'lookup'
 
-export type DiagnosticDraft = { deviceType: 'laptop' | 'pc'; model: string; symptom: string }
+/** A button under an assistant answer. */
+export type ChatAction = { label: string; route: PageRoute; tab?: string }
+/** A question sent to the assistant from another page. A new object asks again. */
+export type ChatDraft = { text: string }
 
-export type ManagedStore = { providerId: string; name: string; memberRole: string; status: string }
+export type ManagedStore = {
+  providerId: string; name: string; memberRole: string; status: string
+  isSeller: boolean; isServiceProvider: boolean; isTechnician: boolean
+}
 
 export type QuoteItem = { kind: 'part' | 'labor' | 'fee'; description: string; unitPrice: number; quantity: number }
 
@@ -22,7 +28,19 @@ export type Quotation = {
 
 export type BookingSlot = { technicianId: string; technicianName: string; startAt: string; endAt: string }
 
+export type RepairGroup = 'bought_elsewhere' | 'out_of_warranty' | 'on_site_care'
+export type RepairShop = { id: string; name: string; city: string; addressLine: string; hotline: string | null }
 export type RepairRequestSummary = {
+  origin: 'web' | 'counter'
+  serviceMode: 'at_store' | 'on_site'
+  visitAddress: string | null
+  distanceKm: number | null
+  needsConsult: boolean
+  serialNumber: string | null
+  intakeNote: string | null
+  awaitingCallback: boolean
+  /** For the shop only, when it has to call the customer. */
+  contact: { name: string; phone: string | null } | null
   customerId: string
   recipients: { providerId: string; providerName: string; status: string }[]
   quotations: Quotation[]
@@ -262,7 +280,9 @@ export type AiRecommendation = {
 
 export type AiMessageResponse = {
   serviceCity?: string
-  intent?: 'shopping'
+  /** 'help' is a fixed answer about buying or repairs, not a diagnosis. */
+  intent?: 'shopping' | 'help'
+  actions?: ChatAction[]
   categoryCode?: string
   topic?: string
   products?: Product[]
@@ -285,7 +305,7 @@ export type AiMessageResponse = {
   disclaimer: string
   analysisId?: string
   recommendations?: AiRecommendation[]
-  sourceReferences?: { chunkId: string; documentCode: string; title: string; sourceUrl: string }[]
+  sourceReferences?: { documentId: string; documentCode: string; title: string; sourceUrl: string }[]
 }
 
 export type Review = { id: string; rating: number; comment: string | null }

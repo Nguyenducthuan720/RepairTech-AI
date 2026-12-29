@@ -4,7 +4,7 @@ import { money } from '@/lib/shop-api'
 import { useAction } from '@/hooks/useAction'
 import { Button } from '@/components/ui/button'
 import { Message } from '@/components/ui/Field'
-import { AdminPanel, EmptyState, formatDateTime, SkeletonRows, StatusBadge } from '@/pages/admin/components/AdminPrimitives'
+import { Panel, EmptyState, formatDateTime, SkeletonRows, StatusBadge } from '@/components/portal/Primitives'
 
 const METHODS: Record<string, string> = { cod: 'Tiền mặt khi giao', cash: 'Tiền mặt tại cửa hàng', vnpay_sandbox: 'VNPay' }
 const code = (id: string) => '#' + id.slice(0, 8).toUpperCase()
@@ -26,7 +26,7 @@ export function RefundsPanel({ refreshKey, onChanged }: { refreshKey: number; on
 
   return <div className="space-y-4">
     <Message error={error} notice={notice} />
-    <AdminPanel title="Phiếu hoàn tiền" subtitle="Cửa hàng lập phiếu. Chỉ xác nhận khi tiền đã về tay khách.">
+    <Panel title="Phiếu hoàn tiền" subtitle="Cửa hàng lập phiếu. Chỉ xác nhận khi tiền đã về tay khách.">
       {!rows ? !error && <SkeletonRows rows={4} /> : !rows.length
         ? <EmptyState title="Chưa có phiếu hoàn tiền" hint="Khi cửa hàng nhận lại hàng và lập phiếu hoàn, phiếu sẽ hiện ở đây." />
         : <ul className="divide-y divide-outline-variant/60">
@@ -51,6 +51,6 @@ export function RefundsPanel({ refreshKey, onChanged }: { refreshKey: number; on
             </div>}
           </li>)}
         </ul>}
-    </AdminPanel>
+    </Panel>
   </div>
 }

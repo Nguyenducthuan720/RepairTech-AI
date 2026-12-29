@@ -11,7 +11,7 @@ export function CartToast({ message, onOpenCart, onDismiss }: CartToastProps) {
     <div
       role="status"
       aria-live="polite"
-      className="fixed bottom-5 right-5 z-50 max-w-sm rounded-xl bg-inverse-surface text-inverse-on-surface px-4 py-3.5 shadow-xl flex items-center gap-3 animate-toast-enter"
+      className="fixed bottom-24 right-5 max-sm:left-5 z-50 sm:max-w-sm rounded-xl bg-inverse-surface text-inverse-on-surface px-4 py-3.5 shadow-xl flex items-center gap-3 animate-toast-enter"
     >
       <CheckCircle2 size={18} className="text-tag shrink-0" aria-hidden="true" />
       <p className="text-sm font-medium flex-1 leading-snug">{message}</p>

@@ -15,6 +15,7 @@ import { PaymentsModule } from './modules/payments/payments.module';
 import { AfterSalesModule } from './modules/after-sales/after-sales.module';
 import { AdminModule } from './modules/admin/admin.module';
 import { AiModule } from './modules/ai/ai.module';
+import { MailModule } from './modules/mail/mail.module';
 import { InventoryJobs } from './modules/platform/inventory.jobs';
 
 const redis = process.env.REDIS_URL;
@@ -36,6 +37,7 @@ const redis = process.env.REDIS_URL;
     AfterSalesModule,
     AdminModule,
     AiModule,
+    MailModule,
     ...(redis ? [InventoryJobs.register(redis)] : []),
   ],
 })

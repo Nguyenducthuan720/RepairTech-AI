@@ -112,23 +112,16 @@ def publish_cards(conn):
         metadata = dict(source_code=code, source_version="12", author=author, author_url=data.get("author_url"),
                         license="CC BY-SA 4.0", license_url="https://creativecommons.org/licenses/by-sa/4.0/",
                         changes="Tóm lược, Việt hóa, bổ sung câu hỏi làm rõ", review="ai_curated", locale="vi")
-        doc = conn.execute("""INSERT INTO knowledge_documents
-            (code, title, version, source_url, metadata, status, reviewed_at, reviewed_by)
-            VALUES (%s,%s,'1',%s,%s,'approved',now(),%s) ON CONFLICT (code,version) DO NOTHING RETURNING id""",
-            ("VI-" + code, title, url, json.dumps(metadata, ensure_ascii=False), REVIEWER)).fetchone()
-        if doc:
-            conn.execute("INSERT INTO knowledge_chunks(doc_id,chunk_no,content) VALUES (%s,0,%s)",
-                         (doc[0], f"{title}\n{content}\nViệt hóa từ Super User • {author} • CC BY-SA 4.0"))
-            added += 1
+        added += conn.execute("""INSERT INTO knowledge_documents
+            (code, title, version, source_url, metadata, status, reviewed_at, reviewed_by, content)
+            VALUES (%s,%s,'1',%s,%s,'approved',now(),%s,%s) ON CONFLICT (code,version) DO NOTHING""",
+            ("VI-" + code, title, url, json.dumps(metadata, ensure_ascii=False), REVIEWER,
+             f"{title}\n{content}\nViệt hóa từ Super User • {author} • CC BY-SA 4.0")).rowcount
     for topic, title, url, body in SUPPORT:
-        doc = conn.execute("""INSERT INTO knowledge_documents
-            (code,title,version,source_url,metadata,status,reviewed_at,reviewed_by)
-            VALUES (%s,%s,'1',%s,%s,'approved',now(),%s)
-            ON CONFLICT (code,version) DO NOTHING RETURNING id""",
+        added += conn.execute("""INSERT INTO knowledge_documents
+            (code,title,version,source_url,metadata,status,reviewed_at,reviewed_by,content)
+            VALUES (%s,%s,'1',%s,%s,'approved',now(),%s,%s)
+            ON CONFLICT (code,version) DO NOTHING""",
             ("VI-SUPPORT-" + topic, title, url, json.dumps({"locale":"vi","review":"ai_curated",
-             "topic":topic, "source":"ASUS" if "asus.com" in url else "Dell" if "dell.com" in url else "Microsoft"}), REVIEWER)).fetchone()
-        if doc:
-            conn.execute("INSERT INTO knowledge_chunks(doc_id,chunk_no,content) VALUES (%s,0,%s)",
-                         (doc[0], title + "\n" + body))
-            added += 1
+             "topic":topic, "source":"ASUS" if "asus.com" in url else "Dell" if "dell.com" in url else "Microsoft"}), REVIEWER, title + "\n" + body)).rowcount
     return added

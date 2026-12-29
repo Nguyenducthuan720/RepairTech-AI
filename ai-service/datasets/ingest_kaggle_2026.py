@@ -188,12 +188,11 @@ def laptop_models(path=LAPTOP_CSV) -> tuple[list[dict], Counter]:
 
 def import_laptops(db, models):
     existing = {key(b, m) for b, m in db.execute(
-        "SELECT b.name, m.model FROM device_models m JOIN brands b ON b.id=m.brand_id")}
+        "SELECT brand, model FROM device_models")}
     new = [m for m in models if key(m["brand"], m["model"]) not in existing]
     for m in new:
-        added = db.execute("""INSERT INTO device_models(device_type_id,brand_id,model,specifications,source_ref)
-            SELECT t.id,b.id,%s,%s::jsonb,%s FROM device_types t, brands b WHERE t.code='laptop' AND b.name=%s
-            ON CONFLICT (brand_id,device_type_id,model) DO NOTHING""",
+        added = db.execute("""INSERT INTO device_models(device_type,model,specifications,source_ref,brand)
+            VALUES ('laptop',%s,%s::jsonb,%s,%s) ON CONFLICT (brand,device_type,model) DO NOTHING""",
             (m["model"], json.dumps(m["specifications"], ensure_ascii=False), LAPTOP_REF, m["brand"])).rowcount
         if added != 1:
             raise ValueError(f"Cannot add {m['brand']} {m['model']}, rolling back")
@@ -257,7 +256,7 @@ def name_tokens(text: str) -> frozenset:
 
 
 def import_parts(db, rows):
-    if not db.execute("SELECT 1 FROM providers p JOIN seller_profiles s ON s.provider_id=p.id WHERE p.id=%s",
+    if not db.execute("SELECT 1 FROM providers WHERE id=%s AND is_seller",
                       (STORE,)).fetchone():
         raise ValueError("Missing RepairTech store")
     # The nine RT26 products describe some of the same retail parts.
@@ -269,19 +268,15 @@ def import_parts(db, rows):
             result["already_sold"] += 1
             continue
         # "Asus" and "ASUS" both exist. Reuse the spelling that existing products use.
-        brand = db.execute("""SELECT b.id FROM brands b LEFT JOIN products p ON p.brand_id=b.id
-            WHERE lower(b.name)=lower(%s) GROUP BY b.id,b.name ORDER BY count(p.id) DESC, b.name LIMIT 1""",
-            (r["brand"],)).fetchone() or db.execute(
-            "INSERT INTO brands(name) VALUES(%s) RETURNING id", (r["brand"],)).fetchone()
-        row = db.execute("""INSERT INTO products(provider_id,category_id,brand_id,sku,name,description,price,status)
-            SELECT %s,c.id,%s,%s,%s,%s,NULL,'draft' FROM categories c WHERE c.code=%s
+        brand = db.execute("""SELECT brand FROM products WHERE lower(brand)=lower(%s)
+            GROUP BY brand ORDER BY count(*) DESC, brand LIMIT 1""", (r["brand"],)).fetchone() or (r["brand"],)
+        row = db.execute("""INSERT INTO products(provider_id,category_id,brand,sku,name,description,specifications,price,status)
+            SELECT %s,c.id,%s,%s,%s,%s,%s::jsonb,NULL,'draft' FROM categories c WHERE c.code=%s
             ON CONFLICT(provider_id,sku) DO NOTHING RETURNING id""",
-            (STORE, brand[0], r["sku"], r["name"], r["description"], r["category"])).fetchone()
+            (STORE, brand[0], r["sku"], r["name"], r["description"], json.dumps(r["specs"], ensure_ascii=False), r["category"])).fetchone()
         if not row:
             result["already_present"] += 1
             continue
-        db.execute("""INSERT INTO product_specifications(product_id,name,value)
-            SELECT %s,key,value FROM jsonb_each_text(%s::jsonb)""", (row[0], json.dumps(r["specs"], ensure_ascii=False)))
         result["parts_added"] += 1
     return dict(result)
 

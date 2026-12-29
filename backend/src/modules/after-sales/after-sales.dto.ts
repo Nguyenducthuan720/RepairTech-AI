@@ -1,6 +1,7 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
-import { IsIn, IsInt, IsOptional, IsString, IsUUID, Length, Matches, Max, MaxLength, Min } from 'class-validator';
+import { IsIn, IsInt, IsOptional, IsString, IsUUID, Length, Matches, Max, MaxLength, Min, ValidateIf } from 'class-validator';
+import { SERIAL } from '../repair/repair.dto';
 
 export class CreateWarrantyRequestDto {
   @ApiProperty() @IsUUID()
@@ -25,11 +26,23 @@ export class IssuedWarrantiesQuery {
 }
 
 export class LookupDto {
-  @ApiProperty({ example: 'BH-1A2B3C4D' }) @IsString() @Matches(/^\s*#?(?:(?:BH|DH|SC)-)?[0-9a-f]{8}\s*$/i, { message: 'Mã gồm 8 ký tự, ví dụ BH-1A2B3C4D' })
-  code!: string;
+  @ApiPropertyOptional({ example: 'BH-1A2B3C4D', description: 'Bỏ trống để tìm các phiếu bảo hành theo số điện thoại' })
+  @IsOptional() @IsString() @Matches(/^\s*#?(?:(?:BH|DH|SC)-)?[0-9a-f]{8}\s*$/i, { message: 'Mã gồm 8 ký tự, ví dụ BH-1A2B3C4D' })
+  code?: string;
 
-  @ApiProperty() @IsString() @Matches(/^\s*(0|\+84)[\d .-]{9,14}\s*$/, { message: 'Số điện thoại chưa đúng' })
-  phone!: string;
+  @ApiPropertyOptional({ description: 'Bắt buộc nếu không tra bằng số sê-ri' })
+  @ValidateIf(o => o.phone !== undefined || o.serial === undefined)
+  @IsString() @Matches(/^\s*(0|\+84)[\d .-]{9,14}\s*$/, { message: 'Số điện thoại chưa đúng' })
+  phone?: string;
+
+  @ApiPropertyOptional({ description: 'Số sê-ri hoặc IMEI ghi trên máy, linh kiện' })
+  @IsOptional() @Matches(SERIAL, { message: 'Số sê-ri hoặc IMEI gồm 5 đến 40 chữ, số' })
+  serial?: string;
+}
+
+export class WarrantySerialDto {
+  @ApiProperty() @Matches(SERIAL, { message: 'Số sê-ri hoặc IMEI gồm 5 đến 40 chữ, số' })
+  serialNumber!: string;
 }
 
 export class ResolveWarrantyDto {

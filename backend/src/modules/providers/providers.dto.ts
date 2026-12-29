@@ -4,6 +4,7 @@ import {
   ArrayMaxSize, IsArray, IsBoolean, IsEmail, IsIn, IsInt, IsOptional,
   IsString, IsUUID, Length, Matches, Max, Min, ValidateNested,
 } from 'class-validator';
+import { PositionDto } from '../repair/repair.dto';
 
 export class ProviderQueryDto {
   @ApiPropertyOptional() @IsOptional() @IsString() @Length(1, 80)
@@ -56,6 +57,14 @@ export class RegisterProviderDto {
 }
 
 export class UpdateProviderDto {
+  @ApiPropertyOptional({ description: 'Số gọi đặt lịch; để trống là bỏ' })
+  @IsOptional() @Matches(/^$|^\s*(0|1[89]00|\+84)[\d .-]{4,14}\s*$/, { message: 'Hotline chưa đúng' })
+  hotline?: string;
+
+  @ApiPropertyOptional({ type: () => PositionDto, description: 'Vị trí cửa hàng, để tính khoảng cách sửa tận nơi' })
+  @IsOptional() @ValidateNested() @Type(() => PositionDto)
+  position?: PositionDto;
+
   @ApiPropertyOptional() @IsOptional() @IsString() @Length(2, 120) @Matches(/\S/)
   name?: string;
 

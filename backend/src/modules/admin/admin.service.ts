@@ -1,13 +1,15 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.module';
-import { asMoney, mapDbError, withActor } from '../../middleware/transaction.helper';
+import { asMoney, mapDbError, Tx, withActor } from '../../middleware/transaction.helper';
 import { dropMember, isAdmin, lockAccess, setMember, setTechnician, stopTechnician, syncShopRoles } from '../providers/staff';
-import { auditEntity, auditView } from './audit-view';
+import { auditEntities, auditView } from './audit-view';
+import { brandName } from '../catalog/catalog.service';
+import { linesOf, linesTotal } from '../../middleware/lines';
 import { InventoryGateway } from '../platform/inventory.gateway';
 import { NotificationsService } from '../notifications/notifications.module';
 import {
-  AssignShopDto, AuditQueryDto, CreateBrandDto, CreateDeviceModelDto, CreateFaultCategoryDto,
+  AssignShopDto, AuditQueryDto, CreateDeviceModelDto,
   CreateFaultDto, CreateFaultPartMappingDto, CreateKnowledgeDocumentDto,
   UpdateUserStatusDto, UpsertCompatibilityDto, UserQueryDto,
 } from './admin.dto';
@@ -23,13 +25,12 @@ export class AdminService {
   async listProviders(status?: string) {
     const rows = await this.db.providers.findMany({
       where: status ? { status } : {},
-      include: { seller_profiles: true, service_profiles: true },
       orderBy: { created_at: 'desc' },
     });
     return rows.map(p => ({
       id: p.id, name: p.name, city: p.city, addressLine: p.address_line,
       status: p.status, isDemo: p.is_demo, verifiedAt: p.verified_at,
-      isSeller: Boolean(p.seller_profiles), isServiceProvider: Boolean(p.service_profiles),
+      isSeller: p.is_seller, isServiceProvider: p.is_service,
       createdAt: p.created_at,
     }));
   }
@@ -38,11 +39,7 @@ export class AdminService {
     return withActor(this.db, adminId, async tx => {
       const provider = await tx.providers.findUnique({
         where: { id: providerId },
-        include: {
-          seller_profiles: true,
-          service_profiles: { include: { technicians: true } },
-          provider_members: { where: { active: true } },
-        },
+        include: { provider_members: { where: { active: true } } },
       });
       if (!provider) throw new NotFoundException('Không tìm thấy đơn vị cung cấp');
       const now = new Date();
@@ -54,39 +51,10 @@ export class AdminService {
         },
       });
       if (action === 'verified') {
-        const roles = await tx.roles.findMany({
-          where: { code: { in: ['seller', 'service_provider', 'technician'] } },
-        });
-        const roleId = new Map(roles.map(r => [r.code, r.id]));
-        for (const m of provider.provider_members) {
-          if (provider.seller_profiles && roleId.get('seller')) {
-            await tx.user_roles.upsert({
-              where: { user_id_role_id: { user_id: m.user_id, role_id: roleId.get('seller')! } },
-              update: {},
-              create: { user_id: m.user_id, role_id: roleId.get('seller')! },
-            });
-          }
-          if (provider.service_profiles && roleId.get('service_provider')) {
-            await tx.user_roles.upsert({
-              where: { user_id_role_id: { user_id: m.user_id, role_id: roleId.get('service_provider')! } },
-              update: {},
-              create: { user_id: m.user_id, role_id: roleId.get('service_provider')! },
-            });
-          }
-          await this.notifications.notify(
-            m.user_id, 'provider_verified',
-            `Đơn vị "${provider.name}" đã được xác minh và kích hoạt.`,
-            providerId, tx,
-          );
-        }
-        for (const t of provider.service_profiles?.technicians ?? []) {
-          if (t.active && roleId.get('technician')) {
-            await tx.user_roles.upsert({
-              where: { user_id_role_id: { user_id: t.user_id, role_id: roleId.get('technician')! } },
-              update: {},
-              create: { user_id: t.user_id, role_id: roleId.get('technician')! },
-            });
-          }
+        for (const { user_id } of provider.provider_members) {
+          await syncShopRoles(tx, user_id);
+          await this.notifications.notify(user_id, 'provider_verified',
+            `Đơn vị "${provider.name}" đã được xác minh và kích hoạt.`, providerId, tx);
         }
       }
       return { id: providerId, status: action };
@@ -98,16 +66,18 @@ export class AdminService {
     const like = { contains: term, mode: 'insensitive' as const };
     const rows = await this.db.users.findMany({
       where: {
+        // Counter customers have no account to manage.
+        is_walk_in: false,
         ...(status ? { status } : {}),
         ...(term ? { OR: [{ email: like }, { full_name: like }, { phone: like }] } : {}),
       },
       select: {
         id: true, email: true, full_name: true, phone: true, status: true, created_at: true,
-        user_roles: { select: { roles: { select: { code: true } } } },
+        roles: true,
         provider_members: {
           where: { active: true },
           select: {
-            provider_id: true, member_role: true, providers: { select: { name: true } }, technicians: { select: { active: true } },
+            provider_id: true, member_role: true, technician_active: true, providers: { select: { name: true } },
           },
         },
       },
@@ -116,10 +86,10 @@ export class AdminService {
     });
     return rows.map(u => ({
       id: u.id, email: u.email, fullName: u.full_name, phone: u.phone,
-      status: u.status, roles: u.user_roles.map(r => r.roles.code), createdAt: u.created_at,
+      status: u.status, roles: u.roles, createdAt: u.created_at,
       shops: u.provider_members.map(m => ({
         providerId: m.provider_id, name: m.providers.name,
-        position: m.member_role === 'staff' && [m.technicians].flat().some(t => t?.active) ? 'technician' : m.member_role,
+        position: m.member_role === 'staff' && m.technician_active ? 'technician' : m.member_role,
       })),
     }));
   }
@@ -134,15 +104,16 @@ export class AdminService {
       if (!await isAdmin(tx, actorId)) throw new ForbiddenException('Bạn không còn quyền quản trị');
       const target = await tx.users.findUnique({ where: { id: userId } });
       if (!target) throw new NotFoundException('Không tìm thấy tài khoản');
-      const role = await tx.roles.findUniqueOrThrow({ where: { code: 'admin' } });
       if (enabled) {
         if (target.status !== 'active') throw new ConflictException('Chỉ cấp quyền cho tài khoản đang hoạt động');
         if (await tx.provider_members.count({ where: { user_id: userId, active: true } })) {
           throw new ConflictException('Tài khoản này đang là người của cửa hàng. Hãy gỡ khỏi cửa hàng trước khi cấp quyền quản trị');
         }
-        await tx.user_roles.createMany({ data: [{ user_id: userId, role_id: role.id }], skipDuplicates: true });
-      } else {
-        await tx.user_roles.deleteMany({ where: { user_id: userId, role_id: role.id } });
+      }
+      if (target.roles.includes('admin') !== enabled) {
+        await tx.users.update({ where: { id: userId }, data: {
+          roles: enabled ? [...target.roles, 'admin'] : target.roles.filter(r => r !== 'admin'),
+        } });
       }
       await this.notifications.notify(userId, 'access_changed',
         enabled ? 'Bạn đã được cấp quyền quản trị.' : 'Quyền quản trị của bạn đã được thu lại.', undefined, tx);
@@ -165,7 +136,7 @@ export class AdminService {
       else await stopTechnician(tx, providerId, userId);
       await syncShopRoles(tx, userId);
       await this.notifications.notify(userId, 'access_changed',
-        `Bạn đã được thêm làm ${position === 'manager' ? 'quản lý' : 'kỹ thuật viên'} của ${provider.name}.`, providerId, tx);
+        `Bạn đã được thêm làm ${{ manager: 'quản lý', staff: 'nhân viên', technician: 'kỹ thuật viên' }[position]} của ${provider.name}.`, providerId, tx);
       return { id: userId, providerId, position };
     });
   }
@@ -210,18 +181,15 @@ export class AdminService {
           { name: { contains: term, mode: 'insensitive' as const } },
         ] } : {}),
       },
-      include: {
-        brands: true, categories: true,
-        seller_profiles: { include: { providers: { select: { name: true, status: true, is_demo: true } } } },
-      },
+      include: { categories: true, providers: { select: { name: true, status: true, is_demo: true } } },
       orderBy: [{ status: 'desc' }, { created_at: 'asc' }, { id: 'asc' }],
       take: 100, skip: (page - 1) * 100,
     });
     return rows.map(p => ({
       id: p.id, sku: p.sku, name: p.name, status: p.status, price: asMoney(p.price),
-      imageUrl: p.image_url, isDemo: p.seller_profiles.providers.is_demo,
-      warrantyMonths: p.warranty_months, brand: p.brands.name, category: p.categories.code,
-      seller: p.seller_profiles.providers.name, sellerStatus: p.seller_profiles.providers.status,
+      imageUrl: p.image_url, isDemo: p.providers.is_demo,
+      warrantyMonths: p.warranty_months, brand: p.brand, category: p.categories.code,
+      seller: p.providers.name, sellerStatus: p.providers.status,
     }));
   }
 
@@ -243,17 +211,11 @@ export class AdminService {
     return res;
   }
 
-  async createBrand(adminId: string, dto: CreateBrandDto) {
-    return withActor(this.db, adminId, async tx => {
-      return tx.brands.create({ data: { name: dto.name.trim() } });
-    }).catch(e => mapDbError(e, 'Thương hiệu đã tồn tại'));
-  }
-
   async createDeviceModel(adminId: string, dto: CreateDeviceModelDto) {
     return withActor(this.db, adminId, async tx => {
       const created = await tx.device_models.create({
         data: {
-          device_type_id: dto.deviceTypeId, brand_id: dto.brandId,
+          device_type: dto.deviceType, brand: await brandName(tx, dto.brand),
           model: dto.model.trim(), source_ref: dto.sourceRef.trim(),
           specifications: (dto.specifications ?? {}) as Prisma.InputJsonValue,
         },
@@ -295,21 +257,16 @@ export class AdminService {
   }
 
   async listFaults() {
-    const rows = await this.db.faults.findMany({
-      include: { fault_categories: true, fault_part_mappings: { include: { categories: true } } },
-      orderBy: { code: 'asc' },
-    });
+    const [rows, categories] = await Promise.all([
+      this.db.faults.findMany({ orderBy: { code: 'asc' } }), this.db.categories.findMany({ orderBy: { code: 'asc' } }),
+    ]);
     return rows.map(f => ({
-      id: f.id, code: f.code, name: f.name, category: f.fault_categories.name,
-      partCategories: f.fault_part_mappings.map(m => ({
-        categoryId: m.category_id, code: m.categories.code, name: m.categories.name, sourceRef: m.source_ref,
-      })),
+      id: f.id, code: f.code, name: f.name, category: f.category,
+      partCategories: categories.flatMap(c => {
+        const sourceRef = (f.parts as Record<string, string>)[c.code];
+        return sourceRef === undefined ? [] : [{ categoryId: c.id, code: c.code, name: c.name, sourceRef }];
+      }),
     }));
-  }
-
-  async listFaultCategories() {
-    const rows = await this.db.fault_categories.findMany({ orderBy: { name: 'asc' } });
-    return rows.map(c => ({ id: c.id, name: c.name }));
   }
 
   async listCompatibility(page = 1, query = '', status?: string) {
@@ -322,7 +279,7 @@ export class AdminService {
       ...(term ? {
         OR: [
           { device_models: { model: { contains: term, mode: 'insensitive' } } },
-          { device_models: { brands: { name: { contains: term, mode: 'insensitive' } } } },
+          { device_models: { brand: { contains: term, mode: 'insensitive' } } },
           { products: { name: { contains: term, mode: 'insensitive' } } },
           { products: { sku: { contains: term, mode: 'insensitive' } } },
         ],
@@ -333,8 +290,8 @@ export class AdminService {
       this.db.product_compatibility.findMany({
         where,
         include: {
-          device_models: { include: { brands: true, device_types: true } },
-          products: { include: { categories: true, brands: true } },
+          device_models: true,
+          products: { include: { categories: true } },
         },
         orderBy: [{ status: 'asc' }, { reviewed_at: 'desc' }],
         take: 50,
@@ -351,8 +308,8 @@ export class AdminService {
         sourceRef: r.source_ref,
         requirements: r.requirements,
         reviewedAt: r.reviewed_at,
-        deviceType: r.device_models.device_types.code,
-        deviceBrand: r.device_models.brands.name,
+        deviceType: r.device_models.device_type,
+        deviceBrand: r.device_models.brand,
         deviceModel: r.device_models.model,
         productSku: r.products.sku,
         productName: r.products.name,
@@ -367,7 +324,7 @@ export class AdminService {
       where: status ? { status } : {},
       include: {
         order_items: { select: { unit_price: true, quantity: true } },
-        seller_profiles: { include: { providers: { select: { name: true, city: true } } } },
+        providers: { select: { name: true, city: true } },
         checkout_groups: { select: { payments: {
           where: { status: { notIn: ['expired', 'failed'] } }, select: { id: true, method: true, status: true }, take: 1,
         } } },
@@ -394,8 +351,8 @@ export class AdminService {
         shippingFee: asMoney(o.shipping_fee),
         customerName: customer?.full_name ?? 'Khách hàng',
         customerEmail: customer?.email ?? '',
-        sellerName: o.seller_profiles.providers.name,
-        sellerCity: o.seller_profiles.providers.city,
+        sellerName: o.providers.name,
+        sellerCity: o.providers.city,
         itemCount: o.order_items.length,
         payment: o.checkout_groups.payments[0] ?? null,
         createdAt: o.created_at,
@@ -409,8 +366,6 @@ export class AdminService {
       where: status ? { status } : {},
       include: {
         repair_requests: { select: { device_description: true, symptoms: true, city: true } },
-        appointments: { select: { technician_user_id: true, start_at: true } },
-        repair_order_items: { select: { unit_price: true, quantity: true } },
       },
       orderBy: { created_at: 'desc' },
       take,
@@ -418,7 +373,7 @@ export class AdminService {
     const userIds = [
       ...new Set([
         ...rows.map(r => r.customer_id),
-        ...rows.map(r => r.appointments?.technician_user_id).filter((id): id is string => Boolean(id)),
+        ...rows.map(r => r.technician_user_id),
       ]),
     ];
     const providerIds = [...new Set(rows.map(r => r.provider_id))];
@@ -440,9 +395,8 @@ export class AdminService {
     const provMap = new Map(providers.map(p => [p.id, p]));
     return rows.map(r => {
       const customer = userMap.get(r.customer_id);
-      const tech = r.appointments?.technician_user_id ? userMap.get(r.appointments.technician_user_id) : null;
+      const tech = userMap.get(r.technician_user_id);
       const provider = provMap.get(r.provider_id);
-      const sum = r.repair_order_items.reduce((s, i) => s + i.unit_price * BigInt(i.quantity), 0n);
       return {
         id: r.id,
         status: r.status,
@@ -452,7 +406,7 @@ export class AdminService {
         city: r.repair_requests?.city ?? provider?.city ?? '',
         deviceDescription: r.repair_requests?.device_description ?? 'Đơn sửa chữa',
         technicianName: tech?.full_name ?? null,
-        finalTotal: r.repair_order_items.length ? asMoney(sum) : null,
+        finalTotal: linesOf(r.items).length ? asMoney(linesTotal(r.items)) : null,
         createdAt: r.created_at,
       };
     });
@@ -462,7 +416,7 @@ export class AdminService {
     const rows = await this.db.service_prices.findMany({
       where: providerId ? { provider_id: providerId } : {},
       include: {
-        service_profiles: { include: { providers: { select: { id: true, name: true, city: true, status: true } } } },
+        providers: { select: { id: true, name: true, city: true, status: true } },
         categories: { select: { code: true, name: true } },
       },
       orderBy: [{ provider_id: 'asc' }, { service_name: 'asc' }],
@@ -471,8 +425,8 @@ export class AdminService {
     return rows.map(sp => ({
       id: sp.id,
       providerId: sp.provider_id,
-      providerName: sp.service_profiles.providers.name,
-      city: sp.service_profiles.providers.city,
+      providerName: sp.providers.name,
+      city: sp.providers.city,
       categoryCode: sp.categories?.code ?? null,
       categoryName: sp.categories?.name ?? null,
       serviceName: sp.service_name,
@@ -484,39 +438,40 @@ export class AdminService {
     }));
   }
 
-  async createFaultCategory(adminId: string, dto: CreateFaultCategoryDto) {
-    return withActor(this.db, adminId, tx => tx.fault_categories.create({ data: { name: dto.name.trim() } }))
-      .catch(e => mapDbError(e, 'Nhóm lỗi đã tồn tại'));
-  }
-
   async createFault(adminId: string, dto: CreateFaultDto) {
     return withActor(this.db, adminId, tx => tx.faults.create({
-      data: { fault_category_id: dto.faultCategoryId, code: dto.code.trim(), name: dto.name.trim() },
+      data: { category: dto.category.trim(), code: dto.code.trim(), name: dto.name.trim() },
     })).catch(e => mapDbError(e, 'Mã lỗi đã tồn tại'));
   }
 
   async createFaultPartMapping(adminId: string, dto: CreateFaultPartMappingDto) {
-    return withActor(this.db, adminId, tx => tx.fault_part_mappings.upsert({
-      where: { fault_id_category_id: { fault_id: dto.faultId, category_id: dto.categoryId } },
-      update: { source_ref: dto.sourceRef.trim() },
-      create: { fault_id: dto.faultId, category_id: dto.categoryId, source_ref: dto.sourceRef.trim() },
-    })).catch(e => mapDbError(e, 'Không thể ánh xạ lỗi với nhóm linh kiện'));
+    return withActor(this.db, adminId, async tx => {
+      const code = await this.partCode(tx, dto.categoryId);
+      const sourceRef = dto.sourceRef.trim();
+      const count = await tx.$executeRaw`UPDATE faults SET parts=parts || jsonb_build_object(${code}::text, ${sourceRef}::text) WHERE id=${dto.faultId}::uuid`;
+      if (!count) throw new NotFoundException('Không tìm thấy lỗi');
+      return { faultId: dto.faultId, categoryId: dto.categoryId, sourceRef };
+    });
   }
 
   async removeFaultPartMapping(adminId: string, faultId: string, categoryId: string) {
     return withActor(this.db, adminId, async tx => {
-      const { count } = await tx.fault_part_mappings.deleteMany({ where: { fault_id: faultId, category_id: categoryId } });
+      const code = await this.partCode(tx, categoryId);
+      const count = await tx.$executeRaw`UPDATE faults SET parts=parts - ${code}::text WHERE id=${faultId}::uuid AND parts ? ${code}::text`;
       if (!count) throw new NotFoundException('Lỗi này chưa gắn với nhóm linh kiện đó');
       return { faultId, categoryId, removed: true };
     });
   }
 
+  private async partCode(tx: Tx, categoryId: string) {
+    const category = await tx.categories.findUnique({ where: { id: categoryId } });
+    if (!category) throw new NotFoundException('Không tìm thấy nhóm linh kiện');
+    return category.code;
+  }
+
   async knowledgeDetail(id: string) {
     const doc = await this.db.knowledge_documents.findUnique({
       where: { id },
-      include: { knowledge_chunks: {
-        orderBy: { chunk_no: 'asc' }, select: { chunk_no: true, content: true, embedding_model: true },
-      } },
     });
     if (!doc) throw new NotFoundException('Không tìm thấy tài liệu tri thức');
     return doc;
@@ -526,7 +481,7 @@ export class AdminService {
     if (!Number.isInteger(page) || page < 1 || page > 100000) throw new BadRequestException('Trang không hợp lệ');
     const docs = await this.db.knowledge_documents.findMany({
       where: status ? { status } : {},
-      include: { _count: { select: { knowledge_chunks: true } } },
+      omit: { content: true },
       // Drafts written for review (VI-…) come before the raw KAGGLE-… imports.
       orderBy: [{ code: status === 'draft' ? 'desc' : 'asc' }, { version: 'desc' }],
       skip: (page - 1) * 200, take: 200,
@@ -534,7 +489,6 @@ export class AdminService {
     return docs.map(d => ({
       id: d.id, code: d.code, title: d.title, version: d.version, sourceUrl: d.source_url,
       metadata: d.metadata, isDemo: d.is_demo, status: d.status, reviewedAt: d.reviewed_at,
-      chunkCount: d._count.knowledge_chunks,
     }));
   }
 
@@ -546,13 +500,10 @@ export class AdminService {
           source_url: dto.sourceUrl.trim(),
           metadata: (dto.metadata ?? {}) as Prisma.InputJsonValue,
           is_demo: Boolean(dto.isDemo),
-          status: 'draft',
+          status: 'draft', content: dto.content.trim(),
         },
       });
-      await tx.knowledge_chunks.createMany({
-        data: dto.chunks.map((content, chunk_no) => ({ doc_id: doc.id, chunk_no, content: content.trim() })),
-      });
-      return { id: doc.id, code: doc.code, version: doc.version, status: doc.status, chunkCount: dto.chunks.length };
+      return { id: doc.id, code: doc.code, version: doc.version, status: doc.status };
     }).catch(e => mapDbError(e, 'Tài liệu tri thức với mã và phiên bản này đã tồn tại'));
   }
 
@@ -561,9 +512,6 @@ export class AdminService {
       const existing = await tx.knowledge_documents.findUnique({ where: { id: docId } });
       if (!existing) throw new NotFoundException('Không tìm thấy tài liệu tri thức');
       const now = new Date();
-      if (status === 'approved' && !await tx.knowledge_chunks.count({ where: { doc_id: docId } })) {
-        throw new BadRequestException('Không thể duyệt tài liệu trống');
-      }
       const updated = await tx.knowledge_documents.update({
         where: { id: docId },
         data: {
@@ -581,36 +529,32 @@ export class AdminService {
   private async embedKnowledge(docId: string) {
     const url = process.env.AI_SERVICE_URL;
     const token = process.env.AI_INTERNAL_TOKEN;
-    const pending = await this.db.knowledge_chunks.findMany({
-      where: { doc_id: docId, embedding_model: null }, select: { id: true, content: true }, orderBy: { chunk_no: 'asc' },
-    });
-    if (!pending.length) return true;
+    const doc = await this.db.knowledge_documents.findUniqueOrThrow({ where: { id: docId }, select: { content: true, embedding_model: true } });
+    if (doc.embedding_model) return true;
     if (!url || !token) return false;
+    const response = await fetch(url + '/internal/embed', {
+      method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Service-Token': token },
+      body: JSON.stringify({ texts: [doc.content.slice(0, 16000)] }), signal: AbortSignal.timeout(20000),
+    });
+    if (!response.ok) return false;
+    const { model, embeddings } = await response.json() as { model: string; embeddings: number[][] };
+    const [vector] = Array.isArray(embeddings) ? embeddings : [];
+    if (typeof model !== 'string' || embeddings.length !== 1
+      || !Array.isArray(vector) || !vector.length || !vector.every(Number.isFinite)) return false;
     // pgvector is optional: the column is real[] where the extension is not installed.
     const [column] = await this.db.$queryRaw<{ type: string }[]>`
       SELECT format_type(atttypid, NULL) AS type FROM pg_attribute
-      WHERE attrelid='knowledge_chunks'::regclass AND attname='embedding'`;
-    for (let i = 0; i < pending.length; i += 32) {
-      const batch = pending.slice(i, i + 32);
-      const response = await fetch(url + '/internal/embed', {
-        method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Service-Token': token },
-        body: JSON.stringify({ texts: batch.map(c => c.content.slice(0, 16000)) }), signal: AbortSignal.timeout(20000),
-      });
-      if (!response.ok) return false;
-      const { model, embeddings } = await response.json() as { model: string; embeddings: number[][] };
-      if (typeof model !== 'string' || !Array.isArray(embeddings) || embeddings.length !== batch.length
-        || !embeddings.every(v => Array.isArray(v) && v.length && v.every(Number.isFinite))) return false;
-      await this.db.$transaction(batch.map((chunk, n) => column.type.endsWith('vector')
-        ? this.db.$executeRaw`UPDATE knowledge_chunks SET embedding=${JSON.stringify(embeddings[n])}::vector, embedding_model=${model} WHERE id=${chunk.id}::uuid`
-        : this.db.$executeRaw`UPDATE knowledge_chunks SET embedding=${embeddings[n]}::real[], embedding_model=${model} WHERE id=${chunk.id}::uuid`));
-    }
+      WHERE attrelid='knowledge_documents'::regclass AND attname='embedding'`;
+    await (column.type.endsWith('vector')
+      ? this.db.$executeRaw`UPDATE knowledge_documents SET embedding=${JSON.stringify(vector)}::vector, embedding_model=${model} WHERE id=${docId}::uuid`
+      : this.db.$executeRaw`UPDATE knowledge_documents SET embedding=${vector}::real[], embedding_model=${model} WHERE id=${docId}::uuid`);
     return true;
   }
 
   async auditLogs(query: AuditQueryDto) {
     const rows = await this.db.audit_logs.findMany({
       where: {
-        ...(query.kind ? { entity: auditEntity(query.kind) } : {}),
+        ...(query.kind ? { entity: { in: auditEntities(query.kind) } } : {}),
         ...(query.actorId ? { actor_id: query.actorId } : {}),
       },
       include: { users: { select: { full_name: true } } },
@@ -644,13 +588,13 @@ export class AdminService {
         parts AS (
           SELECT d.day, sum(o.shipping_fee - o.discount + (
             SELECT coalesce(sum(i.unit_price * i.quantity), 0) FROM order_items i WHERE i.order_id=o.id))::bigint AS total
-          FROM done d JOIN orders o ON o.id=d.id WHERE d.entity='orders'
+          FROM done d JOIN orders o ON o.id=d.id WHERE d.entity='orders' AND o.status='completed'
             AND EXISTS (SELECT FROM payments p WHERE p.checkout_group_id=o.checkout_group_id AND p.status IN ('paid','refund_pending'))
           GROUP BY 1
         ),
         work AS (
-          SELECT d.day, sum(i.unit_price * i.quantity)::bigint AS total
-          FROM done d JOIN repair_order_items i ON i.repair_order_id=d.id WHERE d.entity='repair_orders' GROUP BY 1
+          SELECT d.day, sum(lines_total(o.items))::bigint AS total
+          FROM done d JOIN repair_orders o ON o.id=d.id WHERE d.entity='repair_orders' GROUP BY 1
         ),
         made AS (
           SELECT 'orders' AS kind, (created_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date AS day, count(*)::int AS n
@@ -674,8 +618,8 @@ export class AdminService {
         SELECT 'repairs', status, count(*)::int FROM repair_orders, since WHERE created_at >= since.at GROUP BY 2
         ORDER BY 3 DESC, 2`,
       this.db.$queryRaw<{ name: string; count: number }[]>`
-        SELECT f.name, count(DISTINCT r.analysis_id)::int AS count
-        FROM ai_recommendations r JOIN faults f ON f.id=r.fault_id JOIN ai_analyses a ON a.id=r.analysis_id
+        SELECT f.name, count(DISTINCT a.id)::int AS count
+        FROM ai_analyses a, jsonb_array_elements(a.recommendations) r JOIN faults f ON f.id=(r->>'fault_id')::uuid
         WHERE a.created_at >= ((now() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date - ${days - 1}::int)::timestamp
           AT TIME ZONE 'Asia/Ho_Chi_Minh'
         GROUP BY f.id, f.name ORDER BY 2 DESC, 1 LIMIT 6`,
@@ -699,12 +643,13 @@ export class AdminService {
   }
 
   async listRefunds() {
-    const rows = await this.db.refunds.findMany({
+    const rows = await this.db.payment_transactions.findMany({
+      where: { kind: 'refund' },
       include: { payments: { include: {
-        checkout_groups: { include: { orders: { include: { seller_profiles: { include: { providers: { select: { name: true } } } } } } } },
+        checkout_groups: { include: { orders: { include: { providers: { select: { name: true } } } } } },
         repair_orders: true,
       } } },
-      orderBy: { created_at: 'desc' },
+      orderBy: { received_at: 'desc' },
       take: 200,
     });
     const providerIds = rows.map(r => r.payments.repair_orders?.provider_id).filter((id): id is string => Boolean(id));
@@ -715,10 +660,10 @@ export class AdminService {
       const repair = r.payments.repair_orders;
       const orders = r.payments.checkout_groups?.orders ?? [];
       return {
-        id: r.id, paymentId: r.payment_id, reference: r.reference, amount: asMoney(r.amount), reason: r.reason,
-        status: r.status, createdAt: r.created_at, method: r.payments.method, paid: asMoney(r.payments.amount),
+        id: r.id, paymentId: r.payment_id, reference: r.provider_transaction_id, amount: asMoney(r.amount), reason: r.reason,
+        status: r.status, createdAt: r.received_at, method: r.payments.method, paid: asMoney(r.payments.amount),
         refunded: asMoney(r.payments.refunded), orderIds: orders.map(o => o.id), repairOrderId: repair?.id ?? null,
-        shops: repair ? [shops.get(repair.provider_id) ?? ''] : orders.map(o => o.seller_profiles.providers.name),
+        shops: repair ? [shops.get(repair.provider_id) ?? ''] : orders.map(o => o.providers.name),
       };
     });
   }
@@ -735,7 +680,7 @@ export class AdminService {
       this.db.products.count({ where: { status: 'pending' } }),
       this.db.orders.count(),
       this.db.repair_orders.count(),
-      this.db.disputes.count({ where: { status: { in: ['open', 'investigating'] } } }),
+      this.db.claims.count({ where: { kind: 'dispute', status: { in: ['open', 'investigating'] } } }),
       this.db.knowledge_documents.count({ where: { status: 'approved' } }),
       this.db.knowledge_documents.count({ where: { status: 'draft' } }),
     ]);

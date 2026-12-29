@@ -59,11 +59,6 @@ export class CommerceController {
     return this.orders.cancel(customer, id);
   }
 
-  @Post('orders/:id/confirm-delivery') @HttpCode(200)
-  confirmDelivery(@CustomerId() customer: string, @Param('id', ParseUUIDPipe) id: string) {
-    return this.sellerOrders.customerConfirmDelivery(customer, id);
-  }
-
   @Post('orders/:id/return-request') @HttpCode(200)
   returnRequest(@CustomerId() customer: string, @Param('id', ParseUUIDPipe) id: string, @Body() dto: ReturnRequestDto) {
     return this.sellerOrders.customerRequestReturn(customer, id, dto?.reason);

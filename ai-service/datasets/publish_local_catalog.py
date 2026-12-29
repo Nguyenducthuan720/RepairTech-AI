@@ -153,15 +153,12 @@ def publish_repair_parts(db):
     db.execute("SELECT set_config('app.actor_id', %s, true)", (REVIEW_ACTOR,))
     added = 0
     for category, scope, brand, sku, name, price, model, note, source in REPAIR_PARTS:
-        db.execute("INSERT INTO brands(name) VALUES (%s) ON CONFLICT (name) DO NOTHING", (brand,))
         photo, previous, origin = repair_photo(sku)
-        row = db.execute("""INSERT INTO products(provider_id,category_id,brand_id,sku,name,description,
-            image_url,price,warranty_months,status,reviewed_by,reviewed_at)
-            SELECT %s,c.id,b.id,%s,%s,%s,%s,%s,12,'published',%s,now()
-            FROM categories c, brands b WHERE c.code=%s AND b.name=%s
+        row = db.execute("""INSERT INTO products(provider_id,category_id,brand,sku,name,description,
+            image_url,price,on_hand,warranty_months,status,reviewed_by,reviewed_at)
+            SELECT %s,id,%s,%s,%s,%s,%s,%s,10,12,'published',%s,now() FROM categories WHERE code=%s
             ON CONFLICT (provider_id,sku) DO NOTHING RETURNING id""",
-            (DEMO_PROVIDER, sku, name, note, photo,
-             price, REVIEW_ACTOR, category, brand)).fetchone()
+            (DEMO_PROVIDER, brand, sku, name, note, photo, price, REVIEW_ACTOR, category)).fetchone()
         inserted = bool(row)
         if not inserted:
             row = db.execute("""SELECT id,image_url FROM products
@@ -173,23 +170,18 @@ def publish_repair_parts(db):
                     continue
                 db.execute("UPDATE products SET image_url=%s WHERE id=%s", (photo, row[0]))
         product = row[0]
-        db.execute("""INSERT INTO product_specifications(product_id,name,value)
-            VALUES (%s,'Nguồn ảnh tham khảo',%s) ON CONFLICT DO NOTHING""", (product, origin))
+        specs = {"Nguồn ảnh tham khảo": origin}
+        if inserted:
+            specs |= {k: v for k, v in (("Thiết bị", scope), ("Dòng máy", model), ("Tài liệu tham khảo", source)) if v}
+        db.execute("UPDATE products SET specifications=%s::jsonb || specifications WHERE id=%s",
+                   (json.dumps(specs, ensure_ascii=False), product))
         if not inserted:
             continue  # Initial inventory and compatibility belong to new listings only.
         added += 1
-        db.execute("UPDATE inventories SET on_hand=10 WHERE product_id=%s", (product,))
-        db.execute("""INSERT INTO stock_movements(product_id,delta_on_hand,delta_reserved,reason)
-                      VALUES (%s,10,0,'demo')""", (product,))
-        for key, value in (("Thiết bị", scope), ("Dòng máy", model), ("Tài liệu tham khảo", source)):
-            if value:
-                db.execute("INSERT INTO product_specifications(product_id,name,value) VALUES (%s,%s,%s)",
-                           (product, key, value))
         if not model:
             continue
-        device = db.execute("""SELECT m.id FROM device_models m JOIN brands b ON b.id=m.brand_id
-            JOIN device_types t ON t.id=m.device_type_id WHERE m.model=%s AND b.name=%s AND t.code='laptop'""",
-            (model, brand)).fetchone()
+        device = db.execute("SELECT id FROM device_models WHERE model=%s AND brand=%s AND device_type='laptop'",
+                            (model, brand)).fetchone()
         if not device:
             raise ValueError("Unknown device model " + model)
         verified = sku in {"01AV452", "KB-T480-US"}
@@ -261,13 +253,8 @@ def main():
 
         stocked = db.execute(
             """
-            UPDATE inventories i
-            SET on_hand = 15
-            FROM products p
-            WHERE i.product_id = p.id
-              AND p.provider_id = %s::uuid
-              AND p.status = 'published'
-              AND i.on_hand = 0
+            UPDATE products SET on_hand = 15
+            WHERE provider_id = %s::uuid AND status = 'published' AND on_hand = 0
             """,
             (DEMO_PROVIDER,),
         ).rowcount

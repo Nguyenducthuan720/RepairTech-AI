@@ -4,8 +4,8 @@ import { adminApi, type AdminKnowledgeDetail, type AdminKnowledgeDoc } from '@/l
 import { ApiError } from '@/lib/shop-api'
 import { Button } from '@/components/ui/button'
 import {
-  AdminAlert, AdminPanel, AdminSectionHeader, EmptyState, FilterChips, formatDate, SkeletonRows, StatusBadge,
-} from '@/pages/admin/components/AdminPrimitives'
+  Alert, Panel, SectionHeader, EmptyState, FilterChips, formatDate, SkeletonRows, StatusBadge,
+} from '@/components/portal/Primitives'
 
 type DocStatus = 'approved' | 'draft' | 'archived'
 
@@ -27,7 +27,7 @@ export function AiKnowledgeSection({ refreshKey, onGlobalRefresh }: { refreshKey
   const [title, setTitle] = useState('')
   const [version, setVersion] = useState('1.0')
   const [sourceUrl, setSourceUrl] = useState('')
-  const [chunksText, setChunksText] = useState('')
+  const [content, setContent] = useState('')
 
   useEffect(() => {
     let active = true
@@ -80,12 +80,8 @@ export function AiKnowledgeSection({ refreshKey, onGlobalRefresh }: { refreshKey
 
   async function handleCreate(e: FormEvent) {
     e.preventDefault()
-    const chunks = chunksText
-      .split(/\n\s*\n/)
-      .map(s => s.trim())
-      .filter(Boolean)
-    if (chunks.length === 0) {
-      setErr('Cần nhập ít nhất một đoạn nội dung.')
+    if (!content.trim()) {
+      setErr('Cần nhập nội dung tài liệu.')
       return
     }
     setBusyId('create-doc')
@@ -97,12 +93,12 @@ export function AiKnowledgeSection({ refreshKey, onGlobalRefresh }: { refreshKey
         title: title.trim(),
         version: version.trim() || '1.0',
         sourceUrl: sourceUrl.trim(),
-        chunks,
+        content: content.trim(),
       })
       setCode('')
       setTitle('')
       setSourceUrl('')
-      setChunksText('')
+      setContent('')
       setShowCreate(false)
       setStatus('draft')
       setPage(1)
@@ -117,7 +113,7 @@ export function AiKnowledgeSection({ refreshKey, onGlobalRefresh }: { refreshKey
 
   return (
     <div className="space-y-6">
-      <AdminSectionHeader
+      <SectionHeader
         title="Kho tri thức AI"
         description="Đọc và duyệt tài liệu hướng dẫn mà AI được dùng khi tư vấn cho khách."
         actions={
@@ -127,11 +123,11 @@ export function AiKnowledgeSection({ refreshKey, onGlobalRefresh }: { refreshKey
         }
       />
 
-      <AdminAlert kind="success" message={notice} />
-      <AdminAlert kind="error" message={err} />
+      <Alert kind="success" message={notice} />
+      <Alert kind="error" message={err} />
 
       {showCreate && (
-        <AdminPanel title="Thêm tài liệu mới" subtitle="Tài liệu được lưu ở dạng bản nháp. AI chỉ dùng sau khi bạn duyệt.">
+        <Panel title="Thêm tài liệu mới" subtitle="Tài liệu được lưu ở dạng bản nháp. AI chỉ dùng sau khi bạn duyệt.">
           <form onSubmit={handleCreate} className="p-5 grid grid-cols-1 sm:grid-cols-12 gap-4">
             <label className="sm:col-span-3 flex flex-col gap-1.5 text-xs font-semibold">
               Mã tài liệu
@@ -154,9 +150,9 @@ export function AiKnowledgeSection({ refreshKey, onGlobalRefresh }: { refreshKey
                 className="h-11 rounded-lg border border-outline-variant bg-white px-3 text-sm font-normal" />
             </label>
             <label className="sm:col-span-12 flex flex-col gap-1.5 text-xs font-semibold">
-              Nội dung (cách mỗi đoạn bằng một dòng trống)
-              <textarea required rows={5} value={chunksText} onChange={e => setChunksText(e.target.value)}
-                placeholder="Đoạn 1: Triệu chứng và bước kiểm tra an toàn ban đầu...&#10;&#10;Đoạn 2: Các nguyên nhân gốc cần loại trừ trước khi thay linh kiện..."
+              Nội dung
+              <textarea required rows={8} maxLength={60000} value={content} onChange={e => setContent(e.target.value)}
+                placeholder="Triệu chứng và bước kiểm tra an toàn ban đầu...&#10;&#10;Các nguyên nhân cần loại trừ trước khi thay linh kiện..."
                 className="rounded-lg border border-outline-variant bg-white p-3 text-sm font-normal" />
             </label>
             <div className="sm:col-span-12 flex justify-end gap-2">
@@ -164,10 +160,10 @@ export function AiKnowledgeSection({ refreshKey, onGlobalRefresh }: { refreshKey
               <Button type="submit" size="sm" disabled={busyId === 'create-doc'}>Lưu tài liệu nháp</Button>
             </div>
           </form>
-        </AdminPanel>
+        </Panel>
       )}
 
-      <AdminPanel
+      <Panel
         title={`Danh sách tài liệu (${docs.length})`}
         subtitle="AI chỉ trả lời khách dựa trên tài liệu đã duyệt."
         toolbar={
@@ -196,7 +192,7 @@ export function AiKnowledgeSection({ refreshKey, onGlobalRefresh }: { refreshKey
                     <button
                       type="button"
                       onClick={() => toggleExpand(doc.id)}
-                      className="flex items-start gap-2.5 text-left min-w-0 flex-1"
+                      className="flex items-start gap-2.5 text-left min-w-0 flex-1 max-sm:basis-full"
                     >
                       <span className="mt-0.5 text-outline shrink-0">
                         {isOpen ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
@@ -206,12 +202,11 @@ export function AiKnowledgeSection({ refreshKey, onGlobalRefresh }: { refreshKey
                         <div className="flex flex-wrap items-center gap-2 mt-1 text-xs text-on-surface-variant">
                           <span className="font-mono">{doc.code}</span>
                           <span>· v{doc.version}</span>
-                          <span>· {doc.chunkCount} đoạn</span>
                           {doc.reviewedAt && <span>· Duyệt {formatDate(doc.reviewedAt)}</span>}
                         </div>
                       </div>
                     </button>
-                    <div className="flex items-center gap-2 shrink-0">
+                    <div className="flex items-center gap-2 shrink-0 max-sm:pl-6">
                       <StatusBadge status={doc.status} />
                       {doc.status !== 'approved' && (
                         <Button size="sm" disabled={busyId === doc.id} onClick={() => moderate(doc, 'approve')}>
@@ -234,16 +229,9 @@ export function AiKnowledgeSection({ refreshKey, onGlobalRefresh }: { refreshKey
                       {detailLoading ? (
                         <p className="text-xs text-on-surface-variant">Đang tải nội dung…</p>
                       ) : detail ? (
-                        <div className="space-y-2">
-                          {detail.knowledge_chunks.map(c => (
-                            <div key={c.chunk_no} className="rounded-lg bg-white border border-outline-variant p-3.5 text-xs">
-                              <div className="flex items-center justify-between text-on-surface-variant mb-1.5">
-                                <span className="font-semibold text-primary">Đoạn {c.chunk_no + 1}</span>
-                                {doc.status === 'approved' && !c.embedding_model && <span>AI chưa tìm được đoạn này theo ý nghĩa</span>}
-                              </div>
-                              <p className="text-on-surface leading-relaxed whitespace-pre-wrap">{c.content}</p>
-                            </div>
-                          ))}
+                        <div className="rounded-lg bg-white border border-outline-variant p-3.5 text-xs">
+                          {doc.status === 'approved' && !detail.embedding_model && <p className="mb-1.5 text-on-surface-variant">AI chưa tìm được tài liệu này theo ý nghĩa</p>}
+                          <p className="text-on-surface leading-relaxed whitespace-pre-wrap">{detail.content}</p>
                         </div>
                       ) : null}
                     </div>
@@ -261,7 +249,7 @@ export function AiKnowledgeSection({ refreshKey, onGlobalRefresh }: { refreshKey
             <Button size="sm" variant="outline" disabled={docs.length < 200} onClick={() => setPage(p => p + 1)}>Trang sau</Button>
           </div>
         </div>
-      </AdminPanel>
+      </Panel>
     </div>
   )
 }

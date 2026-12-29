@@ -47,16 +47,14 @@ export class AuthService {
     const passwordHash = await hash(input.password, 12);
     try {
       return await this.db.$transaction(async tx => {
-        const customer = await tx.roles.findUniqueOrThrow({ where: { code: 'customer' } });
         const user = await tx.users.create({
           data: {
             email: input.email.toLowerCase(), full_name: input.fullName.trim(),
             password_hash: passwordHash, status: enabled ? 'active' : 'pending',
-            email_verified_at: enabled ? new Date() : null,
+            email_verified_at: enabled ? new Date() : null, roles: ['customer'],
           },
           select: { id: true, email: true, status: true },
         });
-        await tx.user_roles.create({ data: { user_id: user.id, role_id: customer.id } });
         if (!enabled) {
           const verifyToken = randomBytes(32).toString('base64url');
           await tx.user_tokens.create({
@@ -209,14 +207,14 @@ export class AuthService {
       where: { id: claims.sub, status: 'active' },
       select: {
         id: true, email: true, full_name: true, phone: true, email_verified_at: true,
-        user_roles: { select: { roles: { select: { code: true } } } },
+        roles: true,
       },
     });
     if (!user) throw new UnauthorizedException();
     return {
       id: user.id, email: user.email, fullName: user.full_name,
       phone: user.phone, emailVerifiedAt: user.email_verified_at,
-      roles: user.user_roles.map(r => r.roles.code),
+      roles: user.roles,
     };
   }
 

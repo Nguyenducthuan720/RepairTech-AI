@@ -3,13 +3,15 @@ import { PrismaService } from '../../prisma/prisma.module';
 
 /** Public name of each audited record kind. Table and column names never leave the API. */
 const KINDS: Record<string, string> = {
-  users: 'account', user_roles: 'role', providers: 'shop', provider_members: 'shop-member', products: 'product',
-  inventories: 'stock', orders: 'order', quotations: 'quote', quotation_items: 'quote-item', appointments: 'appointment',
-  repair_orders: 'repair', repair_change_requests: 'extra-work', payments: 'payment', payment_transactions: 'transaction',
-  refunds: 'refund', product_reviews: 'product-review', service_reviews: 'service-review', ai_feedback: 'ai-feedback',
+  users: 'account', providers: 'shop', provider_members: 'shop-member', products: 'product', orders: 'order', order_items: 'order',
+  quotations: 'quote', repair_orders: 'repair', payments: 'payment', payment_transactions: 'transaction', reviews: 'review',
+  ai_feedback: 'ai-feedback',
+  // Written before the tables were merged.
+  user_roles: 'account', inventories: 'product', stock_movements: 'product', quotation_items: 'quote', appointments: 'repair',
+  repair_change_requests: 'quote', refunds: 'transaction', product_reviews: 'review', service_reviews: 'review',
 };
-export const AUDIT_KINDS = Object.values(KINDS);
-export const auditEntity = (kind: string) => Object.keys(KINDS).find(entity => KINDS[entity] === kind);
+export const AUDIT_KINDS = [...new Set(Object.values(KINDS))];
+export const auditEntities = (kind: string) => Object.keys(KINDS).filter(entity => KINDS[entity] === kind);
 
 type Format = 'money' | 'number' | 'status' | 'role' | 'yesno' | 'text';
 const FIELDS: Record<string, [label: string, format: Format]> = {
@@ -17,7 +19,8 @@ const FIELDS: Record<string, [label: string, format: Format]> = {
   amount: ['Số tiền', 'money'], refunded: ['Đã hoàn', 'money'], on_hand: ['Tồn kho', 'number'],
   reserved: ['Đang giữ cho khách', 'number'], quantity: ['Số lượng', 'number'], version: ['Lần báo giá', 'number'],
   rating: ['Số sao', 'number'], member_role: ['Vai trò tại cửa hàng', 'role'], active: ['Đang làm việc', 'yesno'],
-  comment: ['Góp ý', 'text'],
+  comment: ['Góp ý', 'text'], technician_active: ['Là kỹ thuật viên', 'yesno'], visit_status: ['Lịch hẹn', 'status'],
+  hold_status: ['Giữ hàng', 'status'], role: ['Vai trò', 'role'], delta_on_hand: ['Thay đổi tồn kho', 'number'], reason: ['Lý do', 'text'],
 };
 
 type Values = Record<string, unknown>;
@@ -33,29 +36,26 @@ export async function auditView(db: PrismaService, rows: LogRow[]) {
   const all = rows.map(row => ({ row, before: values(row.before_values), after: values(row.after_values) }));
   const ids = (key: string, entity?: string) => [...new Set(all
     .filter(l => !entity || l.row.entity === entity).map(l => id(l.after[key] ?? l.before[key])).filter(Boolean))];
-  const [products, shops, users, roles] = await Promise.all([
+  const [products, shops, users] = await Promise.all([
     db.products.findMany({ where: { id: { in: [...ids('product_id'), ...ids('id', 'products')] } }, select: { id: true, name: true } }),
     db.providers.findMany({ where: { id: { in: [...ids('provider_id', 'provider_members'), ...ids('id', 'providers')] } }, select: { id: true, name: true } }),
     db.users.findMany({ where: { id: { in: [...ids('user_id'), ...ids('id', 'users')] } }, select: { id: true, full_name: true } }),
-    db.roles.findMany(),
   ]);
   const names = new Map([...products, ...shops, ...users.map(u => ({ id: u.id, name: u.full_name }))].map(r => [r.id, r.name]));
-  const roleCodes = new Map(roles.map(r => [r.id, r.code]));
 
   return all.map(({ row, before, after }) => {
     const now = { ...before, ...after };
     const name = (key: string) => names.get(id(now[key])) ?? '';
     const subject = row.entity === 'provider_members' ? [name('user_id'), name('provider_id')].filter(Boolean).join(' · ')
       : row.entity === 'user_roles' ? name('user_id')
-      : row.entity === 'inventories' || row.entity === 'quotation_items' ? name('product_id')
+      : ['inventories', 'stock_movements', 'order_items', 'quotation_items'].includes(row.entity) ? name('product_id')
       : name('id') || shortCode(now.id);
     const changes = Object.entries(FIELDS)
       .filter(([key]) => (before[key] ?? null) !== (after[key] ?? null))
       .map(([key, [label, format]]) => ({ label, format, before: before[key] ?? null, after: after[key] ?? null }));
-    if (row.entity === 'user_roles') changes.push({
-      label: 'Vai trò', format: 'role',
-      before: roleCodes.get(id(before.role_id)) ?? null, after: roleCodes.get(id(after.role_id)) ?? null,
-    });
+    const roles = (v: Values) => Array.isArray(v.roles) ? v.roles as string[] : [];
+    for (const role of roles(before).filter(r => !roles(after).includes(r))) changes.push({ label: 'Vai trò', format: 'role', before: role, after: null });
+    for (const role of roles(after).filter(r => !roles(before).includes(r))) changes.push({ label: 'Vai trò', format: 'role', before: null, after: role });
     return {
       id: row.id, actor: row.users?.full_name ?? null, kind: KINDS[row.entity] ?? 'other',
       action: row.action, subject, changes, createdAt: row.created_at,

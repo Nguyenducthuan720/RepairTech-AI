@@ -1,6 +1,7 @@
 import { CircuitBoard, LayoutDashboard, ShoppingBag, UserRound } from 'lucide-react'
-import type { PageRoute, Product } from '@/types/domain'
+import type { Category, PageRoute, Product } from '@/types/domain'
 import type { ShopController } from '@/hooks/useShop'
+import { CategoryMenu } from '@/components/layout/CategoryMenu'
 import { SearchBox } from '@/components/layout/SearchBox'
 import { NotificationBell } from '@/components/layout/NotificationBell'
 import { useCurrentInView } from '@/hooks/useCurrentInView'
@@ -17,7 +18,9 @@ const NAV_ITEMS: { id: PageRoute; label: string }[] = [
 
 const action = 'relative inline-flex items-center justify-center gap-2 h-11 min-w-11 px-2.5 max-sm:min-w-10 max-sm:px-1.5 rounded-lg text-sm font-medium text-white hover:bg-white/10 transition-colors focus-visible:outline-tag'
 
-export function Header({ route, query, onNavigate, onSearch, onSelectProduct, shop }: {
+export function Header({ route, query, onNavigate, onSearch, onSelectProduct, onBrowse, categories, shop }: {
+  categories: Category[]
+  onBrowse: (code: string) => void
   route: PageRoute
   query: string
   onNavigate: (next: PageRoute, tab?: string) => void
@@ -34,7 +37,7 @@ export function Header({ route, query, onNavigate, onSearch, onSelectProduct, sh
 
   return (
     <header className="relative md:sticky top-0 z-30 bg-board text-white">
-      <div className="max-w-[1280px] mx-auto px-4 sm:px-6 pt-3 md:pb-0 flex flex-wrap md:flex-nowrap items-center gap-x-2 md:gap-x-4 lg:gap-x-8 gap-y-2.5">
+      <div className="max-w-[1280px] mx-auto px-4 sm:px-6 pt-3 md:pb-0 flex flex-wrap md:flex-nowrap items-center gap-x-0 min-[360px]:gap-x-2 md:gap-x-4 lg:gap-x-8 gap-y-2.5">
         <button type="button" onClick={() => onNavigate('home')} className="flex items-center gap-2 sm:gap-2.5 shrink-0 rounded-lg py-1 focus-visible:outline-tag">
           <CircuitBoard size={28} className="text-tag" strokeWidth={1.75} aria-hidden="true" />
           <span className={cn('text-lg sm:text-xl font-extrabold tracking-tight', canOperate && 'max-[359px]:sr-only')}>RepairTech AI</span>
@@ -63,14 +66,17 @@ export function Header({ route, query, onNavigate, onSearch, onSelectProduct, sh
         </div>
       </div>
 
-      <nav ref={nav} aria-label="Điều hướng chính" className="max-w-[1280px] mx-auto px-2 max-sm:pr-10 sm:px-4 flex max-sm:[mask-image:linear-gradient(to_right,black_calc(100%-2.5rem),transparent)] overflow-x-auto [scrollbar-width:none]">
-        {NAV_ITEMS.map(item => (
-          <button key={item.id} type="button" aria-current={isActive(item.id) ? 'page' : undefined} onClick={() => onNavigate(item.id)}
-            className="px-2.5 sm:px-3 py-3 text-sm font-medium whitespace-nowrap text-white/80 border-b-[3px] border-transparent hover:text-white aria-[current=page]:text-white aria-[current=page]:font-semibold aria-[current=page]:border-tag transition-colors focus-visible:outline-tag focus-visible:-outline-offset-2">
-            {item.label}
-          </button>
-        ))}
+      <div className="max-w-[1280px] mx-auto pl-4 sm:px-6 flex items-center gap-1 sm:gap-3">
+        <CategoryMenu categories={categories} onBrowse={onBrowse} onAll={() => onNavigate('store')} />
+        <nav ref={nav} aria-label="Điều hướng chính" className="min-w-0 flex-1 max-sm:pr-10 flex max-sm:[mask-image:linear-gradient(to_right,black_calc(100%-2.5rem),transparent)] overflow-x-auto [scrollbar-width:none]">
+          {NAV_ITEMS.map(item => (
+            <button key={item.id} type="button" aria-current={isActive(item.id) ? 'page' : undefined} onClick={() => onNavigate(item.id)}
+              className="px-2.5 sm:px-3 py-3 text-sm font-medium whitespace-nowrap text-white/80 border-b-[3px] border-transparent hover:text-white aria-[current=page]:text-white aria-[current=page]:font-semibold aria-[current=page]:border-tag transition-colors focus-visible:outline-tag focus-visible:-outline-offset-2">
+              {item.label}
+            </button>
+          ))}
       </nav>
+      </div>
     </header>
   )
 }

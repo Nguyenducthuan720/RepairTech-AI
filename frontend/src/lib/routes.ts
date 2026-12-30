@@ -14,15 +14,17 @@ export type Place = {
   route: PageRoute
   productId?: string
   category?: string
+  brand?: string
   query?: string
   tab?: string
   orderId?: string
 }
 
-export function toPath({ route, productId, category, query, tab, orderId }: Place) {
+export function toPath({ route, productId, category, brand, query, tab, orderId }: Place) {
   if (route === 'part-detail') return '/linh-kien/' + productId
   const params = new URLSearchParams()
   if (category) params.set('nhom', category)
+  if (brand) params.set('hang', brand)
   if (query) params.set('q', query)
   if (tab) params.set('muc', tab)
   if (orderId) params.set('don', orderId)
@@ -37,7 +39,7 @@ export function fromLocation(): Place {
   if (productId) return { route: 'part-detail', productId }
   const route = (Object.keys(PATHS) as (keyof typeof PATHS)[]).find(key => PATHS[key] === path) ?? 'home'
   return {
-    route, category: params.get('nhom') ?? '', query: params.get('q') ?? '',
+    route, category: params.get('nhom') ?? '', brand: params.get('hang') ?? '', query: params.get('q') ?? '',
     tab: params.get('muc') ?? undefined, orderId: params.get('don') ?? undefined,
   }
 }

@@ -2,14 +2,13 @@ import { BadRequestException, ConflictException, ForbiddenException, Injectable,
 import { randomUUID } from 'node:crypto';
 import { PrismaService } from '../../prisma/prisma.module';
 import { assertNotOwnShop, assertProviderMember, mapDbError, Tx, withActor } from '../../middleware/transaction.helper';
-import { toLines } from '../../middleware/lines';
 import { NotificationsService } from '../notifications/notifications.module';
-import { CounterDecisionDto, IntakeDto } from './repair.dto';
+import { CounterDecisionDto, IntakeDto, ReceiveDeviceDto } from './repair.dto';
 import { cleanSerial, RepairService } from './repair.service';
+import { freeInspection, INSPECTION_MINUTES, lockCounter } from './visit';
 
 /** With this many devices already at the counter, a new customer gets a slip and a call back (BR-080). */
 export const COUNTER_LIMIT = 10;
-const INSPECTION_MINUTES = 30;
 const MINUTE = 60_000;
 
 /** Devices handed over at the counter, without a booking or an account. */
@@ -27,6 +26,10 @@ export class IntakeService {
       const waiting = await this.atCounter(tx, providerId);
       const customerId = await this.customerOf(tx, dto);
       await assertNotOwnShop(tx, [providerId], customerId);
+      // Without this, a device booked on the web would get a second order at the counter (BR-087).
+      if (!dto.anotherDevice && (await this.search(tx, providerId, dto.phone)).some(m => m.next !== 'in_shop')) {
+        throw new ConflictException('Khách này đang có lịch hẹn hoặc yêu cầu chờ nhận máy. Hãy tìm theo số điện thoại rồi nhận máy từ đó.');
+      }
       const queued = waiting >= COUNTER_LIMIT;
       const request = await tx.repair_requests.create({ data: {
         customer_id: customerId, device_description: dto.deviceDescription.trim(), symptoms: dto.symptoms.trim(),
@@ -45,15 +48,61 @@ export class IntakeService {
     }).catch(e => mapDbError(e, 'Không thể tiếp nhận máy'));
   }
 
-  /** The customer on a slip came back with the device. */
-  async receiveTicket(actorId: string, providerId: string, requestId: string) {
+  /** Finds what this customer already has at the shop, by phone, booking code or slip code (BR-087). */
+  async find(actorId: string, providerId: string, query: string) {
+    await assertProviderMember(this.db, providerId, actorId);
+    return this.search(this.db, providerId, query);
+  }
+
+  private search(tx: Tx, providerId: string, query: string) {
+    const digits = query.replace(/\D/g, '');
+    const phone = /^[\d\s+().-]+$/.test(query.trim()) && digits.length >= 9 ? digits.slice(-9) : null;
+    const code = query.trim().replace(/^(#|PT-)/i, '').toLowerCase();
+    if (!phone && !/^[0-9a-f]{8}$/.test(code)) {
+      throw new BadRequestException('Hãy nhập đủ số điện thoại, hoặc mã hẹn 8 ký tự');
+    }
+    return tx.$queryRaw<{
+      requestId: string; repairOrderId: string | null; next: 'receive' | 'convert' | 'in_shop'; status: string; device: string; symptoms: string
+      serialNumber: string | null; startAt: Date | null; name: string; phone: string | null; onSite: boolean
+    }[]>`
+      SELECT r.id AS "requestId", o.id AS "repairOrderId", r.device_description AS device,
+        regexp_replace(r.symptoms, '^\\[[A-Z_]+\\]\\s*|\\s*[—·]\\s*SĐT: [0-9+]+$', '', 'g') AS symptoms, r.serial_number AS "serialNumber",
+        o.start_at AS "startAt", u.full_name AS name, u.phone, r.service_mode='on_site' AS "onSite", coalesce(o.status, r.status) AS status,
+        CASE WHEN o.id IS NULL THEN 'convert' WHEN o.status='scheduled' THEN 'receive' ELSE 'in_shop' END AS next
+      FROM repair_requests r JOIN users u ON u.id=r.customer_id
+      LEFT JOIN repair_orders o ON o.request_id=r.id AND o.status NOT IN ('completed','cancelled')
+      WHERE ${providerId}::uuid=ANY(r.recipient_ids) AND NOT ${providerId}::uuid=ANY(r.declined_ids)
+        AND (o.provider_id=${providerId}::uuid OR (o.id IS NULL AND r.status IN ('requested','quoted')))
+        AND (CASE WHEN ${phone}::text IS NULL THEN r.id::text LIKE ${code + '%'} OR o.id::text LIKE ${code + '%'}
+          ELSE right(regexp_replace(u.phone, '\\D', '', 'g'), 9)=${phone} OR r.symptoms LIKE ${'%SĐT: %' + phone + '%'} END)
+      ORDER BY o.start_at NULLS LAST, r.created_at DESC LIMIT 10`;
+  }
+
+  /** The customer kept the appointment: any clerk can take the device, the technician may be busy (BR-087). */
+  async receiveBooked(actorId: string, providerId: string, orderId: string, dto: ReceiveDeviceDto) {
+    const order = await this.db.repair_orders.findFirst({
+      where: { id: orderId, provider_id: providerId }, select: { repair_requests: { select: { service_mode: true } } },
+    });
+    if (!order) throw new NotFoundException('Không tìm thấy lịch hẹn ở cửa hàng này');
+    if (order.repair_requests.service_mode !== 'at_store') throw new ConflictException('Lịch sửa tận nơi do kỹ thuật viên nhận máy');
+    await this.repair.startInspection(actorId, orderId, dto, 'counter');
+    return { repairOrderId: orderId };
+  }
+
+  /** A customer with a call-back slip, or with a web request that has no hour yet, handed the device over. */
+  async receiveTicket(actorId: string, providerId: string, requestId: string, dto: ReceiveDeviceDto = {}) {
     return withActor(this.db, actorId, async tx => {
       await this.assertCounter(tx, providerId, actorId);
+      await tx.$queryRaw`SELECT id FROM repair_requests WHERE id=${requestId}::uuid FOR UPDATE`;
       const request = await tx.repair_requests.findFirst({
-        where: { id: requestId, awaiting_callback: true, status: 'requested', recipient_ids: { has: providerId } },
+        where: { id: requestId, status: { in: ['requested', 'quoted'] }, service_mode: 'at_store', recipient_ids: { has: providerId } },
       });
-      if (!request) throw new NotFoundException('Phiếu này đã được xử lý hoặc không thuộc cửa hàng');
-      await tx.repair_requests.update({ where: { id: requestId }, data: { awaiting_callback: false } });
+      if (!request || request.declined_ids.includes(providerId)) throw new NotFoundException('Phiếu này đã được xử lý hoặc không thuộc cửa hàng');
+      const serial = cleanSerial(dto.serialNumber);
+      await tx.repair_requests.update({ where: { id: requestId }, data: {
+        awaiting_callback: false, received_ids: [...new Set([...request.received_ids, providerId])],
+        ...(serial ? { serial_number: serial } : {}), ...(dto.condition?.trim() ? { intake_note: dto.condition.trim() } : {}),
+      } });
       return { requestId, repairOrderId: await this.openVisit(tx, requestId, providerId, request.customer_id) };
     }).catch(e => mapDbError(e, 'Không thể tiếp nhận máy'));
   }
@@ -108,8 +157,7 @@ export class IntakeService {
     if (!shop.is_service) {
       throw new BadRequestException('Cửa hàng chưa đăng ký dịch vụ sửa chữa');
     }
-    // One counter at a time, so two clerks cannot both take the last place or the same technician.
-    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${'counter:' + providerId}, 0))`;
+    await lockCounter(tx, providerId);
   }
 
   private atCounter(tx: Tx, providerId: string) {
@@ -129,6 +177,21 @@ export class IntakeService {
       email: `khach-${randomUUID()}@tai-quay.invalid`, full_name: dto.fullName.trim(), phone, is_walk_in: true, status: 'pending',
     } });
     return created.id;
+  }
+
+  /** A web customer may have chosen a price already. Quotes still waiting for an answer end here, because the device is at this shop. */
+  private async agreedQuote(tx: Tx, requestId: string, providerId: string) {
+    const chosen = await tx.quotations.findFirst({ where: { request_id: requestId, kind: { not: 'change' }, status: 'accepted' } });
+    const valid = chosen && chosen.expires_at > new Date();
+    if (valid && chosen.provider_id !== providerId) throw new ConflictException('Khách đã chọn báo giá của cửa hàng khác cho máy này');
+    if (chosen && !valid) await tx.quotations.update({ where: { id: chosen.id }, data: { status: 'superseded' } });
+    const waiting = { request_id: requestId, kind: { not: 'change' }, status: 'sent' };
+    const others = await tx.quotations.findMany({ where: { ...waiting, provider_id: { not: providerId } }, select: { provider_id: true } });
+    await tx.quotations.updateMany({ where: waiting, data: { status: 'rejected' } });
+    for (const shop of new Set(others.map(q => q.provider_id))) {
+      await this.notifications.notifyShop(shop, 'quotation_rejected', 'Khách đã mang máy tới cửa hàng khác.', requestId, tx);
+    }
+    return valid ? chosen.id : null;
   }
 
   /** The device is here now: a free inspection with the technician who is free first. */
@@ -151,16 +214,10 @@ export class IntakeService {
       return { ...t, start };
     }).sort((a, b) => a.start - b.start);
 
-    const quote = await tx.quotations.create({ data: {
-      request_id: requestId, provider_id: providerId, version: 1, kind: 'preliminary', status: 'draft',
-      terms: 'Nhận máy tại quầy để kiểm tra. Miễn phí kiểm tra nếu khách không sửa.', warranty_terms: 'Theo báo giá chính thức',
-      duration_minutes: INSPECTION_MINUTES, expires_at: new Date(next.start + 30 * 86_400_000),
-      items: toLines([{ kind: 'labor', description: 'Kiểm tra máy', product_id: null, unit_price: 0, quantity: 1 }]),
-    } });
-    await tx.quotations.update({ where: { id: quote.id }, data: { status: 'sent' } });
-    await tx.quotations.update({ where: { id: quote.id }, data: { status: 'accepted' } });
+    const quotationId = await this.agreedQuote(tx, requestId, providerId)
+      ?? await freeInspection(tx, requestId, providerId, new Date(next.start), 'Nhận máy tại quầy để kiểm tra. Miễn phí kiểm tra nếu khách không sửa.');
     const order = await tx.repair_orders.create({ data: {
-      quotation_id: quote.id, request_id: requestId, provider_id: providerId, customer_id: customerId,
+      quotation_id: quotationId, request_id: requestId, provider_id: providerId, customer_id: customerId,
       technician_id: next.technician_id!, technician_user_id: next.user_id,
       start_at: new Date(next.start), end_at: new Date(next.start + INSPECTION_MINUTES * MINUTE), visit_status: 'scheduled',
     } });

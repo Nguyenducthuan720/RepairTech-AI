@@ -18,7 +18,7 @@ function QuoteCard({ quote, shop, children }: { quote: Quotation; shop?: string;
   return <section className="rounded-xl border border-slate-200 p-4 sm:p-5 space-y-3">
     <div className="flex flex-wrap justify-between gap-2">
       <h3 className="font-semibold text-lg">{quote.kind === 'official' ? 'Báo giá chính thức' : 'Báo giá dự kiến'}{shop && ' · ' + shop}</h3>
-      <strong className="text-xl text-primary tabular-nums">{money(quote.total)}</strong>
+      <strong className="text-xl text-primary tabular-nums">{quote.total ? money(quote.total) : 'Kiểm tra miễn phí'}</strong>
     </div>
     <ul className="space-y-1">
       {quote.items.map(i => <li key={i.id} className="flex justify-between gap-3">
@@ -119,9 +119,11 @@ function OrderActions({ repair, request, busy, run }: {
   repair: RepairOrderSummary; request?: RepairRequestSummary; busy: boolean; run: RunAction
 }) {
   const [rework, setRework] = useState(false)
-  if (repair.status === 'scheduled') return <ConfirmAction label="Hủy lịch hẹn" confirmLabel="Xác nhận hủy"
+  if (repair.status === 'scheduled') return <div className="space-y-3">
+    {request?.serviceMode === 'at_store' && <p>Mang máy và sạc tới đúng giờ, đọc mã <strong>#{repair.id.slice(0, 8).toUpperCase()}</strong> ở quầy. Muốn đổi giờ thì hủy lịch rồi chọn giờ khác.</p>}
+    <ConfirmAction label="Hủy lịch hẹn" confirmLabel="Xác nhận hủy"
     question="Hủy lịch hẹn này? Linh kiện mua kèm chưa xác nhận cũng sẽ được hủy." busy={busy}
-    onConfirm={() => void run(() => repairApi.cancelAppointment(repair.appointmentId), 'Đã hủy lịch hẹn.')}/>
+    onConfirm={() => void run(() => repairApi.cancelAppointment(repair.appointmentId), 'Đã hủy lịch hẹn.')}/></div>
 
   if (repair.status === 'awaiting_approval') {
     const mine = request?.quotations.filter(q => q.providerId === repair.providerId) ?? []
@@ -178,7 +180,7 @@ export function RepairActions({ repair, request, latest = true, busy, run }: {
 }) {
   // Cancelling a visit reopens its request, so the customer can choose another time.
   if (repair?.status === 'cancelled' && latest && request && ['requested', 'quoted'].includes(request.status))
-    return <><p className="rounded-xl bg-tertiary-container p-4 text-on-tertiary-container">Lịch này đã hủy. Yêu cầu sửa vẫn còn, bạn có thể chọn giờ khác bên dưới.</p>
+    return <><p className="rounded-xl bg-tertiary-container p-4 text-on-tertiary-container">{repair.missedAt ? 'Bạn chưa mang máy tới lịch này. Không mất phí, bạn chọn giờ khác bên dưới.' : 'Lịch này đã hủy. Yêu cầu sửa vẫn còn, bạn có thể chọn giờ khác bên dưới.'}</p>
       <RequestActions request={request} busy={busy} run={run}/></>
   if (repair) return <OrderActions repair={repair} request={request} busy={busy} run={run}/>
   return request ? <RequestActions request={request} busy={busy} run={run}/> : null

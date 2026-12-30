@@ -7,7 +7,7 @@ const MAX_PER_ROUND = 50;
 type Tab = 'orders' | 'repairs' | 'warranties';
 type Notice = { id: string; kind: string; ref: string };
 
-/** The four moments a customer must hear about: a price to approve, a finished repair, a delivery, a certificate (BR-085). */
+/** What a customer must hear about: a visit, a price to approve, a finished repair, a delivery, a certificate (BR-085). */
 const MOMENTS: Record<string, { subject: string; tab: Tab; line: (code: string) => string }> = {
   quotation_received: { subject: 'Có báo giá chờ bạn duyệt', tab: 'repairs',
     line: code => `Yêu cầu sửa #${code} đã có báo giá. Bạn xem giá rồi chọn giờ hẹn.` },
@@ -15,6 +15,10 @@ const MOMENTS: Record<string, { subject: string; tab: Tab; line: (code: string) 
     line: code => `Đơn sửa #${code} đã kiểm tra xong và có giá chính thức. Cửa hàng chỉ sửa sau khi bạn duyệt. Không sửa thì được miễn phí kiểm tra.` },
   change_request_created: { subject: 'Có báo giá chờ bạn duyệt', tab: 'repairs',
     line: code => `Đơn sửa #${code} có thêm phần phát sinh. Cửa hàng chờ bạn duyệt rồi mới làm tiếp.` },
+  visit_reminder: { subject: 'Sắp tới giờ hẹn mang máy', tab: 'repairs',
+    line: code => `Lịch hẹn #${code} sắp tới giờ. Bạn mang máy và sạc tới cửa hàng, đọc mã hẹn ở quầy. Bận thì đổi hoặc hủy lịch, không mất phí.` },
+  visit_missed: { subject: 'Bạn chưa tới lịch hẹn', tab: 'repairs',
+    line: code => `Bạn chưa mang máy tới lịch hẹn #${code}. Không mất phí, bạn chọn giờ khác khi tiện.` },
   ready_for_acceptance: { subject: 'Máy của bạn đã sửa xong', tab: 'repairs',
     line: code => `Đơn sửa #${code} đã sửa và chạy thử xong. Bạn kiểm tra máy rồi bấm nghiệm thu.` },
   order_completed: { subject: 'Đơn hàng đã giao', tab: 'orders',

@@ -176,3 +176,10 @@
   }
   .admin-table .truncate { max-width: none; white-space: normal; }
 }
+
+/* Printing the hand-over slip: only the slip, not the page behind it. */
+@media print {
+  body:has(> .receipt-dialog[open]) > :not(.receipt-dialog) { display: none; }
+  .receipt-dialog { position: static; width: 100%; max-width: none; max-height: none; overflow: visible; padding: 0; }
+  .receipt-dialog::backdrop { display: none; }
+}

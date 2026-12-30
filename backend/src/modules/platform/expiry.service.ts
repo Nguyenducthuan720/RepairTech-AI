@@ -5,7 +5,8 @@ import { lockSubject } from '../commerce/settlement';
 import { cancelPending } from '../commerce/orders.service';
 import { completeDelivery } from '../commerce/seller-orders.service';
 import { NotificationsService } from '../notifications/notifications.module';
-import { nextOpening, openMinutesBetween, shopHours, vietnamTime } from '../repair/booking-window';
+import { closingAfter, nextOpening, openMinutesBetween, shopHours, vietnamTime } from '../repair/booking-window';
+import { LATE_MINUTES, markMissed } from '../repair/visit';
 import { InventoryGateway } from './inventory.gateway';
 
 // Opening minutes an order may wait before the shop is reminded, then before others are told (BR-063).
@@ -58,6 +59,7 @@ export class ExpiryService implements OnModuleInit, OnModuleDestroy {
     await this.completeDelivered();
     await this.remindShops();
     await this.remindWarranties();
+    await this.followVisits();
     return result;
   }
 
@@ -99,6 +101,52 @@ export class ExpiryService implements OnModuleInit, OnModuleDestroy {
         }
       }
     }, { timeout: 30000 });
+  }
+
+  /** Reminds customers of a booked visit, tells the shop when nobody came, and frees the slot after closing time (BR-088). */
+  async followVisits(now = new Date()) {
+    const visits = await this.db.$queryRaw<{
+      id: string; provider_id: string; technician_user_id: string; start_at: Date; device: string; shop: string; place: string
+      opening_hours: unknown; on_site: boolean; bundle: boolean; reminded: boolean; late: boolean;
+    }[]>`
+      SELECT v.*, p.name AS shop, p.address_line || ', ' || p.city AS place, p.opening_hours FROM (
+        SELECT o.id, o.provider_id, o.technician_user_id, o.start_at, r.device_description AS device, r.service_mode='on_site' AS on_site,
+          EXISTS (SELECT FROM orders b WHERE b.repair_order_id=o.id) AS bundle,
+          EXISTS (SELECT FROM notifications n WHERE n.resource_id=o.id AND n.kind='visit_reminder') AS reminded,
+          EXISTS (SELECT FROM notifications n WHERE n.resource_id=o.id AND n.kind='visit_late') AS late,
+          -- A day ahead. A visit booked for the next hours is still remembered, or gets two hours' notice.
+          o.start_at - CASE WHEN o.start_at-o.created_at > interval '26 hours' THEN interval '24 hours'
+            WHEN o.start_at-o.created_at > interval '4 hours' THEN interval '2 hours' END AS remind_at
+        FROM repair_orders o JOIN repair_requests r ON r.id=o.request_id WHERE o.visit_status='scheduled') v
+      JOIN providers p ON p.id=v.provider_id
+      WHERE (v.start_at > ${now} AND v.remind_at <= ${now} AND NOT v.reminded)
+        OR (v.start_at <= ${now}::timestamptz - make_interval(mins => ${LATE_MINUTES}::int) AND (NOT v.late OR NOT (v.on_site OR v.bundle)))
+      ORDER BY v.start_at DESC LIMIT 200`;
+    for (const visit of visits) {
+      await this.db.$transaction(async tx => {
+        await lockSubject(tx, null, visit.id);
+        const { visit_status, customer_id } = await tx.repair_orders.findUniqueOrThrow({ where: { id: visit.id } });
+        if (visit_status !== 'scheduled') return;
+        const at = vietnamTime(visit.start_at);
+        const name = '#' + visit.id.slice(0, 8).toUpperCase();
+        if (visit.start_at > now) {
+          await this.notifications.notify(customer_id, 'visit_reminder', visit.on_site
+            ? `Kỹ thuật viên của ${visit.shop} sẽ tới lúc ${at} để sửa ${visit.device}.`
+            : `Nhắc lịch: mang ${visit.device} tới ${visit.shop}, ${visit.place} lúc ${at}. Mã hẹn ${name}. Bận thì đổi hoặc hủy lịch, không mất phí.`, visit.id, tx);
+          return;
+        }
+        const over = closingAfter(visit.start_at, shopHours(visit.opening_hours)).getTime() + LATE_MINUTES * 60_000 <= now.getTime();
+        if (over && !visit.on_site && !visit.bundle) {
+          await markMissed(tx, this.notifications, visit.id);
+          await this.notifications.notifyShop(visit.provider_id, 'visit_missed',
+            `Khách không tới lịch ${name} lúc ${at}. Lịch đã đóng, khách có thể chọn giờ khác.`, visit.id, tx, { technicianId: visit.technician_user_id });
+        } else if (!visit.late) {
+          await this.notifications.notifyShop(visit.provider_id, 'visit_late',
+            `Lịch ${name} lúc ${at} đã quá giờ mà chưa nhận máy: ${visit.device}. Hãy gọi khách, hoặc bấm nhận máy nếu khách đã tới.`,
+            visit.id, tx, { technicianId: visit.technician_user_id });
+        }
+      });
+    }
   }
 
   /** Tells a customer before cover ends, and chases claims a shop has left waiting. Each once (BR-070). */

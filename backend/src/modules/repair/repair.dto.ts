@@ -34,6 +34,10 @@ export class RepairChannelDto {
 
   @ApiPropertyOptional() @IsOptional() @Matches(SERIAL, SERIAL_MESSAGE)
   serialNumber?: string;
+
+  @ApiPropertyOptional({ description: 'Giờ mang máy tới, lấy từ GET /providers/:id/slots?durationMinutes=30. Cần đúng một cửa hàng' })
+  @IsOptional() @IsDateString()
+  visitAt?: string;
 }
 
 export class IntakeDto {
@@ -58,6 +62,14 @@ export class IntakeDto {
 
   @ApiProperty({ enum: CUSTOMER_GROUPS }) @IsIn(CUSTOMER_GROUPS)
   customerGroup!: typeof CUSTOMER_GROUPS[number];
+
+  @ApiPropertyOptional({ description: 'Khách có lịch đang chờ nhưng đưa thêm máy khác' }) @IsOptional() @IsBoolean()
+  anotherDevice?: boolean;
+}
+
+export class FindIntakeDto {
+  @ApiProperty({ description: 'Số điện thoại, mã hẹn hoặc mã phiếu' }) @IsString() @Length(4, 40) @Matches(/\S/)
+  query!: string;
 }
 
 export class ReceiveDeviceDto {

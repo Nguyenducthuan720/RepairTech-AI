@@ -103,9 +103,10 @@ export function App() {
   }
   // Once opened, the conversation survives closing the panel and changing pages.
   useEffect(() => { if (chatOpen || route === 'ai') setChatUsed(true) }, [chatOpen, route])
-  const browseCategory = (category: string) => go({ route: 'store', category })
-  const rememberStore = useCallback((category: string, query: string) => {
-    const next: Place = { route: 'store', category, query }
+  const browseCategory = (category: string, brand?: string) => go({ route: 'store', category, brand })
+  const quickAdd = (p: Product) => shop.add({ id: p.id, price: p.price })
+  const rememberStore = useCallback((category: string, query: string, brand: string) => {
+    const next: Place = { route: 'store', category, query, brand }
     window.history.replaceState(null, '', toPath(next))
     setPlace(next)
   }, [])
@@ -168,7 +169,8 @@ export function App() {
     <FavoritesProvider shop={shop}>
     <div className="min-h-screen flex flex-col bg-surface text-on-surface">
       <Header route={route} query={place.query ?? ''} onNavigate={navigate} shop={shop}
-        onSearch={query => go({ route: 'store', query })} onSelectProduct={openProductDetail} />
+        onSearch={query => go({ route: 'store', query })} onSelectProduct={openProductDetail}
+        categories={catalog.categories} onBrowse={browseCategory} />
 
       <main className="flex-1">
         {route === 'dashboard' && !shop.profile && <AccountPage shop={shop} onTab={() => {}} onNavigate={navigate} />}
@@ -181,11 +183,10 @@ export function App() {
         {route === 'home' && (
           <HomePage
             categories={catalog.categories}
-            featured={catalog.featured}
-            totalProducts={catalog.totalProducts}
+            revision={catalog.revision}
             onNavigate={navigate}
             onSelectProduct={openProductDetail}
-            onQuickAdd={p => shop.add({ id: p.id, price: p.price })}
+            onQuickAdd={quickAdd}
             onBrowseCategory={browseCategory}
             onBuild={(purpose, budget) => { go({ route: 'pc-build' }); setBuildPreset({ purpose, budget }) }}
             onLookup={phone => { go({ route: 'lookup' }); setLookupPhone(phone) }}
@@ -202,10 +203,12 @@ export function App() {
             totalCatalogProducts={catalog.totalProducts}
             initialCategory={place.category}
             initialQuery={place.query}
+            initialBrand={place.brand}
+            onHome={() => navigate('home')}
             onPlace={rememberStore}
             revision={catalog.revision}
             onSelectProduct={openProductDetail}
-            onQuickAdd={p => shop.add({ id: p.id, price: p.price })}
+            onQuickAdd={quickAdd}
             onOpenAi={openChat}
           />
         )}
@@ -215,16 +218,18 @@ export function App() {
             <button type="button" className="mt-4 py-2 font-semibold text-primary hover:underline" onClick={() => navigate('store')}>Xem linh kiện khác</button></> : 'Đang tải linh kiện…'}
         </div>}
         {route === 'part-detail' && selectedProduct && selectedProduct.id === place.productId && (
-          <>
           <PartDetailPage
+            key={selectedProduct.id}
             product={selectedProduct}
             models={catalog.models}
             ready={shop.ready && !shop.busy}
             shop={shop}
             onNavigate={navigate}
-            onAddToCart={p => shop.add({ id: p.id, price: p.price })}
+            onAddToCart={(p, quantity, buyNow) => shop.add({ id: p.id, price: p.price, quantity, onAdded: buyNow ? () => navigate('cart') : undefined })}
+            onQuickAdd={quickAdd}
+            onSelectProduct={openProductDetail}
+            onBrowse={browseCategory}
           />
-          </>
         )}
 
         {route === 'cart' && <CartCheckoutPage key={shop.profile?.id} shop={shop} onNavigate={navigate} onTrack={id => navigate('tracking', 'orders', id)} />}
@@ -267,7 +272,8 @@ export function App() {
 
       {shop.toast && (
         <CartToast
-          message={shop.toast}
+          message={shop.toast.text}
+          failed={shop.toast.failed}
           onOpenCart={() => navigate('cart')}
           onDismiss={shop.dismissToast}
         />

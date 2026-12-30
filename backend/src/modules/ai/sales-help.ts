@@ -69,7 +69,7 @@ export const HELP: Record<Exclude<HelpTopic, 'status'>, HelpAnswer> = {
     actions: [page('Mở giỏ hàng', 'cart')],
   },
   shipping: {
-    summary: 'Hiện đơn linh kiện được miễn phí giao hàng. Cửa hàng xác nhận đơn trong giờ mở cửa, đóng gói rồi giao, nên thời gian nhận tùy cửa hàng và khu vực.\n'
+    summary: 'Hiện đơn linh kiện được miễn phí giao hàng. Bạn đặt được vào bất kỳ giờ nào, kể cả ban đêm. Cửa hàng xác nhận, đóng gói rồi giao, nên thời gian nhận tùy cửa hàng và khu vực.\n'
       + 'Mỗi lần đơn đổi trạng thái, bạn nhận được thông báo trên web.',
     actions: [page('Theo dõi đơn hàng', 'tracking', 'orders')],
   },
@@ -90,7 +90,7 @@ export const HELP: Record<Exclude<HelpTopic, 'status'>, HelpAnswer> = {
     actions: [page('Tra cứu bằng số điện thoại', 'lookup'), page('Phiếu của tôi', 'tracking', 'warranties')],
   },
   repair: {
-    summary: 'Sửa máy gồm 6 bước:\n1. Đặt lịch: gửi yêu cầu, nhận báo giá dự kiến rồi chọn giờ hẹn.\n2. Kiểm tra: mang máy tới cửa hàng, hoặc kỹ thuật viên tới tận nơi trong 20 km ở TP.HCM, Đà Nẵng, Hà Nội.\n'
+    summary: 'Sửa máy gồm 6 bước:\n1. Đặt lịch: chọn giờ mang máy tới và nhận mã hẹn. Sửa tận nơi thì cửa hàng xác nhận rồi mới hẹn giờ. Không đặt trước vẫn mang máy tới được.\n2. Kiểm tra: mang máy tới cửa hàng, hoặc kỹ thuật viên tới tận nơi trong 20 km ở TP.HCM, Đà Nẵng, Hà Nội.\n'
       + '3. Duyệt giá: bạn xem báo giá chính thức. Không sửa thì được miễn phí kiểm tra.\n4. Sửa chữa: có phát sinh thì phải được bạn duyệt.\n'
       + '5. Chạy thử: kỹ thuật viên ghi kết quả.\n6. Trả máy: bạn nghiệm thu, thanh toán và nhận phiếu bảo hành.\nHãy sao lưu dữ liệu trước khi mang máy tới.',
     actions: [TASK_ACTIONS.book, page('Đặt lịch sửa', 'repair'), page('Lịch sửa của tôi', 'tracking', 'repairs')],

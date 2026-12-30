@@ -1,4 +1,4 @@
-import type { ChatAction, RepairGroup, RepairShop, StartedTask,
+import type { ChatAction, IntakeMatch, RepairGroup, RepairShop, StartedTask,
   AiMessageResponse, BookingSlot, Category, DeviceModel, PcBuildSuggestionResponse,
   Product, ProductCompatibility, ProductPage, QuoteItem, RepairOrderSummary, RepairRequestSummary,
   ServiceItem, ServiceTypeDef, WarrantyItem, Review,
@@ -21,8 +21,6 @@ export type Order = {
   payment: { method: string; status: string } | null
   shippingFee: number
   id: string; seller: string; status: string; createdAt: string; expiresAt: string | null; total: number
-  /** When a closed shop opens again, while it has yet to confirm this order. */
-  shopOpensAt: string | null
   /** The last moment to ask for a return, while that is still possible. */
   returnUntil: string | null
   address: { recipient: string; phone: string; address: string }
@@ -107,6 +105,7 @@ export type InstallOffer = { available: false; reason: string } | {
   serviceName: string; laborFee: number; inspectionFee: number
 }
 
+export type BookedVisit = { repairOrderId: string; code: string; startAt: string; endAt: string; shop: string; address: string }
 export const servicesApi = {
   shops: () => call<RepairShop[]>('providers?type=service'),
   installOffer: (productId: string, deviceModelId: string) =>
@@ -126,7 +125,10 @@ export const servicesApi = {
     visitAddress?: string
     position?: { latitude: number; longitude: number }
     serialNumber?: string
-  }) => call<{ id: string; status: string; checklist: string[]; needsConsult: boolean; recipientCount: number }>('services/book', 'POST', payload),
+    providerIds?: string[]
+    /** Books this hour at the one shop in providerIds. */
+    visitAt?: string
+  }) => call<{ id: string; status: string; checklist: string[]; needsConsult: boolean; recipientCount: number; visit: BookedVisit | null }>('services/book', 'POST', payload),
   suggestPcBuild: (payload: {
     task?: string
     modernOnly?: boolean
@@ -259,13 +261,24 @@ type QuoteTerms = { terms: string; warrantyTerms: string; durationMinutes: numbe
 
 export type IntakeResult = { requestId: string; ticket: string; waiting: number; queued: boolean; repairOrderId: string | null }
 
+export type Handover = { condition?: string; serialNumber?: string }
+export type Receipt = {
+  code: string; receivedAt: string; receivedBy: string | null; technician: string; scheduledAt: string | null
+  shop: { name: string; address: string; hotline: string | null }; customer: { name: string; phone: string | null }
+  device: string; serialNumber: string | null; condition: string | null; symptoms: string
+}
 export const repairApi = {
-  intake: (providerId: string, body: { fullName: string; phone: string; deviceDescription: string; symptoms: string; condition?: string; serialNumber?: string; customerGroup: RepairGroup }) =>
+  findIntake: (providerId: string, query: string) => call<IntakeMatch[]>(`providers/${providerId}/intakes/find`, 'POST', { query }),
+  receiveBooked: (providerId: string, orderId: string, body: Handover) => call(`providers/${providerId}/visits/${orderId}/receive`, 'POST', body),
+  reportMissed: (orderId: string) => call(`appointments/${orderId}/missed`, 'POST'),
+  receipt: (orderId: string) => call<Receipt>(`repair-orders/${orderId}/receipt`),
+  intake: (providerId: string, body: { fullName: string; phone: string; deviceDescription: string; symptoms: string; condition?: string; serialNumber?: string; customerGroup: RepairGroup; anotherDevice?: boolean }) =>
     call<IntakeResult>(`providers/${providerId}/intakes`, 'POST', body),
-  receiveSlip: (providerId: string, requestId: string) => call(`providers/${providerId}/intakes/${requestId}/receive`, 'POST'),
+  receiveSlip: (providerId: string, requestId: string, body: Handover = {}) =>
+    call<{ repairOrderId: string }>(`providers/${providerId}/intakes/${requestId}/receive`, 'POST', body),
   closeSlip: (providerId: string, requestId: string) => call(`providers/${providerId}/intakes/${requestId}/close`, 'POST'),
   counterDecision: (orderId: string, action: string, reason?: string) => call(`repair-orders/${orderId}/counter-decision`, 'POST', { action, reason }),
-  receiveDevice: (orderId: string, body: { condition?: string; serialNumber?: string }) => call(`repair-orders/${orderId}/start-inspection`, 'POST', body),
+  receiveDevice: (orderId: string, body: Handover) => call(`repair-orders/${orderId}/start-inspection`, 'POST', body),
   cancelRequest: (id: string) => call(`repair-requests/${id}/cancel`, 'POST'),
   declineRequest: (id: string, providerId: string) => call(`repair-requests/${id}/recipients/respond`, 'POST', { providerId, status: 'declined' }),
   acceptQuote: (id: string) => call(`quotations/${id}/accept`, 'POST'),

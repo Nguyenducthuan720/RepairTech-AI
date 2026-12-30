@@ -1,8 +1,10 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.module';
 import { Tx } from '../../middleware/transaction.helper';
-import { nextOpening, ShopHours, vietnamTime } from '../repair/booking-window';
 import { NotificationsQueryDto } from './notifications.dto';
+
+// Out-of-hours notices are no longer sent; ones already saved stay hidden.
+const SHOWN = { kind: { not: 'order_after_hours' } };
 
 @Injectable()
 export class NotificationsService {
@@ -34,16 +36,6 @@ export class NotificationsService {
     });
   }
 
-  /** Tells a customer who ordered outside opening hours when to expect an answer (BR-063). */
-  async notifyClosed(customerId: string, shop: string, orderId: string, hours: ShopHours, expires: Date, tx: Tx, now = new Date()) {
-    const opens = nextOpening(now, hours);
-    if (opens <= now) return false;
-    await this.notify(customerId, 'order_after_hours',
-      `${shop} đang ngoài giờ làm việc và mở lại lúc ${vietnamTime(opens)}. Đơn #${orderId.slice(0, 8).toUpperCase()} đã được ghi nhận, hàng giữ cho bạn đến ${vietnamTime(expires)}.`,
-      orderId, tx);
-    return true;
-  }
-
   async notifyAdmins(kind: string, body: string, resourceId: string, tx: Tx) {
     const admins = await tx.users.findMany({
       where: { roles: { has: 'admin' }, status: 'active' }, select: { id: true },
@@ -55,11 +47,11 @@ export class NotificationsService {
 
   async list(userId: string, query: NotificationsQueryDto) {
     const items = await this.db.notifications.findMany({
-      where: { user_id: userId, ...(query.unreadOnly ? { read_at: null } : {}) },
+      where: { user_id: userId, ...SHOWN, ...(query.unreadOnly ? { read_at: null } : {}) },
       orderBy: { created_at: 'desc' },
       take: query.limit,
     });
-    const unreadCount = await this.db.notifications.count({ where: { user_id: userId, read_at: null } });
+    const unreadCount = await this.db.notifications.count({ where: { user_id: userId, ...SHOWN, read_at: null } });
     return {
       unreadCount,
       items: items.map(n => ({

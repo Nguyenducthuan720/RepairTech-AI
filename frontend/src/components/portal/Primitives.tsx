@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { categoryLabels } from '@/components/parts/CategorySidebar'
+import { categoryLabels } from '@/components/parts/categories'
 import { cn } from '@/lib/utils'
 
 const DATE_TIME_FMT = new Intl.DateTimeFormat('vi-VN', {

@@ -1,4 +1,7 @@
+import type { ReactNode } from 'react'
+
 export function ScheduleAndContactStep({
+  visit,
   city,
   preferredDate,
   preferredSlot,
@@ -9,6 +12,8 @@ export function ScheduleAndContactStep({
   onSlotChange,
   onPhoneChange,
 }: {
+  /** Only when the customer brings the device in. */
+  visit?: { askFirst: boolean; onAskFirst: (ask: boolean) => void; picker: ReactNode }
   city: string
   preferredDate: string
   preferredSlot: string
@@ -19,11 +24,18 @@ export function ScheduleAndContactStep({
   onSlotChange: (v: string) => void
   onPhoneChange: (v: string) => void
 }) {
+  const picking = visit && !visit.askFirst
   return (
     <section className="bg-surface-container-lowest border border-outline-variant rounded-lg p-6 flex flex-col gap-4">
-      <h2 className="font-headline text-lg font-bold text-on-surface">3. Khu vực và thời gian</h2>
+      <h2 className="font-headline text-lg font-bold text-on-surface">3. {picking ? 'Giờ mang máy tới' : 'Khu vực và thời gian'}</h2>
+      {visit && <fieldset className="flex flex-wrap gap-x-8 gap-y-1">
+        <legend className="sr-only">Cách hẹn</legend>
+        {([[false, 'Chọn giờ ngay'], [true, 'Hỏi giá trước rồi mới hẹn']] as const).map(([ask, name]) => <label key={name} className="flex min-h-11 items-center gap-2.5">
+          <input type="radio" name="booking" className="size-5 accent-primary" checked={visit.askFirst === ask} onChange={() => visit.onAskFirst(ask)}/>{name}</label>)}
+      </fieldset>}
+      {picking && visit.picker}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-        <label className="flex flex-col gap-1.5">
+        {!picking && <><label className="flex flex-col gap-1.5">
           <span className="font-label text-sm font-semibold text-on-surface">Ngày hẹn dự kiến</span>
           <input
             type="date"
@@ -57,7 +69,7 @@ export function ScheduleAndContactStep({
             placeholder="TP. Hồ Chí Minh, Hà Nội, Đà Nẵng..."
             className="w-full h-10 rounded border border-outline-variant bg-surface px-3 text-sm text-on-surface focus:border-primary focus:outline-none"
           />
-        </label>
+        </label></>}
 
         <label className="flex flex-col gap-1.5">
           <span className="font-label text-sm font-semibold text-on-surface">Số điện thoại liên hệ</span>

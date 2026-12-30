@@ -268,7 +268,7 @@ export class ServicesCatalogService {
       providerIds: targetProviderIds,
       contactPhone: dto.contactPhone,
       customerGroup: dto.customerGroup, serviceMode: dto.serviceMode, visitAddress: dto.visitAddress,
-      position: dto.position, serialNumber: dto.serialNumber,
+      position: dto.position, serialNumber: dto.serialNumber, visitAt: dto.visitAt,
     });
 
     return {

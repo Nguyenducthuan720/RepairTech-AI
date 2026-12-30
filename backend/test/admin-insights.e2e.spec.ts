@@ -308,9 +308,12 @@ describe('Admin trends, returns, claims and install offers', () => {
     }).expect(201)).body;
     const id = orders[0].id as string;
     const opens = nextOpening(new Date(), shopHours(opening_hours));
-    expect(orders[0].shopOpensAt).toBe(opens.toISOString());
     expect(new Date(orders[0].expiresAt).getTime()).toBeGreaterThanOrEqual(opens.getTime() + 4 * 36e5);
-    expect(await told(customer, 'order_after_hours', id)).toBe(1);
+    // The customer orders at any hour and hears the same thing as during the day.
+    const placed = await db.notifications.findMany({ where: { user_id: customer.id, resource_id: id } });
+    expect(placed.map(n => n.kind)).toEqual(['order_created']);
+    expect(placed[0].body).toContain('Đặt hàng thành công');
+    expect(placed[0].body).not.toMatch(/ngoài giờ|mở lại/);
     const expiry = app.get(ExpiryService);
     const at = (hours: number) => expiry.remindShops(new Date(opens.getTime() + hours * 36e5));
     const counts = async () => [await told(owner, 'order_reminder', id), await told(owner, 'order_overdue', id),
@@ -324,7 +327,6 @@ describe('Admin trends, returns, claims and install offers', () => {
     await at(3);
     expect(await counts()).toEqual([1, 1, 1, 1]);
     await api().post(`/api/v1/seller/orders/${id}/status`).set(owner.auth).send({ status: 'confirmed' }).expect(200);
-    expect((await api().get(`/api/v1/orders/${id}`).set(customer.auth).expect(200)).body.shopOpensAt).toBeNull();
     await db.providers.update({ where: { id: shopId }, data: { opening_hours: {} } });
   }, 20000);
 

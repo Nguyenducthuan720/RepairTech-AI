@@ -1,7 +1,8 @@
+import { ReceiptButton } from '@/components/repair/DeviceReceipt'
 import { Check, ChevronDown, MapPin, Store, Wallet, Wrench } from 'lucide-react'
 import { money, paymentsApi, type Dispute, type Order, type PaymentMethod } from '@/lib/shop-api'
 import type { RepairOrderSummary, RepairRequestSummary, WarrantyItem } from '@/types/domain'
-import { REPAIR_FLOW } from '@/lib/repair-flow'
+import { REPAIR_FLOW, faultText } from '@/lib/repair-flow'
 import { showDay } from '@/lib/warranty'
 import { Button } from '@/components/ui/button'
 import { PartImage } from '@/components/ui/PartImage'
@@ -93,9 +94,7 @@ export function TrackingTimelineCard({ order, disputes, expanded, onToggle, busy
         </div>
         <Status value={order.status} label={orderLabels[order.status] || order.status}/>
       </header>
-      {order.status === 'pending' && order.expiresAt && <p className="mt-4 text-on-surface-variant">
-        {!unpaid && order.shopOpensAt && `Cửa hàng đang ngoài giờ làm việc, mở lại lúc ${date(order.shopOpensAt)}. `}
-        Hàng được giữ cho bạn đến {date(order.expiresAt)}.</p>}
+      {unpaid && order.expiresAt && <p className="mt-4 text-on-surface-variant">Thanh toán trước {date(order.expiresAt)} để giữ hàng.</p>}
       {unpaid && <div className="mt-4 rounded-xl bg-tertiary-container text-on-tertiary-container p-4 flex flex-wrap items-center gap-3">
         <p className="flex-1 basis-52">Đơn chưa thanh toán trực tuyến nên cửa hàng chưa thể xác nhận.</p>
         <Button className="h-12 text-base" disabled={busy} onClick={() => void pay('vnpay_sandbox')}>Thanh toán VNPAY</Button>
@@ -178,7 +177,7 @@ export function RepairTimeline({ repair, request, latest = true, warranty, hasPh
     <Progress steps={REPAIR_FLOW.map(s => s.name)}
       current={REPAIR_FLOW.findIndex(s => s.statuses.includes(entry.status))} finished={entry.status === 'completed'}/>
     <div className="border-t border-slate-200 mt-5 pt-4 space-y-3">
-      {request && <p>{request.symptoms}</p>}
+      {request && <p>{faultText(request.symptoms)}</p>}
       {repair?.startAt && <p><strong>Lịch hẹn</strong> · {date(repair.startAt)}</p>}
       {repair?.inspectionResult && <p><strong>Kết quả kiểm tra</strong> · {repair.inspectionResult}</p>}
       {repair?.testResult && <p><strong>Kết quả chạy thử</strong> · {repair.testResult}</p>}
@@ -189,6 +188,7 @@ export function RepairTimeline({ repair, request, latest = true, warranty, hasPh
         <button type="button" className="min-h-11 font-semibold underline underline-offset-4" onClick={onOpenWarranty}>Xem phiếu</button>
       </div>}
       {repair?.status === 'completed' && <ReviewForm target={{ repairOrderId: repair.id }} review={repair.review} label="Đánh giá dịch vụ"/>}
+      {repair && !['scheduled','cancelled'].includes(repair.status) && <ReceiptButton orderId={repair.id} label="Xem phiếu nhận máy"/>}
       <RepairActions repair={repair} request={request} latest={latest} busy={busy} run={run}/>
       {repair && <OrderProblem target={{ repairOrderId: repair.id }} disputes={disputes} busy={busy} run={run}
         canDispute={!['scheduled','cancelled'].includes(repair.status)}/>}

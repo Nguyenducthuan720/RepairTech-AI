@@ -1,6 +1,6 @@
 import type { Category } from '@/types/domain'
 import { PartImage } from '@/components/ui/PartImage'
-import { categoryLabels } from '@/components/parts/CategorySidebar'
+import { categoryLabels } from '@/components/parts/categories'
 
 // Slots follow a real mainboard: CPU beside RAM, graphics card across, drives and power at the edge.
 const SLOTS: [string, string][] = [

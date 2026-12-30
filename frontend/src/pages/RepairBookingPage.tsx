@@ -1,10 +1,12 @@
 import { useEffect, useState, type FormEvent } from 'react'
-import { ApiError, servicesApi } from '@/lib/shop-api'
+import { ApiError, servicesApi, type BookedVisit } from '@/lib/shop-api'
 import type { DeviceModel, RepairShop, ServiceItem, ServiceTypeDef } from '@/types/domain'
 import type { ShopController } from '@/hooks/useShop'
 import { ServiceTypeSelector } from '@/components/repair/ServiceTypeSelector'
 import { DeviceAndItemStep } from '@/components/repair/DeviceAndItemStep'
 import { ScheduleAndContactStep } from '@/components/repair/ScheduleAndContactStep'
+import { VisitTime } from '@/components/repair/VisitTime'
+import { shopIn } from '@/lib/visit-hours'
 import { BookingEstimateSummary } from '@/components/repair/BookingEstimateSummary'
 import { RepairFlow } from '@/components/repair/RepairFlow'
 import { ServicePriceTable } from '@/components/repair/ServicePriceTable'
@@ -35,7 +37,12 @@ export function RepairBookingPage({
   const [notes, setNotes] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const [createdId, setCreatedId] = useState('')
+  const [created, setCreated] = useState<{ id: string; visit: BookedVisit | null }>()
+  // Bringing the device in books an hour at once. Asking for a price first, or a home visit, waits for the shop (BR-086).
+  const [askFirst, setAskFirst] = useState(false)
+  const [shopId, setShopId] = useState('')
+  const [visitAt, setVisitAt] = useState('')
+  const [taken, setTaken] = useState(0)
 
   useEffect(() => {
     servicesApi.types().then(setTypes).catch(() => {})
@@ -49,6 +56,8 @@ export function RepairBookingPage({
 
   const activeType = types.find(t => t.code === selectedType)
   const selectedService = services.find(s => s.id === selectedServiceId)
+  const visiting = channel.mode === 'at_store' && !askFirst
+  const visitShopId = selectedService?.provider.id ?? shopId
 
   async function handleBook(e: FormEvent) {
     e.preventDefault()
@@ -58,12 +67,12 @@ export function RepairBookingPage({
     }
     setBusy(true)
     setError('')
-    setCreatedId('')
+    setCreated(undefined)
     const extraParts = [
       notes.trim(),
       addonCleaning ? 'Kèm yêu cầu vệ sinh quạt & thay keo tản nhiệt' : '',
-      preferredDate ? `Thời gian dự kiến: ${preferredDate} (${preferredSlot})` : '',
-      phone.trim() ? `SĐT: ${phone.trim()}` : '',
+      !visiting && preferredDate ? `Thời gian dự kiến: ${preferredDate} (${preferredSlot})` : '',
+      phone.trim() ? `SĐT: ${phone.replace(/[^\d+]/g, '')}` : '',
     ].filter(Boolean)
 
     try {
@@ -72,7 +81,8 @@ export function RepairBookingPage({
         servicePriceId: selectedServiceId || undefined,
         deviceModelId: modelId || undefined,
         deviceDescription: deviceDescription.trim(),
-        city: city.trim(),
+        city: visiting ? shops.find(s => s.id === visitShopId)?.city ?? city.trim() : city.trim(),
+        ...(visiting ? { providerIds: [visitShopId], visitAt } : {}),
         notes: extraParts.join(' · ') || undefined,
         contactPhone: phone.replace(/[^\d+]/g, ''),
         serviceMode: channel.mode,
@@ -80,11 +90,13 @@ export function RepairBookingPage({
         position: channel.mode === 'on_site' ? channel.position : undefined,
         serialNumber: channel.serial.trim() || undefined,
       })
-      setCreatedId(res.id)
+      setCreated(res)
+      if (res.visit) setTaken(n => n + 1)
       if (!shop.profile.phone) void shop.reload().catch(() => {})
       setNotes('')
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Không thể gửi yêu cầu dịch vụ.')
+      if (visiting && err instanceof ApiError && err.status === 409) setTaken(n => n + 1)
     } finally {
       setBusy(false)
     }
@@ -97,7 +109,7 @@ export function RepairBookingPage({
           Dịch vụ sửa chữa
         </h1>
         <p className="text-sm text-on-surface-variant">
-          Đặt lịch trên web rồi mang máy tới cửa hàng, hoặc gọi kỹ thuật viên tới tận nơi. Không sửa thì miễn phí kiểm tra.
+          Chọn giờ rồi mang máy tới cửa hàng, hoặc gọi kỹ thuật viên tới tận nơi. Không đặt trước vẫn mang máy tới được. Không sửa thì miễn phí kiểm tra.
         </p>
       </header>
 
@@ -128,6 +140,11 @@ export function RepairBookingPage({
             onNotesChange={setNotes}
           />
           <ScheduleAndContactStep
+            visit={channel.mode === 'at_store' ? {
+              askFirst, onAskFirst: ask => { setAskFirst(ask); const near = shopIn(shops, city); if (!ask && !shopId && near) setShopId(near.id) },
+              picker: <VisitTime shops={shops} providerId={visitShopId} fixed={Boolean(selectedService)} value={visitAt}
+                onShop={id => { setShopId(id); const at = shops.find(s => s.id === id); if (at) setCity(at.city) }} onChange={setVisitAt} refresh={taken}/>,
+            } : undefined}
             city={city}
             preferredDate={preferredDate}
             preferredSlot={preferredSlot}
@@ -147,7 +164,9 @@ export function RepairBookingPage({
           loggedIn={Boolean(shop.profile)}
           busy={busy}
           error={error}
-          createdId={createdId}
+          created={created}
+          visiting={visiting}
+          shopName={visiting ? shops.find(s => s.id === visitShopId)?.name : undefined}
         />
       </form>
 

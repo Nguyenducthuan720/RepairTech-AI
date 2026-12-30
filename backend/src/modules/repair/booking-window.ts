@@ -46,6 +46,9 @@ function* openSpans(from: Date, hours: ShopHours) {
 /** The moment itself while the shop is open, otherwise when it opens again. */
 export const nextOpening = (at: Date, hours: ShopHours) => new Date(openSpans(at, hours).next().value![0]);
 
+/** When the shop shuts on the day of a visit. */
+export const closingAfter = (at: Date, hours: ShopHours) => new Date(openSpans(at, hours).next().value![1]);
+
 export function openMinutesBetween(from: Date, to: Date, hours: ShopHours) {
   let total = 0;
   for (const [start, end] of openSpans(from, hours)) {

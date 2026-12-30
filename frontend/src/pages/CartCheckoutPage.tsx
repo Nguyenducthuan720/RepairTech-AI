@@ -3,7 +3,6 @@ import { ArrowLeft, ArrowRight, CheckCircle2, LogIn, ShoppingBag } from 'lucide-
 import { accountApi, money, type Address, type PaymentMethod } from '@/lib/shop-api'
 import type { PageRoute } from '@/types/domain'
 import type { ShopController } from '@/hooks/useShop'
-import { noticeTime } from '@/components/layout/NotificationBell'
 import { Button } from '@/components/ui/button'
 import { CartItemsSection } from '@/components/checkout/CartItemsSection'
 import { ReceiverInfoSection } from '@/components/checkout/ReceiverInfoSection'
@@ -76,8 +75,7 @@ export function CartCheckoutPage({ shop, onNavigate, onTrack }: {
         </p>
         <div className="my-6 border-y border-slate-200 divide-y divide-slate-200">
           {completed.orders.map(o => <button key={o.id} className="py-4 text-left flex items-center flex-wrap gap-3 w-full hover:text-primary" onClick={() => onTrack(o.id)}>
-            <span className="flex-1 min-w-40"><strong>#{o.id.slice(0,8).toUpperCase()}</strong><span className="block text-on-surface-variant">{o.seller}</span>
-              {!online && o.shopOpensAt && <span className="block text-on-surface-variant">Cửa hàng đang nghỉ, sẽ xác nhận từ {noticeTime(o.shopOpensAt)}</span>}</span>
+            <span className="flex-1 min-w-40"><strong>#{o.id.slice(0,8).toUpperCase()}</strong><span className="block text-on-surface-variant">{o.seller}</span></span>
             <strong className="text-lg">{money(o.total)}</strong><ArrowRight size={18}/>
           </button>)}
         </div>

@@ -1,17 +1,19 @@
 import { useEffect, useRef, useState } from 'react'
-import { ChevronLeft, ChevronRight, X } from 'lucide-react'
+import { ChevronDown, ChevronLeft, ChevronRight, SlidersHorizontal, X } from 'lucide-react'
 import { catalogApi, money } from '@/lib/shop-api'
 import type { Category, DeviceModel, Product, ProductPage } from '@/types/domain'
 import { ProductCard } from '@/components/parts/ProductCard'
-import { CategorySidebar, categoryLabels } from '@/components/parts/CategorySidebar'
-import { StoreFilterHeader, emptyFilters, specLabels } from '@/components/parts/StoreFilterHeader'
+import { CategoryStrip } from '@/components/parts/CategoryStrip'
+import { categoryLabels } from '@/components/parts/categories'
+import { ActiveFilters, FilterPanel, emptyFilters, specLabels, type Filters } from '@/components/parts/FilterPanel'
+import { Breadcrumbs } from '@/components/ui/Breadcrumbs'
 import { PartImage } from '@/components/ui/PartImage'
 
 const sorts = { relevance: 'Phù hợp nhất', newest: 'Mới nhất', price_asc: 'Giá tăng dần', price_desc: 'Giá giảm dần', name: 'Tên A–Z' }
-const pageSize = 20
+const pageSize = 24
 
 export function PartsStorePage({
-  models, categories, totalCatalogProducts, initialCategory = '', initialQuery = '', revision, onPlace,
+  models, categories, totalCatalogProducts, initialCategory = '', initialQuery = '', initialBrand = '', revision, onPlace, onHome,
   onSelectProduct, onQuickAdd, onOpenAi,
 }: {
   models: DeviceModel[]
@@ -19,16 +21,19 @@ export function PartsStorePage({
   totalCatalogProducts: number
   initialCategory?: string
   initialQuery?: string
-  onPlace: (category: string, query: string) => void
+  initialBrand?: string
+  onHome: () => void
+  onPlace: (category: string, query: string, brand: string) => void
   revision: number
   onSelectProduct: (product: Product) => void
   onQuickAdd: (product: Product) => void
   onOpenAi: (question?: string) => void
 }) {
   const [category, setCategory] = useState(initialCategory)
-  const [filters, setFilters] = useState({ ...emptyFilters, q: initialQuery })
+  const [filters, setFilters] = useState({ ...emptyFilters, q: initialQuery, brand: initialBrand })
   const [sort, setSort] = useState(initialQuery ? 'relevance' : 'newest')
   const [page, setPage] = useState(1)
+  const [filtersOpen, setFiltersOpen] = useState(false)
   const [data, setData] = useState<ProductPage>()
   const [failed, setFailed] = useState(false)
   const [retry, setRetry] = useState(0)
@@ -66,7 +71,7 @@ export function PartsStorePage({
   }, [category, filters, sort, page, revision, retry])
 
   // Keep the address in step so refresh and Back return to the same list.
-  useEffect(() => { onPlace(category, filters.q.trim()) }, [category, filters.q])
+  useEffect(() => { onPlace(category, filters.q.trim(), filters.brand) }, [category, filters.q, filters.brand])
 
   const pageCount = Math.ceil((data?.total ?? 0) / pageSize)
   function go(next: number) {
@@ -92,46 +97,60 @@ export function PartsStorePage({
     }
   }
 
+  const update = (next: Filters) => { setFilters(next); setPage(1) }
+  const count = Object.entries(filters).filter(([key, value]) => key !== 'q' && value).length
+
   return (
-    <div className="mx-auto max-w-[1280px] px-4 sm:px-6 pt-5 pb-28">
-      <CategorySidebar categories={categories} selected={category} onSelect={chooseCategory} />
-      <section className="bg-white rounded-xl mt-3 border border-outline-variant overflow-hidden">
-        <div className="p-4 space-y-4">
-          <div className="flex flex-wrap items-baseline gap-2">
-            <h1 className="shop-heading">{filters.q ? `Kết quả cho “${filters.q}”` : title}</h1>
-            <span aria-live="polite" className="text-sm text-slate-600">{data ? data.total.toLocaleString('vi-VN') + ' sản phẩm' : ''}</span>
-            {filters.q && <button className="py-1 text-sm font-semibold text-primary hover:underline" onClick={() => { setFilters({ ...filters, q: '' }); setSort('newest'); setPage(1) }}>Bỏ từ khóa</button>}
-            <button onClick={() => onOpenAi()} className="ml-auto min-h-11 text-sm text-primary font-semibold hover:underline">Hỏi trợ lý</button>
+    <div className="mx-auto max-w-[1280px] px-4 sm:px-6 pt-3 pb-28">
+      <Breadcrumbs items={[{ label: 'Trang chủ', onClick: onHome },
+        ...(category ? [{ label: 'Linh kiện', onClick: () => chooseCategory('') }, { label: title }] : [{ label: 'Linh kiện' }])]} />
+      <div className="mt-1"><CategoryStrip categories={categories} selected={category} onSelect={chooseCategory} /></div>
+      <div className="mt-3 grid items-start gap-4 lg:grid-cols-[264px_minmax(0,1fr)]">
+        <aside aria-label="Bộ lọc" className="rounded-xl bg-white lg:sticky lg:top-32 lg:max-h-[calc(100vh-9rem)] lg:overflow-y-auto [scrollbar-width:thin]">
+          <button type="button" aria-expanded={filtersOpen} aria-controls="store-filters" onClick={() => setFiltersOpen(!filtersOpen)}
+            className="flex w-full min-h-12 items-center gap-2 px-4 font-semibold lg:hidden">
+            <SlidersHorizontal size={18} aria-hidden="true" />Bộ lọc{count > 0 && ` (${count})`}
+            <ChevronDown size={18} className={'ml-auto transition-transform ' + (filtersOpen ? 'rotate-180' : '')} aria-hidden="true" />
+          </button>
+          <div id="store-filters" className={'px-4 pb-3 lg:block lg:py-3 ' + (filtersOpen ? '' : 'hidden')}>
+            <FilterPanel category={category} filters={filters} models={models} onChange={update} />
           </div>
-          {data?.correctedQuery && <p role="status" className="rounded-lg bg-tertiary-container text-on-tertiary-container px-4 py-3">
-            Không có kết quả cho “{filters.q}”. Đang hiện kết quả gần đúng cho <strong>“{data.correctedQuery}”</strong>.</p>}
-          <StoreFilterHeader category={category} filters={filters} models={models}
-            onChange={next => { setFilters(next); setPage(1) }} />
-          <div className="flex items-center gap-2 text-sm scroll-mt-32 overflow-x-auto [scrollbar-width:none] -mx-4 px-4" ref={results}>
-            <span className="mr-1 shrink-0 text-slate-600">Sắp xếp theo</span>
-            {Object.entries(sorts).filter(([code]) => filters.q || code !== 'relevance').map(([code,label]) =>
-              <button key={code} aria-pressed={sort === code} onClick={() => { setSort(code); setPage(1) }}
-                className="shrink-0 rounded-lg px-3 h-11 border border-outline-variant hover:text-primary aria-pressed:border-primary aria-pressed:text-primary aria-pressed:bg-secondary-container aria-pressed:font-semibold">{label}</button>)}
+        </aside>
+        <section ref={results} aria-label="Danh sách linh kiện" className="min-w-0 scroll-mt-32">
+          <div className="mb-3 space-y-3 rounded-xl bg-white p-4">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+              <h1 className="shop-heading">{filters.q ? `Kết quả cho “${filters.q}”` : title}</h1>
+              <span aria-live="polite" className="text-sm text-on-surface-variant">{data ? data.total.toLocaleString('vi-VN') + ' sản phẩm' : ''}</span>
+              {filters.q && <button className="min-h-9 text-sm font-semibold text-primary hover:underline" onClick={() => { update({ ...filters, q: '' }); setSort('newest') }}>Bỏ từ khóa</button>}
+              <label className="ml-auto flex items-center gap-2 text-sm"><span className="text-on-surface-variant">Sắp xếp</span>
+                <select value={sort} onChange={e => { setSort(e.target.value); setPage(1) }} className="h-11 rounded-lg border border-slate-300 bg-white px-3 text-sm focus:border-primary">
+                  {Object.entries(sorts).filter(([code]) => filters.q || code !== 'relevance').map(([code, label]) => <option key={code} value={code}>{label}</option>)}
+                </select></label>
+            </div>
+            {data?.correctedQuery && <p role="status" className="rounded-lg bg-tertiary-container text-on-tertiary-container px-4 py-3">
+              Không có kết quả cho “{filters.q}”. Đang hiện kết quả gần đúng cho <strong>“{data.correctedQuery}”</strong>.</p>}
+            <ActiveFilters filters={filters} models={models} onChange={update} />
           </div>
-        </div>
-        {failed ? <div role="alert" className="p-10 text-center">Không tải được danh mục. <button className="text-primary" onClick={() => setRetry(n => n+1)}>Thử lại</button></div>
-          : !data ? <div role="status" className="p-10 text-center">Đang tải linh kiện…</div>
-          : data.items.length === 0 ? <div className="text-center py-14 px-4">
-            <p>{filters.model ? 'Chưa có linh kiện được xác minh tương thích với máy này trong kết quả lọc.' : 'Không tìm thấy sản phẩm phù hợp.'}</p>
-            {filters.q && <button className="mt-3 mx-3 min-h-11 text-primary font-semibold hover:underline" onClick={() => onOpenAi(filters.q)}>Hỏi trợ lý “{filters.q}”</button>}
-            <button className="mt-3 min-h-11 text-primary font-semibold hover:underline" onClick={() => chooseCategory('')}>Xem tất cả {totalCatalogProducts.toLocaleString('vi-VN')} linh kiện</button>
-          </div> :
-          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-px border-y border-slate-200 bg-slate-200">
-            {data.items.map(p => <ProductCard key={p.id} product={p} onSelect={onSelectProduct} onQuickAdd={onQuickAdd}
-              compared={chosen.some(c => c.id === p.id)} onCompare={toggle} />)}
-          </div>}
-        {pageCount > 1 && <nav aria-label="Phân trang" className="flex items-center gap-2 justify-center py-5 text-sm">
-          <button disabled={page === 1} aria-label="Trang trước" onClick={() => go(page-1)} className="grid place-items-center size-11 disabled:opacity-40"><ChevronLeft size={18}/></button>
-          {Array.from({ length: Math.min(pageCount,5) }, (_,i) => Math.max(1,Math.min(page-2,pageCount-4))+i).map(n =>
-            <button key={n} aria-current={n === page ? 'page' : undefined} className="size-11 rounded-lg aria-[current=page]:bg-primary aria-[current=page]:text-white" onClick={() => go(n)}>{n}</button>)}
-          <button disabled={page === pageCount} aria-label="Trang sau" onClick={() => go(page+1)} className="grid place-items-center size-11 disabled:opacity-40"><ChevronRight size={18}/></button>
-        </nav>}
-      </section>
+          {failed ? <div role="alert" className="rounded-xl bg-white p-10 text-center">Không tải được danh mục. <button className="font-semibold text-primary" onClick={() => setRetry(n => n+1)}>Thử lại</button></div>
+            : !data ? <div role="status" className="grid min-h-96 place-items-center rounded-xl bg-white text-center">Đang tải linh kiện…</div>
+            : data.items.length === 0 ? <div className="rounded-xl bg-white text-center py-14 px-4">
+              <p>{filters.model ? 'Chưa có linh kiện được xác minh tương thích với máy này trong kết quả lọc.' : 'Không tìm thấy sản phẩm phù hợp.'}</p>
+              {count > 0 && <button className="mt-3 mx-3 min-h-11 text-primary font-semibold hover:underline" onClick={() => update({ ...emptyFilters, q: filters.q })}>Xóa bộ lọc</button>}
+              {filters.q && <button className="mt-3 mx-3 min-h-11 text-primary font-semibold hover:underline" onClick={() => onOpenAi(filters.q)}>Hỏi trợ lý “{filters.q}”</button>}
+              <button className="mt-3 min-h-11 text-primary font-semibold hover:underline" onClick={() => chooseCategory('')}>Xem tất cả {totalCatalogProducts.toLocaleString('vi-VN')} linh kiện</button>
+            </div>
+            : <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-2.5 sm:gap-3">
+              {data.items.map(p => <ProductCard key={p.id} product={p} onSelect={onSelectProduct} onQuickAdd={onQuickAdd}
+                compared={chosen.some(c => c.id === p.id)} onCompare={toggle} />)}
+            </div>}
+          {pageCount > 1 && <nav aria-label="Phân trang" className="flex items-center gap-1 sm:gap-2 justify-center pt-5 text-sm">
+            <button disabled={page === 1} aria-label="Trang trước" onClick={() => go(page-1)} className="grid place-items-center size-11 disabled:opacity-40"><ChevronLeft size={18}/></button>
+            {Array.from({ length: Math.min(pageCount,5) }, (_,i) => Math.max(1,Math.min(page-2,pageCount-4))+i).map(n =>
+              <button key={n} aria-current={n === page ? 'page' : undefined} className="size-11 max-[359px]:w-9 rounded-lg bg-white aria-[current=page]:bg-primary aria-[current=page]:text-white" onClick={() => go(n)}>{n}</button>)}
+            <button disabled={page === pageCount} aria-label="Trang sau" onClick={() => go(page+1)} className="grid place-items-center size-11 disabled:opacity-40"><ChevronRight size={18}/></button>
+          </nav>}
+        </section>
+      </div>
       {!!chosen.length && <aside data-bottom-bar className="fixed bottom-0 left-0 right-0 z-40 border-t border-slate-300 bg-white shadow-lg p-3">
         <div className="flex items-center justify-center gap-2 sm:gap-4">
           {chosen.map(p => <button key={p.id} onClick={() => toggle(p)} aria-label={'Bỏ ' + p.name} className="min-w-0 flex items-center gap-1">

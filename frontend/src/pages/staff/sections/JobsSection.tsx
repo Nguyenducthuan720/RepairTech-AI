@@ -1,11 +1,14 @@
 import { useState } from 'react'
+import { faultText } from '@/lib/repair-flow'
 import { Phone } from 'lucide-react'
 import { call, repairApi } from '@/lib/shop-api'
 import { useAction } from '@/hooks/useAction'
+import { HandoverFields, readHandover } from '@/components/repair/HandoverFields'
+import { ReceiptButton } from '@/components/repair/DeviceReceipt'
 import { QuoteForm, type QuoteFormValue } from '@/components/repair/QuoteForm'
 import { Button } from '@/components/ui/button'
 import { ConfirmAction } from '@/components/ui/ConfirmAction'
-import { Field, Message } from '@/components/ui/Field'
+import { Message } from '@/components/ui/Field'
 import { EmptyState, formatDate, Panel, SectionHeader, StatusBadge } from '@/components/portal/Primitives'
 import type { Job, Schedule } from '@/pages/staff/types'
 
@@ -70,17 +73,16 @@ function JobRow({ job, busy, step }: { job: Job; busy: boolean; step: (work: () 
           <Button className="h-11" disabled={busy} onClick={() => send(() => call(`repair-orders/${id}/testing`, 'POST'), 'Đã chuyển sang chạy thử.')}>Sửa xong, chạy thử</Button>
           <Button className="h-11" variant="outline" onClick={() => setForm('change')}>Báo phát sinh</Button>
         </>}
+        {status !== 'scheduled' && <ReceiptButton orderId={id}/>}
         {status === 'testing' && <Button className="h-11" onClick={() => setForm('test')}>Ghi kết quả chạy thử</Button>}
       </div>}
     </div>
     {form === 'receive' && <form className="grid gap-4 rounded-xl bg-surface-container-low p-4 sm:grid-cols-2" onSubmit={e => {
       e.preventDefault()
-      const data = new FormData(e.currentTarget)
-      const text = (name: string) => String(data.get(name) ?? '').trim() || undefined
-      send(() => repairApi.receiveDevice(id!, { condition: text('condition'), serialNumber: text('serial') }), 'Đã nhận máy và báo cho khách.')
+      const handover = readHandover(e.currentTarget)
+      send(() => repairApi.receiveDevice(id!, handover), 'Đã nhận máy và báo cho khách.')
     }}>
-      <Field label="Tình trạng lúc nhận" name="condition" maxLength={1000} placeholder="Xước nắp máy, kèm sạc"/>
-      <Field label="Số sê-ri hoặc IMEI" name="serial" defaultValue={job.serialNumber ?? ''} maxLength={40} pattern="\s*[A-Za-z0-9][A-Za-z0-9 \-]{3,38}[A-Za-z0-9]\s*" title="5 đến 40 chữ, số"/>
+      <HandoverFields serial={job.serialNumber}/>
       <div className="flex flex-wrap gap-3 sm:col-span-2"><Button className="h-12" disabled={busy}>Nhận máy</Button>
         <Button type="button" variant="ghost" className="h-12" onClick={() => setForm(undefined)}>Đóng</Button></div>
     </form>}
@@ -104,7 +106,7 @@ function JobSummary({ job }: { job: Job }) {
     <p className="text-sm font-medium tabular-nums text-on-surface-variant">
       {isToday(job.startAt) ? 'Hôm nay' : formatDate(job.startAt)}, {time(job.startAt)} đến {time(job.endAt)} · {job.providerName}</p>
     <p className="flex flex-wrap items-center gap-2"><strong className="text-lg">{job.device ?? 'Đơn sửa'}</strong><StatusBadge status={job.repairStatus ?? job.status} /></p>
-    {job.symptoms && <p><span className="font-semibold">Khách báo:</span> {job.symptoms}</p>}
+    {job.symptoms && <p><span className="font-semibold">Khách báo:</span> {faultText(job.symptoms)}</p>}
     {job.visitAddress && <p><span className="font-semibold">Sửa tận nơi:</span> {job.visitAddress}</p>}
     {job.intakeNote && <p><span className="font-semibold">Lúc nhận máy:</span> {job.intakeNote}</p>}
     {job.work.length > 0 && <p><span className="font-semibold">Việc cần làm:</span> {job.work.map(w => w.description + (w.quantity > 1 ? ` (x${w.quantity})` : '')).join(', ')}</p>}

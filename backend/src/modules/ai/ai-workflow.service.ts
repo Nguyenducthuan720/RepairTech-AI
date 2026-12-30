@@ -239,12 +239,11 @@ export class AiWorkflowService {
         data: { customer_id: userId, provider_id: live.provider_id, checkout_group_id: group.id },
       });
       const shop = await tx.providers.findUniqueOrThrow({
-        where: { id: live.provider_id }, select: { name: true, opening_hours: true },
+        where: { id: live.provider_id }, select: { opening_hours: true },
       });
-      const hours = shopHours(shop.opening_hours);
       const cod = input.paymentMethod === 'cod';
       // Nothing for the shop to confirm until an online payment arrives.
-      const expires = cod ? holdUntil(group.created_at, hours) : new Date(group.created_at.getTime() + 24 * 60 * 60 * 1000);
+      const expires = cod ? holdUntil(group.created_at, shopHours(shop.opening_hours)) : new Date(group.created_at.getTime() + 24 * 60 * 60 * 1000);
       await tx.$executeRaw`
         INSERT INTO order_items(order_id, provider_id, product_id, quantity, unit_price, hold_expires_at)
         VALUES (${order.id}::uuid, ${live.provider_id}::uuid, ${live.id}::uuid, ${input.quantity}, ${live.price}, ${expires})`;
@@ -281,7 +280,6 @@ export class AiWorkflowService {
 
       await this.notifications.notifyShop(live.provider_id, 'order_new',
         `Có đơn linh kiện mới #${order.id.slice(0, 8).toUpperCase()} (${live.name}).`, order.id, tx);
-      if (cod) await this.notifications.notifyClosed(userId, shop.name, order.id, hours, expires, tx);
 
       return {
         checkoutId: group.id, orderId: order.id, paymentId: payment.id,

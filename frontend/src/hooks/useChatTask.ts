@@ -6,9 +6,12 @@ import {
   fold, fromSaved, isStop, nextStep, readAnswer, UNSURE_TIME,
   type BookData, type Choice, type OrderData, type Step, type Task, type TaskKind,
 } from '@/lib/chat-task'
+import { dayOf, hourOf, nextHours, shopIn } from '@/lib/visit-hours'
 import type { ChatAction, Product } from '@/types/domain'
 
 type Data = OrderData & BookData
+/** An hour belongs to one shop, so changing the place asks for the hour again. */
+const noTime = { time: undefined, visitAt: undefined, providerId: undefined, wish: undefined }
 type Question = { text: string; choices?: Choice[]; preview?: Task['preview'] }
 const failure = (err: unknown) => err instanceof ApiError ? err.message : 'Mất kết nối. Hãy thử lại.'
 const pickable = (products: Product[]): Choice[] => products.map(p => ({
@@ -41,7 +44,7 @@ export function useChatTask({ shop, device, described, onTurns }: {
       case 'quantity': return { text: `Bạn mua mấy cái? Cửa hàng còn ${data.product!.available}.`,
         choices: [1, 2].filter(n => n <= data.product!.available).map(quantity => ({ label: String(quantity), value: { quantity } })) }
       case 'login': return { text: kind === 'order' ? 'Đăng nhập để mình ghi đơn đúng tài khoản của bạn. Các câu trả lời vẫn được giữ.'
-        : 'Đăng nhập để cửa hàng gửi báo giá cho bạn. Các câu trả lời vẫn được giữ.' }
+        : 'Đăng nhập để mình ghi lịch đúng tài khoản của bạn. Các câu trả lời vẫn được giữ.' }
       case 'place': {
         const saved = await accountApi.addresses().catch(() => [])
         if (!saved.length) return question(kind, data, 'recipient')
@@ -68,9 +71,19 @@ export function useChatTask({ shop, device, described, onTurns }: {
         const cities = [...new Set((await servicesApi.shops().catch(() => [])).map(s => s.city))].slice(0, 6)
         return { text: 'Bạn ở tỉnh, thành phố nào?', choices: cities.map(city => ({ label: city, value: { city } })) }
       }
-      case 'time': return { text: 'Bạn muốn sửa khi nào? Giờ hẹn chính thức chốt sau khi có báo giá.',
-        choices: [UNSURE_TIME, 'Ngày mai', 'Cuối tuần'].map(time => ({ label: time, value: { time } })) }
-      case 'confirm': return kind === 'book' ? { text: 'Bạn xem lại yêu cầu rồi bấm gửi nhé.' } : { text: 'Bạn xem lại đơn rồi bấm xác nhận nhé.',
+      case 'time': {
+        const near = data.mode === 'at_store' ? shopIn(await servicesApi.shops().catch(() => []), data.city!) : undefined
+        const hours = near ? await nextHours(near.id) : []
+        if (near && hours.length) return { text: `Bạn mang máy tới ${near.name}, ${near.addressLine} lúc nào? Kiểm tra miễn phí, giá sửa báo sau khi kiểm tra.`, choices: [
+          ...hours.map(visitAt => {
+            const label = `${hourOf(visitAt)}, ${dayOf(visitAt)}`
+            return { label, value: { visitAt, providerId: near.id, time: `${label}\n${near.name}, ${near.addressLine}`, wish: undefined } }
+          }),
+          { label: 'Hỏi giá trước rồi mới hẹn', value: { time: UNSURE_TIME, wish: true, visitAt: undefined, providerId: undefined } }] }
+        return { text: 'Bạn muốn sửa khi nào? Giờ hẹn chính thức chốt sau khi có báo giá.',
+        choices: [UNSURE_TIME, 'Ngày mai', 'Cuối tuần'].map(time => ({ label: time, value: { time, wish: true } })) }
+      }
+      case 'confirm': return kind === 'book' ? { text: data.visitAt ? 'Bạn xem lại rồi bấm giữ lịch nhé.' : 'Bạn xem lại yêu cầu rồi bấm gửi nhé.' } : { text: 'Bạn xem lại đơn rồi bấm xác nhận nhé.',
         preview: await aiApi.previewOrder(orderBody(data)) }
     }
   }
@@ -125,7 +138,9 @@ export function useChatTask({ shop, device, described, onTurns }: {
     const data = { ...task.data } as Data
     if (step === 'product') Object.assign(data, { product: undefined, quantity: undefined, products: [] })
     else if (step === 'place') Object.assign(data, { addressId: undefined, newAddress: undefined, recipient: undefined, phone: undefined, address: undefined })
-    else if (step === 'mode') Object.assign(data, { mode: undefined, visitAddress: undefined })
+    else if (step === 'mode') Object.assign(data, { mode: undefined, visitAddress: undefined, ...noTime })
+    else if (step === 'city') Object.assign(data, { city: undefined, ...noTime })
+    else if (step === 'time') Object.assign(data, noTime)
     else if (step === 'device') Object.assign(data, { device: undefined, modelId: undefined })
     else Object.assign(data, { [step]: undefined })
     void advance(task.kind, data)
@@ -205,10 +220,13 @@ export function useChatTask({ shop, device, described, onTurns }: {
         const done = await servicesApi.book({
           serviceType: 'REPAIR', deviceModelId: data.modelId, deviceDescription: data.device!, city: data.city!, contactPhone: phone,
           serviceMode: data.mode, visitAddress: data.mode === 'on_site' ? data.visitAddress : undefined,
-          notes: [data.symptoms, `Thời gian mong muốn: ${data.time}`, `SĐT: ${phone}`].join(' · '),
+          ...(data.visitAt ? { visitAt: data.visitAt, providerIds: [data.providerId!] } : {}),
+          notes: [data.symptoms, ...(data.visitAt ? [] : [`Thời gian mong muốn: ${data.time}`]), `SĐT: ${phone}`].join(' · '),
         })
         setTask(undefined)
-        say(`Đã gửi yêu cầu sửa #${done.id.slice(0, 8).toUpperCase()}. ` + (!done.recipientCount
+        if (done.visit) say(`Đã giữ lịch. Mã hẹn ${done.visit.code}, đọc mã này ở quầy.\n${hourOf(done.visit.startAt)}, ${dayOf(done.visit.startAt)} tại ${done.visit.shop}, ${done.visit.address}.\nBận thì đổi hoặc hủy, không mất phí.`,
+          [{ label: 'Xem lịch hẹn', route: 'tracking', tab: 'repairs' }])
+        else say(`Đã gửi yêu cầu sửa #${done.id.slice(0, 8).toUpperCase()}. ` + (!done.recipientCount
           ? `Hiện chưa có cửa hàng nào ở ${data.city}. Bạn có thể hủy yêu cầu rồi đặt lại ở thành phố khác.`
           : `Cửa hàng sẽ gửi giá dự kiến, bạn đồng ý rồi chọn giờ hẹn.${done.needsConsult ? ' Địa chỉ của bạn cần xác nhận khoảng cách, cửa hàng sẽ gọi.' : ''}`),
         [{ label: 'Xem yêu cầu sửa', route: 'tracking', tab: 'repairs' }])
@@ -218,6 +236,8 @@ export function useChatTask({ shop, device, described, onTurns }: {
       if (turn !== run.current) return
       // A new price needs a new summary. Anything else can be retried with the same key.
       if (task.kind === 'order' && err instanceof ApiError && err.status === 409) return await advance('order', data, failure(err))
+      // The hour was taken in the meantime.
+      if (data.visitAt && err instanceof ApiError && [400, 409].includes(err.status)) return await advance('book', { ...data, ...noTime }, failure(err))
       say(failure(err))
     } finally {
       setBusy(false)

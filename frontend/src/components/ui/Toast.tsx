@@ -1,19 +1,21 @@
-import { CheckCircle2, ShoppingBag, X } from 'lucide-react'
+import { CheckCircle2, CircleAlert, ShoppingBag, X } from 'lucide-react'
 
 interface CartToastProps {
   message: string
+  failed?: boolean
   onOpenCart: () => void
   onDismiss: () => void
 }
 
-export function CartToast({ message, onOpenCart, onDismiss }: CartToastProps) {
+export function CartToast({ message, failed, onOpenCart, onDismiss }: CartToastProps) {
   return (
     <div
       role="status"
       aria-live="polite"
       className="fixed bottom-24 right-5 max-sm:left-5 z-50 sm:max-w-sm rounded-xl bg-inverse-surface text-inverse-on-surface px-4 py-3.5 shadow-xl flex items-center gap-3 animate-toast-enter"
     >
-      <CheckCircle2 size={18} className="text-tag shrink-0" aria-hidden="true" />
+      {failed ? <CircleAlert size={18} className="text-tag shrink-0" aria-hidden="true" />
+        : <CheckCircle2 size={18} className="text-tag shrink-0" aria-hidden="true" />}
       <p className="text-sm font-medium flex-1 leading-snug">{message}</p>
       <button
         type="button"

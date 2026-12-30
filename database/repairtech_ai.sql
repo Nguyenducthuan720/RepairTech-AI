@@ -363,6 +363,8 @@ CREATE TABLE repair_orders (
     inspection_result text,
     test_result text,
     accepted_at timestamptz,
+    -- The customer did not come to a booked visit.
+    missed_at timestamptz,
     status text NOT NULL DEFAULT 'scheduled' CHECK (status IN ('scheduled','inspecting','awaiting_approval','repairing',
         'awaiting_additional_approval','testing','awaiting_acceptance','awaiting_settlement','completed','cancelled')),
     created_at timestamptz NOT NULL DEFAULT now(),

@@ -7,3 +7,6 @@ export const REPAIR_FLOW: { name: string; detail: string; statuses: string[] }[]
   { name: 'Chạy thử', detail: 'Kỹ thuật viên chạy thử và ghi kết quả cho bạn xem.', statuses: ['testing'] },
   { name: 'Trả máy, bảo hành', detail: 'Nghiệm thu, thanh toán, nhận phiếu bảo hành tra bằng số điện thoại.', statuses: ['awaiting_acceptance', 'awaiting_settlement', 'completed'] },
 ]
+
+/** A booking stores its service code in front of the description, which only the system needs. */
+export const faultText = (symptoms: string) => symptoms.replace(/^\[[A-Z_]+\]\s*/, '')

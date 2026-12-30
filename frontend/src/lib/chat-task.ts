@@ -9,7 +9,9 @@ export type OrderData = {
 }
 export type BookData = {
   modelId?: string; device?: string; symptoms?: string; mode?: 'at_store' | 'on_site'; visitAddress?: string
-  city?: string; time?: string; phone?: string
+  city?: string; phone?: string
+  /** What the summary shows. `visitAt` is a real free hour; `wish` means the shop answers with a price first (BR-086). */
+  time?: string; visitAt?: string; providerId?: string; wish?: boolean
 }
 export type Step = 'product' | 'quantity' | 'login' | 'place' | 'recipient' | 'phone' | 'address' | 'method'
   | 'device' | 'symptoms' | 'mode' | 'visitAddress' | 'city' | 'time' | 'confirm'
@@ -28,7 +30,7 @@ export function nextStep(kind: TaskKind, data: OrderData & BookData, signedIn: b
     : !data.addressId && !data.newAddress ? 'place' : !data.recipient ? 'recipient' : !data.phone ? 'phone'
     : !data.address ? 'address' : !data.method ? 'method' : 'confirm'
   return !data.device ? 'device' : !data.symptoms ? 'symptoms' : !data.mode ? 'mode'
-    : data.mode === 'on_site' && !data.visitAddress ? 'visitAddress' : !data.city ? 'city' : !data.time ? 'time'
+    : data.mode === 'on_site' && !data.visitAddress ? 'visitAddress' : !data.city ? 'city' : !data.time || data.mode === 'at_store' && !data.visitAt && !data.wish ? 'time'
     : !signedIn ? 'login' : !data.phone ? 'phone' : 'confirm'
 }
 
@@ -61,7 +63,7 @@ export function readAnswer(step: Step, raw: string, data: OrderData): { patch: P
     case 'mode': return /tan noi|tan nha|tai nha|den nha|toi nha/.test(plain) ? { patch: { mode: 'on_site' } }
       : /cua hang|mang|quay|shop|tiem/.test(plain) ? { patch: { mode: 'at_store' } } : { error: 'Hãy chọn mang máy tới hoặc sửa tận nơi.' }
     case 'city': return between(text, 2, 80, 'Hãy nhập tỉnh hoặc thành phố.') ?? { patch: { city: text } }
-    case 'time': return between(text, 2, 100, 'Hãy ghi ngắn gọn, ví dụ: sáng thứ Bảy.') ?? { patch: { time: text } }
+    case 'time': return between(text, 2, 100, 'Hãy ghi ngắn gọn, ví dụ: sáng thứ Bảy.') ?? { patch: { time: text, wish: true, visitAt: undefined, providerId: undefined } }
     default: return { error: 'Hãy dùng các nút bên trên.' }
   }
 }

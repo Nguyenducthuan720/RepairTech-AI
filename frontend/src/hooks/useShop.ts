@@ -5,7 +5,8 @@ import {
 } from '@/lib/shop-api'
 
 export type ShopScreen = 'login' | 'register' | 'verify' | 'forgot' | 'reset'
-export type PickedItem = { id: string; price: number | null }
+export type PickedItem = { id: string; price: number | null; quantity?: number; onAdded?: () => void }
+export type ToastState = { text: string; failed?: boolean }
 export type Credentials = { email: string; password: string; fullName: string }
 
 export function useShop() {
@@ -14,7 +15,7 @@ export function useShop() {
   const [screen, setScreen] = useState<ShopScreen>()
   const [message, setMessage] = useState('')
   const [resetCode, setResetCode] = useState('')
-  const [toast, setToast] = useState<string | null>(null)
+  const [toast, setToast] = useState<ToastState | null>(null)
   const [busy, setBusy] = useState(false)
   const [ready, setReady] = useState(false)
   const toastTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
@@ -82,10 +83,10 @@ export function useShop() {
     setScreen(next)
   }
 
-  function showToast(text: string) {
-    setToast(text)
+  function showToast(text: string, failed = false) {
+    setToast({ text, failed })
     if (toastTimer.current) clearTimeout(toastTimer.current)
-    toastTimer.current = setTimeout(() => setToast(null), 4000)
+    toastTimer.current = setTimeout(() => setToast(null), failed ? 7000 : 4000)
   }
 
   function dismissToast() {
@@ -95,9 +96,10 @@ export function useShop() {
 
   async function insert(item: PickedItem) {
     intent.current = undefined
-    setCart(await call<Cart>('cart/items', 'POST', { productId: item.id, quantity: 1, price: item.price }))
+    setCart(await call<Cart>('cart/items', 'POST', { productId: item.id, quantity: item.quantity ?? 1, price: item.price }))
     setScreen(undefined)
-    showToast('Đã thêm linh kiện vào giỏ hàng.')
+    if (item.onAdded) item.onAdded()
+    else showToast('Đã thêm linh kiện vào giỏ hàng.')
   }
 
   function add(item: PickedItem) {
@@ -105,7 +107,13 @@ export function useShop() {
       intent.current = item
       open('login')
     } else {
-      void run(() => insert(item))
+      void run(() => insert(item).catch(error => {
+        // The product pages have no place for the message, so a refused item would look like a dead button.
+        if (!(error instanceof ApiError && error.status === 401)) {
+          showToast(error instanceof ApiError ? error.message : 'Mất kết nối. Hãy kiểm tra và thử lại.', true)
+        }
+        throw error
+      }))
     }
   }
 

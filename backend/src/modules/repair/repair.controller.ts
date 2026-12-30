@@ -6,7 +6,7 @@ import { AuthGuard, AuthUser, CurrentUser, Roles } from '../../middleware/auth.g
 import {
   ApproveOfficialDto, BundlePurchaseInstallDto, CompleteRepairDto, CreateAppointmentDto,
   CreateChangeRequestDto, CreateQuotationDto, CreateRepairRequestDto, DecideChangeRequestDto,
-  CounterDecisionDto, InspectRepairOrderDto, IntakeDto, ReceiveDeviceDto, RespondRecipientDto, SubmitTestResultDto,
+  CounterDecisionDto, FindIntakeDto, InspectRepairOrderDto, IntakeDto, ReceiveDeviceDto, RespondRecipientDto, SubmitTestResultDto,
 } from './repair.dto';
 import { RepairService } from './repair.service';
 import { IntakeService } from './intake.service';
@@ -24,8 +24,31 @@ export class RepairController {
   }
 
   @Post('providers/:id/intakes/:requestId/receive') @HttpCode(200) @Roles('service_provider')
-  receiveTicket(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Param('requestId', ParseUUIDPipe) requestId: string) {
-    return this.intake.receiveTicket(user.id, id, requestId);
+  receiveTicket(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string,
+    @Param('requestId', ParseUUIDPipe) requestId: string, @Body() dto: ReceiveDeviceDto) {
+    return this.intake.receiveTicket(user.id, id, requestId, dto);
+  }
+
+  // POST keeps the phone number out of addresses and server logs.
+  @Post('providers/:id/intakes/find') @HttpCode(200) @Roles('service_provider')
+  findAtCounter(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: FindIntakeDto) {
+    return this.intake.find(user.id, id, dto.query);
+  }
+
+  @Post('providers/:id/visits/:orderId/receive') @HttpCode(200) @Roles('service_provider')
+  receiveBooked(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string,
+    @Param('orderId', ParseUUIDPipe) orderId: string, @Body() dto: ReceiveDeviceDto) {
+    return this.intake.receiveBooked(user.id, id, orderId, dto);
+  }
+
+  @Post('appointments/:id/missed') @HttpCode(200) @Roles('service_provider')
+  reportMissed(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
+    return this.repair.reportMissed(user.id, id);
+  }
+
+  @Get('repair-orders/:id/receipt')
+  receipt(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
+    return this.repair.receipt(user.id, id);
   }
 
   @Post('providers/:id/intakes/:requestId/close') @HttpCode(200) @Roles('service_provider')

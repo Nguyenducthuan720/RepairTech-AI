@@ -30,6 +30,11 @@ export type Quotation = {
 
 export type BookingSlot = { technicianId: string; technicianName: string; startAt: string; endAt: string }
 
+/** What a customer standing at the counter already has at this shop. */
+export type IntakeMatch = {
+  requestId: string; repairOrderId: string | null; next: 'receive' | 'convert' | 'in_shop'; status: string
+  device: string; symptoms: string; serialNumber: string | null; startAt: string | null; name: string; phone: string | null; onSite: boolean
+}
 export type RepairGroup = 'bought_elsewhere' | 'out_of_warranty' | 'on_site_care'
 export type RepairShop = { id: string; name: string; city: string; addressLine: string; hotline: string | null }
 export type RepairRequestSummary = {
@@ -56,6 +61,8 @@ export type RepairRequestSummary = {
 }
 
 export type RepairOrderSummary = {
+  /** Set when the customer did not come to the booked hour. */
+  missedAt?: string | null
   customerId: string
   payment: { id: string; method: string; status: string; amount: number } | null
   changeRequests: {

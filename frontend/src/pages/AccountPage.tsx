@@ -140,7 +140,7 @@ function FavoriteTab({ shop, onSelect, onBrowse }: { shop: ShopController; onSel
       <p className="text-on-surface-variant">Bấm hình trái tim ở sản phẩm để lưu vào đây.</p>
       <Button className="mt-4 h-11" onClick={onBrowse}>Xem linh kiện</Button>
     </div> : <div className="grid grid-cols-2 xl:grid-cols-3 gap-3">
-      {items.map(p => <div key={p.id} className="rounded-xl border border-outline-variant overflow-hidden"><ProductCard product={p} onSelect={p => onSelect?.(p)} onQuickAdd={p => shop.add({ id: p.id, price: p.price })} /></div>)}
+      {items.map(p => <ProductCard key={p.id} product={p} onSelect={p => onSelect?.(p)} onQuickAdd={p => shop.add({ id: p.id, price: p.price })} />)}
     </div>}
   </section>
 }

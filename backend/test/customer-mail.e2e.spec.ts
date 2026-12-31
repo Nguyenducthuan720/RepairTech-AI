@@ -76,8 +76,11 @@ describe('Customer email (BR-085)', () => {
   });
 
   it.each([['cancelled', 'đã hủy'], ['confirmed', 'đã được cửa hàng xác nhận'], ['processing', null]])('reports a step to %s only when it matters', async (status, words) => {
-    const order = await db.orders.findFirstOrThrow({ where: { status, order_items: { some: {} } } });
-    await db.notifications.updateMany({ where: { user_id: order.customer_id, emailed_at: null }, data: { emailed_at: new Date() } });
+    // Its own order: a fresh database has none in every status.
+    const customer_id = await user();
+    const { id: provider_id } = await db.providers.findFirstOrThrow({ select: { id: true } });
+    const group = await db.checkout_groups.create({ data: { customer_id, shipping_address: {} } });
+    const order = await db.orders.create({ data: { checkout_group_id: group.id, customer_id, provider_id, status } });
     await tell(order.customer_id, 'order_status', order.id);
     expect(await mail.sendTo(order.customer_id)).toBe(Boolean(words));
     if (words) expect(box[0].text).toContain(words);

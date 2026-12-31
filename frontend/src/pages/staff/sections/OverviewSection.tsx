@@ -18,8 +18,9 @@ export function OverviewSection({ data: { stats, detail }, waiting, store, onOpe
   const tasks: { id: StaffSectionId; label: string; count: number; hint: string }[] = [
     ...(store.isSeller ? [{ id: 'orders' as const, label: 'Đơn linh kiện cần xử lý', count: waiting.orders, hint: 'Xác nhận, đóng gói, giao hàng, trả hàng' }] : []),
     ...(store.isServiceProvider ? [{ id: 'repairs' as const, label: 'Việc sửa chữa đang chờ', count: waiting.repairs,
-      hint: manager ? 'Trả lời yêu cầu, ghi nhận tiền mặt' : 'Báo quản lý để gửi báo giá' }] : []),
-    { id: 'warranty', label: 'Yêu cầu bảo hành mới', count: waiting.warranty, hint: 'Tiếp nhận và hẹn ngày trả' },
+      hint: manager ? 'Gọi khách báo giá, giao máy, thu tiền' : 'Gọi khách báo giá và giờ trả máy' },
+      { id: 'trips' as const, label: 'Chuyến lấy, trả máy', count: waiting.trips, hint: 'Gọi khách, phân người đi, mang máy trả' }] : []),
+    { id: 'warranty', label: 'Yêu cầu bảo hành mới', count: waiting.warranty, hint: 'Quản lý duyệt và hẹn ngày trả' },
     ...(store.isSeller ? [{ id: 'products' as const, label: 'Mặt hàng sắp hết', count: waiting.lowStock, hint: 'Còn từ 2 sản phẩm trở xuống' }] : []),
   ]
   const figures: [string, string][] = [
@@ -32,7 +33,7 @@ export function OverviewSection({ data: { stats, detail }, waiting, store, onOpe
   return (
     <div className="grid gap-6">
       <SectionHeader title="Việc cần làm hôm nay" description={`${store.name}, ${detail.city}`} />
-      <ul className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <ul className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
         {tasks.map(t => <li key={t.id}>
           <button type="button" onClick={() => onOpen(t.id)}
             className="flex h-full w-full flex-col rounded-xl border border-outline-variant bg-surface-container-lowest p-5 text-left hover:border-primary transition-colors">

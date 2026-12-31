@@ -1,10 +1,11 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import {
+  IsDateString,
   ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsIn, IsInt, IsOptional, IsString,
   IsUUID, Length, Matches, Max, Min, ValidateNested,
 } from 'class-validator';
-import { RepairChannelDto } from '../repair/repair.dto';
+import { CUSTOMER_GROUPS, PickupPlaceDto, SERIAL, SERIAL_MESSAGE } from '../repair/repair.dto';
 
 export const SERVICE_TYPES = [
   'MAINTENANCE',
@@ -45,7 +46,8 @@ export class ServicesCatalogQueryDto {
   pageSize = 20;
 }
 
-export class BookServiceDto extends RepairChannelDto {
+/** One shop and one hour: the customer comes, or the shop fetches the device (BR-094, BR-103). */
+export class BookServiceDto {
   @ApiProperty({ enum: SERVICE_TYPES }) @IsIn(SERVICE_TYPES)
   serviceType!: ServiceTypeCode;
 
@@ -59,8 +61,14 @@ export class BookServiceDto extends RepairChannelDto {
   @ApiProperty() @IsString() @Length(2, 200) @Matches(/\S/)
   deviceDescription!: string;
 
-  @ApiProperty() @IsString() @Length(2, 80) @Matches(/\S/)
-  city!: string;
+  @ApiProperty({ description: 'Giờ mang máy tới, lấy từ GET /providers/:id/slots?durationMinutes=30' }) @IsDateString()
+  visitAt!: string;
+
+  @ApiPropertyOptional({ enum: CUSTOMER_GROUPS }) @IsOptional() @IsIn(CUSTOMER_GROUPS)
+  customerGroup?: typeof CUSTOMER_GROUPS[number];
+
+  @ApiPropertyOptional() @IsOptional() @Matches(SERIAL, SERIAL_MESSAGE)
+  serialNumber?: string;
 
   @ApiPropertyOptional({ description: 'Ghi chú bổ sung của khách hàng (tình trạng máy, yêu cầu sao lưu...)' })
   @IsOptional() @IsString() @Length(3, 1500)
@@ -70,9 +78,12 @@ export class BookServiceDto extends RepairChannelDto {
   @IsOptional() @Matches(/^(?:0|\+84)\d{9,10}$/, { message: 'Số điện thoại chưa đúng' })
   contactPhone?: string;
 
-  @ApiPropertyOptional({ type: [String], description: 'Danh sách providerId muốn nhận báo giá nếu không chọn 1 servicePriceId' })
-  @IsOptional() @IsArray() @ArrayMaxSize(10) @IsUUID('4', { each: true })
-  providerIds?: string[];
+  @ApiPropertyOptional({ description: 'Cửa hàng nhận máy. Bỏ trống khi đã chọn servicePriceId' }) @IsOptional() @IsUUID()
+  providerId?: string;
+
+  @ApiPropertyOptional({ type: () => PickupPlaceDto, description: 'Cửa hàng tới lấy máy; visitAt là đầu khung giờ lấy' })
+  @IsOptional() @ValidateNested() @Type(() => PickupPlaceDto)
+  pickup?: PickupPlaceDto;
 }
 
 export class InstallOfferQueryDto {

@@ -1,6 +1,6 @@
 // One entry point for running RepairTech. Usage: .\chay.cmd [docker|thuong|cap-nhat|tat|trang-thai|kiem-tra]
 import { spawn, spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { connect } from 'node:net'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline/promises'
@@ -68,17 +68,31 @@ function takeSnapshot() {
   console.log('Đã chép ' + (statSync(snapshot).size / 1048576).toFixed(1) + ' MB')
 }
 
+/** Back up the Docker database, and keep the same copy for a machine whose volume is empty. */
+function backUpDocker() {
+  run('docker', ['compose', 'up', '-d', '--wait', '--no-recreate', 'db'])
+  say('Đang sao lưu dữ liệu trong Docker...')
+  const config = parseEnv(readFileSync(join(root, '.env'), 'utf8'))
+  const dump = run('docker', ['compose', 'exec', '-T', 'db', 'pg_dump', '-Fc', '-U', config.POSTGRES_USER || 'repairtech_owner', config.POSTGRES_DB || 'repairtech_ai'],
+    { stdio: ['ignore', 'pipe', 'inherit'], maxBuffer: 2 ** 30 }).stdout
+  if (dump.subarray(0, 5).toString() !== 'PGDMP') throw Error('Bản sao lưu không hợp lệ, chưa cập nhật gì.')
+  const name = 'docker-' + new Date().toISOString().slice(0, 19).replace(/\D/g, '') + '-truoc-cap-nhat.dump'
+  mkdirSync(join(root, '.local', 'backups'), { recursive: true })
+  mkdirSync(join(root, '.local', 'docker'), { recursive: true })
+  writeFileSync(join(root, '.local', 'backups', name), dump)
+  writeFileSync(snapshot + '.part', dump)
+  renameSync(snapshot + '.part', snapshot)
+  console.log('Đã lưu .local/backups/' + name + ' (' + (dump.length / 1048576).toFixed(1) + ' MB)')
+}
+
 async function docker(refresh = false) {
   await ensureDocker()
   run('node', ['infra/setup-env.mjs'])
   const hasData = quiet('docker', ['volume', 'inspect', dataVolume]).status === 0
-  if (refresh || !hasData) takeSnapshot()
+  if (!hasData) takeSnapshot()
   if (refresh) {
-    run('docker', ['compose', 'down'])
-    // Redis caches the catalog, so it goes together with the old data.
-    for (const volume of [dataVolume, 'repairtech-thesis_redis_data']) {
-      if (quiet('docker', ['volume', 'inspect', volume]).status === 0) run('docker', ['volume', 'rm', volume])
-    }
+    // The Docker database is the one in use: an update replaces the code and never the data.
+    if (hasData) backUpDocker()
     run('docker', ['compose', 'build'])
   }
   say('Đang khởi động. Lần đầu cần mạng và mất vài phút để dựng, các lần sau nhanh hơn.')
@@ -164,7 +178,7 @@ const actions = {
 const menu = [
   ['docker', 'Chạy bằng Docker (dùng khi trình bày)'],
   ['thuong', 'Chạy bản thường (dùng khi sửa code)'],
-  ['cap-nhat', 'Cập nhật Docker theo code và dữ liệu mới nhất (dữ liệu tạo trong Docker sẽ mất)'],
+  ['cap-nhat', 'Cập nhật Docker theo code mới nhất (tự sao lưu, giữ nguyên dữ liệu)'],
   ['tat', 'Tắt Docker'],
   ['trang-thai', 'Xem phần nào đang chạy'],
   ['kiem-tra', 'Kiểm tra cấu hình Gmail và VNPAY'],

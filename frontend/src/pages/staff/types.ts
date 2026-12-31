@@ -1,4 +1,5 @@
 import type { OpeningHours } from '@/lib/shop-api'
+import type { PickupOffer } from '@/types/domain'
 
 export type StoreStats = {
   providerId: string
@@ -16,6 +17,7 @@ export type ProviderDetail = {
   returnPolicy: string | null
   specialties: string[]
   openingHours: Partial<OpeningHours>
+  pickup: PickupOffer
   id: string
   name: string
   city: string
@@ -49,6 +51,12 @@ export type Job = {
   serialNumber: string | null
   intakeNote: string | null
   customer: { name: string; phone: string | null } | null
+  /** False after a free inspection booking, which has no price to keep. */
+  priced: boolean
+  onSite: boolean
+  pickupAt: string | null
+  /** The shop fetches this device; the technician's hour comes after that window. */
+  collect: { from: string; to: string; returnHome: boolean } | null
   work: { description: string; quantity: number }[]
   inspectionResult: string | null
   testResult: string | null

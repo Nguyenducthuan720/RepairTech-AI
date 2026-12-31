@@ -72,7 +72,7 @@ export function OrdersSection({ orders, manager, onChanged }: { orders: SellerOr
                 {o.status === 'shipping' && <ConfirmAction label="Giao không thành công" confirmLabel="Xác nhận" busy={busy}
                   question="Khách không nhận được hàng? Bạn có thể giao lại hoặc hủy đơn sau đó." onConfirm={() => move(o, 'delivery_failed', 'Đã ghi nhận giao không thành công.')}/>}
                 {o.status === 'shipping' && <p className="basis-full text-on-surface-variant">Chỉ bấm đã giao khi khách đã nhận hàng. Đơn sẽ hoàn tất và phiếu bảo hành được cấp ngay.</p>}
-                {o.repairOrderId && o.status === 'confirmed' && <p className="basis-full text-on-surface-variant">Giữ linh kiện tại cửa hàng để lắp. Đơn tự hoàn tất khi khách nghiệm thu. Khách không đến thì hủy đơn, lịch hẹn hủy theo.</p>}
+                {o.repairOrderId && o.status === 'confirmed' && <p className="basis-full text-on-surface-variant">Giữ linh kiện tại cửa hàng để lắp. Đơn tự hoàn tất khi giao máy cho khách. Khách không đến thì hủy đơn, lịch hẹn hủy theo.</p>}
                 {o.status === 'return_requested' && <>
                   <ConfirmAction tone="default" label="Đã nhận lại hàng" confirmLabel="Xác nhận đã nhận" busy={busy}
                     question="Hàng đã về cửa hàng? Tồn kho không tự tăng, hãy cập nhật ở mục Sản phẩm nếu hàng còn bán được."

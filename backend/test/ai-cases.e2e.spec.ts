@@ -5,6 +5,7 @@ import request from 'supertest';
 import { AppModule } from '../src/app.module';
 import { configureApp } from '../src/setup';
 import { PrismaService } from '../src/prisma/prisma.module';
+import { vietnamSlot } from './slots';
 
 type User = { id: string; auth: { Authorization: string } };
 
@@ -46,8 +47,9 @@ describe('AI assistant cases', () => {
     return (content: string, inCity = city) =>
       api().post(`/api/v1/ai/conversations/${id}/messages`).set(who.auth).send({ content, city: inCity });
   };
-  const toRequest = (who: User, analysisId: string, inCity: string) =>
-    api().post(`/api/v1/ai/analyses/${analysisId}/to-repair-request`).set(who.auth).send({ city: inCity });
+  const bookFrom = (who: User, analysisId: string, day: number, body: object = {}) =>
+    api().post(`/api/v1/ai/analyses/${analysisId}/book-repair`).set(who.auth)
+      .send({ providerId: shopId, visitAt: vietnamSlot(day, 30).startAt.toISOString(), ...body });
 
   beforeAll(async () => {
     if (process.env.NODE_ENV !== 'test' || !process.env.DATABASE_URL || process.env.DEV_AUTO_ACTIVATE !== 'true') {
@@ -68,6 +70,7 @@ describe('AI assistant cases', () => {
       isSeller: true, isServiceProvider: true, specialties: ['Laptop'],
     }).expect(201)).body.id;
     await api().post(`/api/v1/admin/providers/${shopId}/verify`).set(admin.auth).expect(200);
+    await api().post(`/api/v1/providers/${shopId}/technicians`).set(owner.auth).send({ userId: owner.id, skills: ['Laptop'] }).expect(201);
     categories = (await api().get('/api/v1/categories').expect(200)).body;
     const priced = async (code: string, serviceName: string, laborMin: number, laborMax: number) =>
       api().post(`/api/v1/providers/${shopId}/service-prices`).set(owner.auth).send({
@@ -165,7 +168,7 @@ describe('AI assistant cases', () => {
     const last = (await say('Vẫn không được').expect(201)).body;
     expect(codes(last)).toEqual(['LAPTOP_BATTERY']);
 
-    const { body: created } = await toRequest(who, last.analysisId, city).expect(201);
+    const { body: created } = await bookFrom(who, last.analysisId, 5).expect(201);
     const saved = await db.repair_requests.findUniqueOrThrow({ where: { id: created.id } });
     expect(saved.symptoms).toContain('Khách đã tự kiểm tra nhưng chưa khắc phục được');
     expect(saved.symptoms).toContain('Đã mua sạc mới mà vẫn không được');
@@ -226,36 +229,17 @@ describe('AI assistant cases', () => {
     await say('Giá RAM DDR4').expect(201);
     answers(reply());
     const { body } = await say('Máy treo khi mở Excel, gọi 0912345678 hoặc a.b@mail.com').expect(201);
-    // Written differently from the shop's own address on purpose.
-    const tries = await Promise.all([1, 2].map(() => toRequest(who, body.analysisId, city.replace('Thành phố', 'TP.').toUpperCase())));
+    // Two different hours, so only the shared AI answer can refuse the second click.
+    const tries = await Promise.all([1, 2].map(day => bookFrom(who, body.analysisId, day, { notes: 'Quạt kêu to' })));
     expect(tries.map(t => t.status).sort()).toEqual([201, 409]);
     const created = tries.find(t => t.status === 201)!.body;
-    expect(created.recipientCount).toBe(1);
+    expect(created.visit.code).toMatch(/^#/);
+    expect(created.symptoms).toContain('Quạt kêu to');
     expect(created.symptoms).toContain('Máy treo khi mở Excel');
     expect(created.symptoms).toContain('Gợi ý AI: Kiểm tra bộ nhớ');
     for (const hidden of ['0912345678', 'a.b@mail.com', 'Giá RAM']) expect(created.symptoms).not.toContain(hidden);
-    await api().post(`/api/v1/repair-requests/${created.id}/cancel`).set(who.auth).expect(200);
-    expect((await toRequest(who, body.analysisId, 'Nơi không có ai').expect(201)).body.recipientCount).toBe(0);
-    await toRequest(await user('Người khác'), body.analysisId, city).expect(404);
-  }, 30000);
-
-  it('compares only live quotes and matching labor tariffs', async () => {
-    const who = await user('So sánh báo giá');
-    const requestId = (await api().post('/api/v1/repair-requests').set(who.auth).send({
-      deviceDescription: 'Laptop', symptoms: 'Máy chậm', city, providerIds: [shopId],
-    }).expect(201)).body.id;
-    const compare = (status: number) => api().post(`/api/v1/ai/repair-requests/${requestId}/compare-quotations`).set(who.auth).expect(status);
-    await compare(400);
-    await api().post(`/api/v1/repair-requests/${requestId}/quotations`).set(owner.auth).send({
-      providerId: shopId, terms: 'QA', warrantyTerms: '3 tháng', durationMinutes: 60,
-      expiresAt: new Date(Date.now() + 2500).toISOString(),
-      items: [{ kind: 'labor', description: 'Công', unitPrice: 5_000_000, quantity: 1 }],
-    }).expect(201);
-    const { body } = await compare(200);
-    // No known part or category: there is no honest reference range to compare with.
-    expect(body.referenceLaborRange).toBeNull();
-    await new Promise(done => setTimeout(done, 2600));
-    await compare(400);
+    await api().post(`/api/v1/appointments/${created.visit.repairOrderId}/cancel`).set(who.auth).expect(200);
+    await bookFrom(await user('Người khác'), body.analysisId, 3).expect(404);
   }, 30000);
 
   it('never offers another machine\'s battery as a replacement (BR-019)', async () => {

@@ -8,6 +8,8 @@ const zone = { timeZone: 'Asia/Ho_Chi_Minh' } as const
 const HOUR = new Intl.DateTimeFormat('vi-VN', { ...zone, timeStyle: 'short' })
 const DAY = new Intl.DateTimeFormat('vi-VN', { ...zone, weekday: 'long', day: '2-digit', month: '2-digit' })
 export const hourOf = (iso: string) => HOUR.format(new Date(iso))
+/** The shop fetches a device within two hours of the start of the window (BR-103). */
+export const windowOf = (from: string) => `${hourOf(from)}–${hourOf(new Date(new Date(from).getTime() + 2 * 3_600_000).toISOString())}`
 export const dayOf = (iso: string) => { const text = DAY.format(new Date(iso)); return text[0].toUpperCase() + text.slice(1) }
 export const vietnamDay = (daysAhead: number) => new Date(Date.now() + 7 * 3_600_000 + daysAhead * 86_400_000).toISOString().slice(0, 10)
 
@@ -19,7 +21,11 @@ const cityKey = (text: string) => text.toLowerCase().normalize('NFD').replace(/\
 export const shopIn = (shops: RepairShop[], city: string) => shops.find(s => cityKey(city) && cityKey(s.city) === cityKey(city))
 
 /** A few hours over the next open days, enough to choose from in the chat. */
-export async function nextHours(providerId: string) {
+export async function nextHours(providerId: string, pickup = false) {
+  if (pickup) {
+    const days = await Promise.all([0, 1, 2].map(d => repairApi.collectWindows(providerId, vietnamDay(d)).then(r => r.windows.map(w => w.from)).catch(() => [])))
+    return days.flat().slice(0, 6)
+  }
   const days = await Promise.all([1, 2, 3].map(d => repairApi.slots(providerId, vietnamDay(d), INSPECTION_MINUTES).then(r => hoursOf(r.slots)).catch(() => [])))
   return days.filter(d => d.length).slice(0, 2).flatMap(hours => [...new Set([0, 0.5, 0.85].map(p => hours[Math.floor(p * hours.length)]))])
 }

@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { LogOut, Menu, RefreshCw, X, type LucideIcon } from 'lucide-react'
 import { NotificationBell } from '@/components/layout/NotificationBell'
 import { Button } from '@/components/ui/button'
+import type { Notice } from '@/lib/shop-api'
 import { cn } from '@/lib/utils'
 
 export type PortalNavItem<Id extends string> = { id: Id; label: string; icon: LucideIcon; badge?: number }
@@ -9,7 +10,7 @@ export type PortalNavGroup<Id extends string> = { heading: string; items: Portal
 
 /** The frame shared by the admin and staff portals: side menu, top bar and a drawer on phones. */
 export function PortalShell<Id extends string>({
-  brand, area, navLabel, groups, section, onSelect, onRefresh, onSignOut, user, belowBrand, extraLink, children,
+  brand, area, navLabel, groups, section, onSelect, onNotice, onRefresh, onSignOut, user, belowBrand, extraLink, children,
 }: {
   brand: { icon: LucideIcon; title: string; subtitle: string; className: string; iconClassName: string }
   /** First part of the breadcrumb. */
@@ -18,6 +19,7 @@ export function PortalShell<Id extends string>({
   groups: PortalNavGroup<Id>[]
   section: Id
   onSelect: (id: Id) => void
+  onNotice: (notice: Notice) => void
   onRefresh: () => void
   onSignOut: () => void
   user: { name: string; detail: string }
@@ -127,7 +129,7 @@ export function PortalShell<Id extends string>({
             </div>
           </div>
           <div className="flex items-center gap-2 shrink-0">
-            <NotificationBell className="relative inline-flex items-center justify-center size-11 rounded-lg border border-outline-variant text-on-surface hover:bg-surface-container-low" />
+            <NotificationBell onSelect={onNotice} className="relative inline-flex items-center justify-center size-11 rounded-lg border border-outline-variant text-on-surface hover:bg-surface-container-low" />
             <Button variant="outline" className="h-11" aria-label="Làm mới" onClick={onRefresh}>
               <RefreshCw size={14} /> <span className="hidden sm:inline">Làm mới</span>
             </Button>

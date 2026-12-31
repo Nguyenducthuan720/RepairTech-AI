@@ -1,5 +1,5 @@
 export const claimLabels: Record<string, string> = {
-  pending: 'Chờ tiếp nhận', accepted: 'Đang xử lý', ready: 'Đã xong, chờ nhận lại', rejected: 'Từ chối', resolved: 'Đã xử lý xong',
+  pending: 'Chờ duyệt', accepted: 'Đang xử lý', ready: 'Đã xong, chờ nhận lại', rejected: 'Từ chối', resolved: 'Đã xử lý xong',
 }
 export const outcomeLabels: Record<string, string> = {
   repaired: 'Đã sửa', replaced: 'Đổi mới', refunded: 'Hoàn tiền', no_fault: 'Kiểm tra không có lỗi',

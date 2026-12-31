@@ -55,6 +55,7 @@ export function IntakePanel({ providerId, requests, busy, act }: {
             <p className="mt-0.5">{m.symptoms}</p>
             <p className="mt-0.5 text-sm text-on-surface-variant">{m.startAt && m.next === 'receive' ? 'Hẹn ' + formatDateTime(m.startAt)
               : m.next === 'convert' ? 'Đã gửi yêu cầu, chưa hẹn giờ' : 'Máy đang ở cửa hàng'}{m.phone && ' · ' + m.phone}</p></div>
+          {m.pickup && m.next === 'receive' && <p className="w-full text-sm">Lịch này cửa hàng tới lấy máy. Khách tự mang tới thì nhận ở đây, không tính phí đi lại.</p>}
           {m.onSite && m.next !== 'in_shop' ? <p className="text-sm">Sửa tận nơi, kỹ thuật viên nhận máy</p>
             : m.next === 'in_shop' ? <ReceiptButton orderId={m.repairOrderId!}/>
             : form !== m.requestId && <Button className="h-11" onClick={() => setForm(m.requestId)}>Nhận máy</Button>}
@@ -113,13 +114,18 @@ export function IntakePanel({ providerId, requests, busy, act }: {
 }
 
 /** What a counter customer said in person. Web customers decide in their own account (BR-081). */
-export function CounterDecisions({ orderId, status, busy, act }: { orderId: string; status: string; busy: boolean; act: Act }) {
+export function CounterDecisions({ orderId, status, busy, act, byPhone = false }: {
+  orderId: string; status: string; busy: boolean; act: Act; byPhone?: boolean
+}) {
   const [rework, setRework] = useState(false)
   const send = (action: string, done: string, reason?: string) => act(() => repairApi.counterDecision(orderId, action, reason), done)
-  const button = (action: string, label: string, done: string, first = false) =>
-    <Button key={action} className="h-11" variant={first ? 'default' : 'outline'} disabled={busy} onClick={() => void send(action, done)}>{label}</Button>
+  // What a customer says on the phone cannot be seen by anyone else, so it is asked twice.
+  const button = (action: string, label: string, done: string, first = false) => byPhone
+    ? <ConfirmAction key={action} tone="default" label={label + ' qua điện thoại'} confirmLabel="Đúng, ghi nhận" busy={busy}
+      question="Bạn đã gọi và nghe chính khách trả lời như vậy? Khách sẽ được báo và có thể khiếu nại nếu ghi sai." onConfirm={() => void send(action, done)}/>
+    : <Button key={action} className="h-11" variant={first ? 'default' : 'outline'} disabled={busy} onClick={() => void send(action, done)}>{label}</Button>
   if (status === 'awaiting_approval') return <div className="flex flex-wrap gap-2">
-    {button('approve', 'Khách đồng ý sửa', 'Đã ghi nhận khách đồng ý. Kỹ thuật viên bắt đầu sửa.', true)}
+    {button('approve', byPhone ? 'Khách đồng ý' : 'Khách đồng ý sửa', 'Đã ghi nhận khách đồng ý. Kỹ thuật viên bắt đầu sửa.', true)}
     <ConfirmAction label="Khách không sửa" confirmLabel="Trả máy" busy={busy} question="Trả máy cho khách và không thu phí kiểm tra?"
       onConfirm={() => void send('decline', 'Đã đóng đơn, không thu phí kiểm tra.')}/></div>
   if (status === 'awaiting_additional_approval') return <div className="flex flex-wrap gap-2">
@@ -133,7 +139,5 @@ export function CounterDecisions({ orderId, status, busy, act }: { orderId: stri
     void send('rework', 'Đã chuyển lại cho kỹ thuật viên.', String(new FormData(e.currentTarget).get('reason')).trim()).then(ok => { if (ok) setRework(false) })
   }}><Field label="Máy còn lỗi gì" name="reason" required minLength={5} maxLength={500} className="min-w-0 flex-1 basis-60"/>
     <Button className="h-12" disabled={busy}>Sửa lại</Button><Button type="button" variant="ghost" className="h-12" onClick={() => setRework(false)}>Đóng</Button></form>
-  return <div className="flex flex-wrap gap-2">
-    {button('accept', 'Khách đã kiểm tra, nhận máy', 'Đã ghi nhận nghiệm thu.', true)}
-    <Button className="h-11" variant="outline" onClick={() => setRework(true)}>Máy còn lỗi</Button></div>
+  return <Button className="h-11" variant="outline" onClick={() => setRework(true)}>Máy còn lỗi</Button>
 }

@@ -1,5 +1,6 @@
 import { CircuitBoard, LayoutDashboard, ShoppingBag, UserRound } from 'lucide-react'
 import type { Category, PageRoute, Product } from '@/types/domain'
+import type { Notice } from '@/lib/shop-api'
 import type { ShopController } from '@/hooks/useShop'
 import { CategoryMenu } from '@/components/layout/CategoryMenu'
 import { SearchBox } from '@/components/layout/SearchBox'
@@ -18,12 +19,13 @@ const NAV_ITEMS: { id: PageRoute; label: string }[] = [
 
 const action = 'relative inline-flex items-center justify-center gap-2 h-11 min-w-11 px-2.5 max-sm:min-w-10 max-sm:px-1.5 rounded-lg text-sm font-medium text-white hover:bg-white/10 transition-colors focus-visible:outline-tag'
 
-export function Header({ route, query, onNavigate, onSearch, onSelectProduct, onBrowse, categories, shop }: {
+export function Header({ route, query, onNavigate, onNotice, onSearch, onSelectProduct, onBrowse, categories, shop }: {
   categories: Category[]
   onBrowse: (code: string) => void
   route: PageRoute
   query: string
   onNavigate: (next: PageRoute, tab?: string) => void
+  onNotice: (notice: Notice) => void
   onSearch: (text: string) => void
   onSelectProduct: (product: Product) => void
   shop: ShopController
@@ -51,7 +53,7 @@ export function Header({ route, query, onNavigate, onSearch, onSelectProduct, on
             className={cn(action, route === 'dashboard' && 'text-tag')}>
             <LayoutDashboard size={20} aria-hidden="true" /><span className="hidden lg:inline">Điều hành</span>
           </button>}
-          {shop.profile && <NotificationBell className={action} onOpenAll={() => onNavigate('account', 'thong-bao')} />}
+          {shop.profile && <NotificationBell className={action} onSelect={onNotice} onOpenAll={() => onNavigate('account', 'thong-bao')} />}
           <button type="button" disabled={!shop.ready} onClick={() => shop.profile ? onNavigate('account') : shop.open('login')}
             aria-label={shop.profile ? 'Tài khoản ' + shop.profile.fullName : undefined}
             className={cn(action, route === 'account' && 'text-tag')}>

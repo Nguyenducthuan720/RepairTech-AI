@@ -5,7 +5,9 @@ import { randomUUID } from 'node:crypto';
 import request from 'supertest';
 import { AppModule } from '../src/app.module';
 import { configureApp } from '../src/setup';
+import { oldRequest } from './quotes';
 import { vietnamSlot } from './slots';
+import { Mailer } from '../src/modules/mail/mailer.service';
 import { PrismaService } from '../src/prisma/prisma.module';
 
 describe('Full RepairTech Backend E2E (SRS TC-01..TC-14)', () => {
@@ -63,11 +65,14 @@ describe('Full RepairTech Backend E2E (SRS TC-01..TC-14)', () => {
       .expect(({ body }) => expect(body.some((a: { id: string }) => a.id === addr.body.id)).toBe(true));
     await api().delete(`/api/v1/addresses/${addr.body.id}`).set(user.auth).expect(200);
 
-    const forgot = await api().post('/api/v1/auth/forgot-password').send({ email: user.email }).expect(200);
-    expect(forgot.body.devResetToken).toBeTruthy();
+    let code = '';
+    const mailer = app.get(Mailer);
+    mailer.use({ sendMail: async m => { code = / (\d{6}) là mã đặt lại/.exec(m.subject)![1]; } }, 'gui-thu@example.invalid');
+    try { await api().post('/api/v1/auth/forgot-password').send({ email: user.email }).expect(200); }
+    finally { mailer.use(undefined, ''); }
     const newPassword = randomUUID();
     await api().post('/api/v1/auth/reset-password')
-      .send({ token: forgot.body.devResetToken, newPassword })
+      .send({ email: user.email, code, newPassword })
       .expect(200);
     await api().post('/api/v1/auth/login').send({ email: user.email, password: newPassword }).expect(200);
   }, 20000);
@@ -186,37 +191,20 @@ describe('Full RepairTech Backend E2E (SRS TC-01..TC-14)', () => {
     const tech = (await api().post(`/api/v1/providers/${prov.id}/technicians`).set(owner.auth)
       .send({ userId: techUser.id, skills: ['Battery', 'Mainboard'] }).expect(201)).body;
 
-    // Two customers both request repair and receive quotes from the same provider
-    const req1 = (await api().post('/api/v1/repair-requests').set(cust1.auth).send({
-      deviceDescription: 'Dell XPS 13', symptoms: 'Không sạc được pin', city: 'Ha Noi', providerIds: [prov.id],
-    }).expect(201)).body;
-    const req2 = (await api().post('/api/v1/repair-requests').set(cust2.auth).send({
-      deviceDescription: 'ThinkPad X1', symptoms: 'Nóng máy', city: 'Ha Noi', providerIds: [prov.id],
-    }).expect(201)).body;
-
+    // Two customers with an accepted quote from the same provider
+    const labor = (description: string, unitPrice: number) => [{ kind: 'labor', description, unitPrice, quantity: 1 }];
+    const q1 = await oldRequest(db, cust1.id, [prov.id], labor('Công kiểm tra & thay pin', 150000));
+    const q2 = await oldRequest(db, cust2.id, [prov.id], labor('Vệ sinh tra keo', 200000));
     const futureExpiry = new Date(Date.now() + 24 * 3600 * 1000).toISOString();
-    const q1 = (await api().post(`/api/v1/repair-requests/${req1.id}/quotations`).set(owner.auth).send({
-      providerId: prov.id, terms: 'Kiểm tra trực tiếp', warrantyTerms: '3 tháng', durationMinutes: 60,
-      expiresAt: futureExpiry,
-      items: [{ kind: 'labor', description: 'Công kiểm tra & thay pin', unitPrice: 150000, quantity: 1 }],
-    }).expect(201)).body;
-    const q2 = (await api().post(`/api/v1/repair-requests/${req2.id}/quotations`).set(owner.auth).send({
-      providerId: prov.id, terms: 'Vệ sinh tản nhiệt', warrantyTerms: '3 tháng', durationMinutes: 60,
-      expiresAt: futureExpiry,
-      items: [{ kind: 'labor', description: 'Vệ sinh tra keo', unitPrice: 200000, quantity: 1 }],
-    }).expect(201)).body;
-
-    await api().post(`/api/v1/quotations/${q1.id}/accept`).set(cust1.auth).expect(200);
-    await api().post(`/api/v1/quotations/${q2.id}/accept`).set(cust2.auth).expect(200);
 
     // Both race for the exact same technician slot -> exactly 1 succeeds (201) and 1 fails (409)! (TC-06)
     const { startAt, endAt } = vietnamSlot(2);
     const [b1, b2] = await Promise.all([
       api().post('/api/v1/appointments').set(cust1.auth).send({
-        quotationId: q1.id, technicianId: tech.id, startAt: startAt.toISOString(), endAt: endAt.toISOString(),
+        quotationId: q1.quotationId, technicianId: tech.id, startAt: startAt.toISOString(), endAt: endAt.toISOString(),
       }),
       api().post('/api/v1/appointments').set(cust2.auth).send({
-        quotationId: q2.id, technicianId: tech.id, startAt: startAt.toISOString(), endAt: endAt.toISOString(),
+        quotationId: q2.quotationId, technicianId: tech.id, startAt: startAt.toISOString(), endAt: endAt.toISOString(),
       }),
     ]);
     expect([b1.status, b2.status].sort()).toEqual([201, 409]);

@@ -202,40 +202,7 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(res["sources"], [])
 
     @patch.dict(os.environ, {"AI_INTERNAL_TOKEN": "test"})
-    def test_compare_quotations_and_intent(self):
-        res = self.client.post(
-            "/internal/compare-quotations",
-            headers={"X-Service-Token": "test"},
-            json={
-                "device_description": "Dell Inspiron 15",
-                "symptoms": "Pin không sạc",
-                "quotations": [
-                    {
-                        "quotation_id": "q1",
-                        "provider_name": "Shop A",
-                        "total_vnd": 800000,
-                        "duration_minutes": 60,
-                        "warranty_terms": "6 tháng",
-                        "items": [{"kind": "labor", "unitPrice": 150000, "quantity": 1}],
-                    },
-                    {
-                        "quotation_id": "q2",
-                        "provider_name": "Shop B",
-                        "total_vnd": 1200000,
-                        "duration_minutes": 45,
-                        "warranty_terms": "3 tháng",
-                        "items": [{"kind": "labor", "unitPrice": 500000, "quantity": 1}],
-                    },
-                ],
-                "reference_prices": [{"laborMin": 120000, "laborMax": 200000}],
-            },
-        )
-        self.assertEqual(res.status_code, 200)
-        body = res.json()
-        self.assertEqual(body["bestValueQuotationId"], "q1")
-        self.assertEqual(body["fastestQuotationId"], "q2")
-        self.assertTrue(any("cao hơn khung tham chiếu" in h for h in body["evaluations"][1]["highlights"]))
-
+    def test_intent(self):
         intent_res = self.client.post(
             "/internal/intent",
             headers={"X-Service-Token": "test"},
@@ -344,12 +311,9 @@ class ApiTests(unittest.TestCase):
 
     @patch.dict(os.environ, {"AI_INTERNAL_TOKEN": "test"}, clear=True)
     def test_internal_routes_and_input_limits(self):
-        quote = dict(quotation_id="q", provider_name="A", total_vnd=1000, duration_minutes=5,
-                     warranty_terms="6 tháng", items=[dict(kind="labor", unitPrice=1000)])
-        compare = dict(device_description="PC", symptoms="nóng", quotations=[quote], reference_prices=[{"laborMax": 200}])
         valid = {
             "intent": dict(text="máy nóng"), "diagnose": dict(messages=[dict(sender="user", content="x")]),
-            "analyze": self.payload, "embed": dict(texts=["abc"]), "compare-quotations": compare,
+            "analyze": self.payload, "embed": dict(texts=["abc"]),
             "pc-build": dict(purpose="coding", budget=500000, options=["A"]),
         }
         def post(path, data, token="test"):
@@ -358,12 +322,6 @@ class ApiTests(unittest.TestCase):
             for token in ("", "invalid"):
                 self.assertEqual(post(path, data, token).status_code, 401)
         self.assertEqual(post("embed", valid["embed"]).status_code, 503)
-        result = post("compare-quotations", compare)
-        self.assertEqual(result.status_code, 200)
-        self.assertEqual(result.json()["referenceLaborRange"], {"min": None, "max": 200})
-        for change in (dict(total_vnd=-1), dict(duration_minutes=-1), dict(items=[dict(kind="labor", unitPrice="x")]),
-                       dict(items=[dict(kind="labor", unitPrice=1, quantity=0)])):
-            self.assertEqual(post("compare-quotations", dict(compare, quotations=[dict(quote, **change)])).status_code, 422)
         for path, change in (
             ("intent", {"text": " "}), ("intent", {"text": 123}), ("embed", {"texts": [" "]}),
             ("embed", {"texts": ["x"] * 33}), ("pc-build", {"budget": 499999}), ("pc-build", {"options": [" "]}),

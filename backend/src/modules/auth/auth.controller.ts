@@ -1,7 +1,7 @@
 import { Body, Controller, Get, Headers, HttpCode, Patch, Post } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import {
-  ForgotPasswordDto, LoginDto, RefreshDto, RegisterDto, ResetPasswordDto, UpdateProfileDto, VerifyEmailDto,
+  ConfirmEmailDto, ForgotPasswordDto, LoginDto, RefreshDto, RegisterDto, ResendCodeDto, ResetPasswordDto, UpdateProfileDto, VerifyEmailDto,
 } from './auth.dto';
 import { AuthService } from './auth.service';
 
@@ -10,11 +10,22 @@ import { AuthService } from './auth.service';
 export class AuthController {
   constructor(private readonly auth: AuthService) {}
 
+  /** What the sign-in window may offer. The client id is public. */
+  @Get('options')
+  options() { return this.auth.options(); }
+
   @Post('register')
   register(@Body() dto: RegisterDto) { return this.auth.register(dto); }
 
   @Post('verify-email') @HttpCode(200)
   verifyEmail(@Body() dto: VerifyEmailDto) { return this.auth.verifyEmail(dto); }
+
+  /** Activates a new account with the code sent to its mailbox, and signs in. */
+  @Post('confirm-email') @HttpCode(200)
+  confirmEmail(@Body() dto: ConfirmEmailDto) { return this.auth.confirmEmail(dto); }
+
+  @Post('resend-code') @HttpCode(200)
+  resendCode(@Body() dto: ResendCodeDto) { return this.auth.resendCode(dto.email); }
 
   @Post('forgot-password') @HttpCode(200)
   forgotPassword(@Body() dto: ForgotPasswordDto) { return this.auth.forgotPassword(dto); }

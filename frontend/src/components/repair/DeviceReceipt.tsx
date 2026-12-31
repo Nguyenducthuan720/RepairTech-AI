@@ -18,11 +18,31 @@ export function ReceiptButton({ orderId, label = 'Phiếu nhận máy' }: { orde
   return <>
     <Button type="button" variant="outline" className="h-11" onClick={open}><Printer size={17} aria-hidden="true"/>{label}</Button>
     {error && <span role="alert" className="text-sm text-error">{error}</span>}
-    {receipt && <ReceiptDialog receipt={receipt} onClose={() => setReceipt(undefined)}/>}
+    {receipt && <ReceiptDialog orderId={orderId} receipt={receipt} onClose={() => setReceipt(undefined)}/>}
   </>
 }
 
-function ReceiptDialog({ receipt: r, onClose }: { receipt: Receipt; onClose: () => void }) {
+/** Taken at the customer's door (BR-104). */
+function DevicePhotos({ orderId, count }: { orderId: string; count: number }) {
+  const [urls, setUrls] = useState<string[]>([])
+  const [failed, setFailed] = useState(false)
+  useEffect(() => {
+    let active = true
+    let made: string[] = []
+    Promise.all(Array.from({ length: count }, (_, i) => repairApi.photo(orderId, i + 1))).then(files => {
+      if (!active) return
+      made = files.map(f => URL.createObjectURL(f))
+      setUrls(made)
+    }).catch(() => { if (active) setFailed(true) })
+    return () => { active = false; made.forEach(u => URL.revokeObjectURL(u)) }
+  }, [orderId, count])
+  return <section className="mt-4"><h3 className="font-semibold">Ảnh lúc nhận máy</h3>
+    {failed ? <p className="text-on-surface-variant">Chưa tải được ảnh. Hãy đóng rồi mở lại phiếu.</p>
+      : <div className="mt-2 grid grid-cols-2 gap-3 sm:grid-cols-4">{urls.map((u, i) => <a key={u} href={u} target="_blank" rel="noreferrer">
+        <img src={u} alt={`Ảnh máy ${i + 1}`} className="aspect-square w-full rounded-lg border border-outline-variant object-cover"/></a>)}</div>}</section>
+}
+
+function ReceiptDialog({ orderId, receipt: r, onClose }: { orderId: string; receipt: Receipt; onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null)
   useEffect(() => {
     dialog.current?.showModal()
@@ -32,9 +52,10 @@ function ReceiptDialog({ receipt: r, onClose }: { receipt: Receipt; onClose: () 
   const rows: [string, string | null][] = [
     ['Khách hàng', r.customer.name], ['Số điện thoại', r.customer.phone], ['Máy', r.device], ['Số sê-ri hoặc IMEI', r.serialNumber],
     ['Khách báo lỗi', r.symptoms], ['Tình trạng và phụ kiện', r.condition],
-    ['Nhận lúc', when(r.receivedAt)], ['Lịch hẹn', r.scheduledAt && when(r.scheduledAt)],
+    ['Lấy máy tại', r.collectedFrom], ['Nhận lúc', when(r.receivedAt)], ['Lịch hẹn', r.scheduledAt && when(r.scheduledAt)],
     ['Người nhận máy', r.receivedBy], ['Kỹ thuật viên', r.technician],
   ]
+  if (!r.collectedFrom) rows.splice(rows.findIndex(([name]) => name === 'Lấy máy tại'), 1)
   // Outside the app's own tree, so printing can hide the page behind it.
   return createPortal(<dialog ref={dialog} onClose={onClose} aria-labelledby="receipt-title"
     className="receipt-dialog m-auto w-[min(94vw,44rem)] max-h-[92dvh] overflow-y-auto rounded-2xl bg-white p-5 sm:p-8 text-on-surface">
@@ -45,6 +66,7 @@ function ReceiptDialog({ receipt: r, onClose }: { receipt: Receipt; onClose: () 
     <h2 id="receipt-title" className="mt-5 text-center text-xl font-bold">Phiếu nhận máy</h2>
     <dl className="mt-4 divide-y divide-outline-variant">{rows.map(([name, value]) => <div key={name} className="grid gap-x-4 py-2 min-[420px]:grid-cols-[11rem_1fr]">
       <dt className="text-on-surface-variant">{name}</dt><dd className="min-w-0 break-words font-medium">{value || (name === 'Lịch hẹn' ? 'Mang máy tới trực tiếp' : 'Chưa ghi')}</dd></div>)}</dl>
+    {r.photos > 0 && <DevicePhotos orderId={orderId} count={r.photos}/>}
     <ul className="mt-4 list-disc space-y-1 pl-5 text-sm">
       <li>Kiểm tra máy miễn phí. Cửa hàng báo giá và chỉ sửa sau khi khách đồng ý.</li>
       <li>Khách nên sao lưu dữ liệu trước khi giao máy.</li>

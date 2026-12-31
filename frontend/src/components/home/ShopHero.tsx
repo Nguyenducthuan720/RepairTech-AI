@@ -16,7 +16,7 @@ export function ShopHero({ categories, onNavigate, onBrowse, onLookup }: {
             Mua linh kiện, sửa laptop và PC
           </h1>
           <p className="mt-4 text-base sm:text-lg leading-relaxed text-white/80 max-w-[52ch]">
-            Hàng còn trong kho, giá rõ ràng. Máy hỏng thì đặt lịch, duyệt giá rồi mới sửa.
+            Hàng còn trong kho, giá rõ ràng. Máy hỏng thì đặt lịch, chốt giá rồi mới sửa.
           </p>
           <div className="mt-7 flex flex-wrap gap-3">
             <button type="button" onClick={() => onNavigate('store')}

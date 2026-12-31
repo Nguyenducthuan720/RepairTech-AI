@@ -4,6 +4,8 @@ const MINUTE = 60_000;
 const DAY = 1440;
 const VIETNAM_OFFSET = 420;
 const MAX_DAYS_AHEAD = 90;
+/** Bookable hours start every half hour from opening time. */
+export const SLOT_STEP_MINUTES = 30;
 
 /** Opening time and closing time in minutes after midnight, and the open weekdays (0 = Sunday), Vietnam time. */
 export type ShopHours = { open: number; close: number; days: Set<number> };
@@ -56,6 +58,13 @@ export function openMinutesBetween(from: Date, to: Date, hours: ShopHours) {
     total += Math.min(end, to.getTime()) - start;
   }
   return total / MINUTE;
+}
+
+/** An hour that GET /providers/:id/slots never offers, such as 08:07, would block two slots. */
+export function assertOnSlotStep(startAt: Date, hours: ShopHours) {
+  if (((startAt.getTime() / MINUTE + VIETNAM_OFFSET) % DAY - hours.open) % SLOT_STEP_MINUTES) {
+    throw new BadRequestException('Hãy chọn một giờ trong danh sách giờ trống');
+  }
 }
 
 const HOLD_MINUTES = DAY;

@@ -39,10 +39,12 @@ export class Mailer implements OnModuleInit {
 
   link(path: string) { return (this.config.get<string>('WEB_URL') || 'http://localhost:5173').replace(/\/+$/, '') + path; }
 
+  isSample(email: string) { return SAMPLE_ADDRESS.test(email); }
+
   /** A sample account's email goes to the sender's own mailbox. `body` and `html` must already be safe to show. */
   async send(email: string, content: { subject: string; heading: string; body: string[]; html: string; button: string; path: string; footer: string }) {
     const { subject, heading, body, html, button, path, footer } = content;
-    const sample = SAMPLE_ADDRESS.test(email);
+    const sample = this.isSample(email);
     const url = this.link(path);
     await this.transport!.sendMail({
       from: `"RepairTech AI" <${this.sender}>`, to: sample ? this.sender : email,

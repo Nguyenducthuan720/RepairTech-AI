@@ -155,25 +155,6 @@ describe('Admin trends, returns, claims and install offers', () => {
     await api().get('/api/v1/seller/orders').set(manager.auth).expect(200);
   });
 
-  it('lets a shop decline a request once, tells the customer, and blocks a later quote (BR-059)', async () => {
-    const request = (await api().post('/api/v1/repair-requests').set(customer.auth).send({
-      deviceDescription: 'Dell tu choi', symptoms: 'Không lên nguồn', city: 'Ha Noi', providerIds: [shopId],
-    }).expect(201)).body;
-    const decline = (by = owner) => api().post(`/api/v1/repair-requests/${request.id}/recipients/respond`).set(by.auth)
-      .send({ providerId: shopId, status: 'declined' });
-    await decline(customer).expect(403);
-    await decline().expect(200);
-    await decline().expect(404);
-    const mine = (await api().get('/api/v1/repair-requests').set(customer.auth).expect(200)).body.find((r: { id: string }) => r.id === request.id);
-    expect(mine.recipients).toMatchObject([{ providerId: shopId, status: 'declined' }]);
-    const notes = (await api().get('/api/v1/notifications?limit=20').set(customer.auth).expect(200)).body.items;
-    expect(notes.some((n: { body: string }) => n.body.includes('không nhận sửa Dell tu choi'))).toBe(true);
-    await api().post(`/api/v1/repair-requests/${request.id}/quotations`).set(owner.auth).send({
-      providerId: shopId, durationMinutes: 60, warrantyTerms: '3 tháng', terms: 'Báo giá thử', expiresAt: new Date(Date.now() + 864e5).toISOString(),
-      items: [{ kind: 'labor', description: 'Công', unitPrice: 100000, quantity: 1 }],
-    }).expect(409);
-  });
-
   it('keeps a pair\'s requirements when its conclusion changes, and links parts to a fault (BR-060)', async () => {
     const model = await db.device_models.findFirstOrThrow();
     const save = (body: object) => api().post('/api/v1/admin/compatibility').set(admin.auth).send({ productId: product.id, deviceModelId: model.id, ...body });

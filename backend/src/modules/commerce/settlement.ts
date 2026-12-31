@@ -25,6 +25,18 @@ export async function lockSubject(tx: Tx, group?: string | null, repair?: string
   }
 }
 
+/** Records cash or COD in full. The caller has locked the order and checked that this payment may be collected. */
+export async function recordCash(tx: Tx, payment: { id: string; method: string; amount: bigint }, reference?: string) {
+  await tx.payment_transactions.create({
+    data: {
+      payment_id: payment.id, gateway: payment.method,
+      provider_transaction_id: reference?.trim() || `${payment.method}-${payment.id}`,
+      status: 'succeeded', amount: payment.amount,
+    },
+  });
+  await tx.payments.update({ where: { id: payment.id }, data: { status: 'paid' } });
+}
+
 export const settled = ['paid', 'refund_pending', 'refunded'];
 
 export const checkoutSummary = {

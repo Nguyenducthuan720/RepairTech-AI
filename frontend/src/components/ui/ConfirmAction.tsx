@@ -7,7 +7,7 @@ export function ConfirmAction({ label, question, confirmLabel, busy, onConfirm, 
 }) {
   const [asking, setAsking] = useState(false)
   if (!asking) return <Button type="button" variant={tone === 'danger' ? 'ghost' : 'default'}
-    className={'h-12 text-base' + (tone === 'danger' ? ' text-error hover:bg-error-container hover:text-error' : '')}
+    className={'h-auto min-h-12 whitespace-normal text-base' + (tone === 'danger' ? ' text-error hover:bg-error-container hover:text-error' : '')}
     disabled={busy} onClick={() => setAsking(true)}>{label}</Button>
   return <div role="group" aria-label={label} className={'w-full rounded-xl p-4 ' + (tone === 'danger' ? 'bg-error-container' : 'bg-surface-container-low')}>
     <p>{question}</p>

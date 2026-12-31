@@ -4,7 +4,7 @@ import {
 import { ApiExcludeController } from '@nestjs/swagger';
 import type { Request, Response } from 'express';
 import { AuthService } from './auth.service';
-import { LoginDto } from './auth.dto';
+import { ConfirmEmailDto, GoogleLoginDto, LoginDto } from './auth.dto';
 
 const cookie = 'rt_refresh';
 const options = {
@@ -33,6 +33,22 @@ export class BrowserController {
   async login(@Req() req: Request, @Res({ passthrough: true }) res: Response, @Body() input: LoginDto) {
     const old = this.token(req);
     const pair = await this.auth.login(input);
+    if (old) await this.auth.logout(old);
+    return this.session(res, pair);
+  }
+
+  @Post('confirm-email') @HttpCode(200)
+  async confirmEmail(@Req() req: Request, @Res({ passthrough: true }) res: Response, @Body() input: ConfirmEmailDto) {
+    const old = this.token(req);
+    const pair = await this.auth.confirmEmail(input);
+    if (old) await this.auth.logout(old);
+    return this.session(res, pair);
+  }
+
+  @Post('google') @HttpCode(200)
+  async google(@Req() req: Request, @Res({ passthrough: true }) res: Response, @Body() input: GoogleLoginDto) {
+    const old = this.token(req);
+    const pair = await this.auth.loginWithGoogle(input.credential);
     if (old) await this.auth.logout(old);
     return this.session(res, pair);
   }

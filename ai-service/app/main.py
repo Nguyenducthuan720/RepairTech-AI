@@ -7,12 +7,10 @@ from fastapi import FastAPI, Header, HTTPException
 from .rag import (
     BuildRequest,
     rank_builds,
-    CompareQuotationsRequest,
     DiagnoseRequest,
     EmbedRequest,
     IntentRequest,
     Question,
-    analyze_quotations_deterministic,
     configured,
     detect_user_intent,
     diagnose,
@@ -79,12 +77,6 @@ def embed_batch(req: EmbedRequest, x_service_token: str = Header(default="")) ->
         return embed_texts(req.texts)
     except Exception as exc:
         raise HTTPException(503, "Không thể tạo embedding") from exc
-
-
-@app.post("/internal/compare-quotations")
-def compare_quotations(req: CompareQuotationsRequest, x_service_token: str = Header(default="")) -> dict:
-    _verify_token(x_service_token)
-    return analyze_quotations_deterministic(req)
 
 
 @app.post("/internal/intent")

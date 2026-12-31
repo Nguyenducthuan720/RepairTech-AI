@@ -17,6 +17,7 @@ import { BuildRequest, parseBuildRequest } from '../services/build-request';
 import { ServicesCatalogService } from '../services/services.service';
 import { AttemptLimiter } from '../auth/attempt-limiter';
 import { HELP, HELP_PREFIX, HelpAction, HelpAnswer, HelpTopic, parseHelp, TASK_ACTIONS } from './sales-help';
+import type { BookAnalysisDto } from './ai.dto';
 import { type ChatTask, parseTask, TASK_ASK } from './chat-task';
 
 const SHOP_PREFIX = 'Tra cứu kho · ';
@@ -30,8 +31,8 @@ const ORDER_STATUS: Record<string, string> = {
   returned: 'đã trả hàng', completed: 'hoàn tất', cancelled: 'đã hủy',
 };
 const REPAIR_STATUS: Record<string, string> = {
-  scheduled: 'đã xếp lịch', inspecting: 'đang kiểm tra', awaiting_approval: 'chờ bạn duyệt giá', repairing: 'đang sửa',
-  awaiting_additional_approval: 'chờ bạn duyệt phát sinh', testing: 'đang chạy thử', awaiting_acceptance: 'sửa xong, chờ bạn nghiệm thu',
+  scheduled: 'đã xếp lịch', collected: 'đã lấy máy, đang mang về cửa hàng', inspecting: 'đang kiểm tra', awaiting_approval: 'chờ bạn duyệt giá', repairing: 'đang sửa',
+  awaiting_additional_approval: 'chờ bạn duyệt phát sinh', testing: 'đang chạy thử', awaiting_acceptance: 'chờ bạn nhận máy',
   awaiting_settlement: 'chờ thanh toán', completed: 'hoàn tất', cancelled: 'đã hủy',
 };
 const SAFETY_VI = 'Nếu máy có khói, mùi khét, pin phồng, rò điện hoặc dính nước: ngừng dùng, tắt máy và rút sạc nếu làm được an toàn, '
@@ -902,8 +903,8 @@ export class AiService {
     return this.cart.add(userId, { productId: rec.product_id, quantity: rec.quantity, price: Number(live.price) });
   }
 
-  // FR-048: Create a repair request directly from an AI analysis snapshot.
-  async toRepairRequest(userId: string, analysisId: string, city: string, providerIds?: string[]) {
+  // FR-048: Book a repair from an AI analysis, so the technician reads what the customer already told the assistant.
+  async bookRepair(userId: string, analysisId: string, dto: BookAnalysisDto) {
     const analysis = await this.db.ai_analyses.findFirst({
       where: { id: analysisId, user_id: userId },
       include: {
@@ -922,16 +923,18 @@ export class AiService {
       .filter((m, i) => m.sender === 'user'
         && !(history[i + 1]?.sender === 'assistant' && isSideTurn(history[i + 1].content)))
       .map(m => withoutContacts(m.content.replace(/^Trả lời "([\s\S]*?)":\s*/, '$1 → ').trim()));
+    // The summary in the chat lets the customer correct the description before booking.
+    const note = withoutContacts(dto.notes ?? '').trim();
+    if (note && !reported.some(r => r.includes(note))) reported.push(note);
     const finding = raw.unresolved ? 'Khách đã tự kiểm tra nhưng chưa khắc phục được. Nghi ngờ: ' + (raw.suspected || 'chưa rõ').slice(0, 400)
       : 'Gợi ý AI: ' + (raw.symptoms?.length ? raw.symptoms.join('; ') : raw.summary || 'cần kiểm tra trực tiếp').slice(0, 400);
     const symptoms = 'Khách mô tả: ' + (reported.join('\n').slice(-1500) || 'chưa có') + '\n' + finding;
-    return this.repair.createRequest(userId, {
+    return this.repair.bookRepair(userId, {
       deviceModelId: analysis.device_model_id ?? undefined,
-      deviceDescription: deviceDescription.slice(0, 200),
+      deviceDescription: (dto.deviceDescription ?? deviceDescription).slice(0, 200),
       symptoms: symptoms.slice(0, 2000),
-      city,
       analysisId: analysis.id,
-      providerIds,
+      providerId: dto.providerId, visitAt: dto.visitAt, contactPhone: dto.contactPhone, pickup: dto.pickup,
     });
   }
 }

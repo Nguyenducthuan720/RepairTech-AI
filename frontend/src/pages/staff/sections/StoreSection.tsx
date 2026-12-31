@@ -19,8 +19,6 @@ export function StoreSection({ detail, owner, onChanged }: { detail: ProviderDet
   const [members, setMembers] = useState<StaffMember[]>()
   const loadMembers = async () => setMembers(await sellerApi.members(detail.id))
   useEffect(() => { void staff.run(loadMembers) }, [detail.id])
-  const [position, setPosition] = useState(detail.position)
-  const [locating, setLocating] = useState('')
   const hours = detail.openingHours
   const days = hours.days ?? 'T2-CN'
   return <div className="grid items-start gap-5 lg:grid-cols-2">
@@ -30,27 +28,18 @@ export function StoreSection({ detail, owner, onChanged }: { detail: ProviderDet
         const form = new FormData(e.currentTarget)
         const returnPolicy = text(form, 'returnPolicy')
         if (await profile.run(() => sellerApi.updateStore(detail.id, {
-          hotline: text(form, 'hotline'), ...(position ? { position } : {}),
+          hotline: text(form, 'hotline'),
           name: text(form, 'name'), city: text(form, 'city'), addressLine: text(form, 'addressLine'),
           ...(detail.isSeller && returnPolicy ? { returnPolicy } : {}),
           ...(detail.isServiceProvider ? { specialties: list(text(form, 'specialties')),
-            openingHours: { start: text(form, 'start'), end: text(form, 'end'), days: text(form, 'days') } } : {}),
+            openingHours: { start: text(form, 'start'), end: text(form, 'end'), days: text(form, 'days') },
+            pickupAreas: list(text(form, 'pickupAreas')), pickupFee: Number(text(form, 'pickupFee') || 0), pickupFreeFrom: Number(text(form, 'pickupFreeFrom') || 0) } : {}),
         }), 'Đã lưu thông tin cửa hàng.')) onChanged()
       }}>
         <Field label="Tên cửa hàng" name="name" defaultValue={detail.name} minLength={2} maxLength={120} required/>
         <Field label="Tỉnh, thành phố" name="city" defaultValue={detail.city} minLength={2} maxLength={80} required/>
         <Field label="Địa chỉ" name="addressLine" defaultValue={detail.addressLine} minLength={5} maxLength={300} required/>
         <Field label="Hotline đặt lịch" name="hotline" type="tel" defaultValue={detail.hotline ?? ''} maxLength={18} hint="Hiện ở trang dịch vụ sửa chữa. Để trống nếu không nhận đặt lịch qua điện thoại."/>
-        {detail.isServiceProvider && <div>
-          <p className="font-semibold">Vị trí cửa hàng</p>
-          <p className="mt-1 text-sm text-on-surface-variant" role="status">{locating || (position ? `Đã có vị trí (${position.latitude.toFixed(4)}, ${position.longitude.toFixed(4)}).` : 'Chưa có vị trí nên chưa đo được khoảng cách sửa tận nơi 20 km.')}</p>
-          <Button type="button" variant="outline" className="mt-2 h-11" onClick={() => {
-            if (!navigator.geolocation) return setLocating('Trình duyệt không hỗ trợ định vị.')
-            setLocating('Đang lấy vị trí…')
-            navigator.geolocation.getCurrentPosition(p => { setPosition({ latitude: p.coords.latitude, longitude: p.coords.longitude }); setLocating('') },
-              () => setLocating('Không lấy được vị trí. Hãy cho phép định vị rồi thử lại.'), { enableHighAccuracy: true, timeout: 10_000 })
-          }}>Lấy vị trí khi đang ở cửa hàng</Button>
-        </div>}
         {detail.isServiceProvider && <Field label="Chuyên môn" name="specialties" defaultValue={detail.specialties.join(', ')} hint="Cách nhau bằng dấu phẩy, ví dụ: Laptop, PC, Màn hình"/>}
         {detail.isServiceProvider && <fieldset className="grid gap-4 sm:grid-cols-3">
           <legend className="mb-2 font-semibold">Giờ nhận khách sửa máy</legend>
@@ -60,6 +49,12 @@ export function StoreSection({ detail, owner, onChanged }: { detail: ProviderDet
             {!DAYS.some(([value]) => value === days) && <option value={days}>{days}</option>}
             {DAYS.map(([value, name]) => <option key={value} value={value}>{name}</option>)}</select></label>
           <p className="text-sm text-on-surface-variant sm:col-span-3">Khách chỉ đặt được lịch trong khung này.</p>
+        </fieldset>}
+        {detail.isServiceProvider && <fieldset className="grid gap-4 sm:grid-cols-2">
+          <legend className="mb-2 font-semibold">Tới lấy và trả máy tận nơi</legend>
+          <Field className="sm:col-span-2" label="Khu vực nhận" name="pickupAreas" defaultValue={detail.pickup.areas.join(', ')} hint="Cách nhau bằng dấu phẩy, ví dụ: Quận 1, Quận 3. Để trống là không tới lấy máy."/>
+          <Field label="Phí mỗi lượt (đ)" name="pickupFee" type="number" min={0} max={1000000} step={1000} required defaultValue={detail.pickup.fee}/>
+          <Field label="Miễn phí khi tiền sửa từ (đ)" name="pickupFreeFrom" type="number" min={0} step={1000} defaultValue={detail.pickup.freeFrom ?? ''} hint="Để trống là luôn thu phí"/>
         </fieldset>}
         {detail.isSeller && <label className="shop-label">Chính sách trả hàng
           <textarea name="returnPolicy" rows={3} maxLength={1000} className="shop-input" defaultValue={detail.returnPolicy ?? ''} placeholder="Ví dụ: đổi trả trong 7 ngày nếu lỗi do nhà sản xuất"/></label>}

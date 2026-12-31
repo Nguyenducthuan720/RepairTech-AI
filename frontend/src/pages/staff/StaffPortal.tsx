@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { ShoppingBag, Wrench } from 'lucide-react'
-import type { Profile } from '@/lib/shop-api'
+import type { Notice, Profile } from '@/lib/shop-api'
 import { PortalShell } from '@/components/portal/PortalShell'
 import { Alert, Panel, SkeletonRows } from '@/components/portal/Primitives'
 import { canManage, isTechnician } from '@/lib/shop-access'
@@ -10,6 +10,7 @@ import { JobsSection, JobHistory, needsTechnician } from '@/pages/staff/sections
 import { OverviewSection } from '@/pages/staff/sections/OverviewSection'
 import { OrdersSection } from '@/pages/staff/sections/OrdersSection'
 import { RepairsSection } from '@/pages/staff/sections/RepairsSection'
+import { TripsSection } from '@/pages/staff/sections/TripsSection'
 import { WarrantySection } from '@/pages/staff/sections/WarrantySection'
 import { ProductsSection } from '@/pages/staff/sections/ProductsSection'
 import { StockSection } from '@/pages/staff/sections/StockSection'
@@ -17,10 +18,11 @@ import { PricesSection } from '@/pages/staff/sections/PricesSection'
 import { StoreSection } from '@/pages/staff/sections/StoreSection'
 
 /** The working area of a shop's people, apart from the storefront. The menu follows their position (BR-073). */
-export function StaffPortal({ profile, tab, onTab, onExit, onSignOut }: {
+export function StaffPortal({ profile, tab, onTab, onNotice, onExit, onSignOut }: {
   profile: Profile
   tab?: string
   onTab: (tab: StaffSectionId) => void
+  onNotice: (notice: Notice) => void
   onExit: () => void
   onSignOut: () => void
 }) {
@@ -40,7 +42,7 @@ export function StaffPortal({ profile, tab, onTab, onExit, onSignOut }: {
   const waiting = store && shop.data ? waitingWork(shop.data, store) : undefined
   const groups = menuFor(profile, store, {
     jobs: schedule.data?.appointments.filter(needsTechnician).length,
-    orders: waiting?.orders, repairs: waiting?.repairs, warranty: waiting?.warranty,
+    orders: waiting?.orders, repairs: waiting?.repairs, trips: waiting?.trips, warranty: waiting?.warranty,
   })
   const allowed = groups.flatMap(g => g.items.map(i => i.id))
   const section = allowed.find(id => id === tab) ?? allowed[0]
@@ -51,7 +53,7 @@ export function StaffPortal({ profile, tab, onTab, onExit, onSignOut }: {
     <PortalShell
       brand={{ icon: Wrench, title: store?.name ?? 'RepairTech AI', subtitle: 'Bảng điều hành',
         className: 'bg-board text-white border-board', iconClassName: 'bg-tag text-on-tag' }}
-      area="Điều hành" navLabel="Danh mục công việc" groups={groups} section={section} onSelect={onTab}
+      area="Điều hành" navLabel="Danh mục công việc" groups={groups} section={section} onSelect={onTab} onNotice={onNotice}
       onRefresh={refresh} onSignOut={onSignOut}
       user={{ name: profile.fullName, detail: positionLabel(profile, store) }}
       extraLink={{ label: 'Về trang mua hàng', icon: ShoppingBag, onClick: onExit }}
@@ -71,7 +73,9 @@ export function StaffPortal({ profile, tab, onTab, onExit, onSignOut }: {
         {section === 'orders' && <OrdersSection orders={shop.data.orders} manager={canManage(store)} onChanged={refresh} />}
         {section === 'repairs' && <RepairsSection providerId={store.providerId} requests={shop.data.requests} repairs={shop.data.repairs}
           manager={canManage(store)} onChanged={refresh} />}
-        {section === 'warranty' && <WarrantySection providerId={store.providerId} onChanged={refresh} />}
+        {section === 'trips' && <TripsSection providerId={store.providerId} repairs={shop.data.repairs} userId={profile.id}
+          manager={canManage(store)} onChanged={refresh} />}
+        {section === 'warranty' && <WarrantySection providerId={store.providerId} manager={canManage(store)} onChanged={refresh} />}
         {section === 'products' && (canManage(store) ? <ProductsSection providerId={store.providerId} />
           : <StockSection providerId={store.providerId} onChanged={refresh} />)}
         {section === 'prices' && <PricesSection detail={shop.data.detail} onChanged={refresh} />}

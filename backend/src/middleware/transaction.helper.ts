@@ -1,4 +1,4 @@
-import { ConflictException, ForbiddenException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.module';
 
@@ -51,6 +51,7 @@ export async function assertNotOwnShop(tx: Tx, providerIds: string[], userId: st
 export function mapDbError(error: unknown, fallbackMessage = 'Xung đột trạng thái dữ liệu'): never {
   if (error instanceof Prisma.PrismaClientKnownRequestError) {
     if (error.code === 'P2002') throw new ConflictException('Dữ liệu đã tồn tại');
+    if (error.code === 'P2003') throw new BadRequestException('Mục đã chọn không còn tồn tại. Hãy tải lại trang và chọn lại.');
     if (error.code === 'P2034') throw new ConflictException(fallbackMessage);
     const pgCode = (error.meta as { code?: string } | undefined)?.code;
     const pgMsg = (error.meta as { message?: string } | undefined)?.message ?? error.message ?? '';

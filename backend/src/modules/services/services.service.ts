@@ -232,7 +232,7 @@ export class ServicesCatalogService {
     const typeDef = SERVICE_TYPE_CATALOG.find(t => t.code === dto.serviceType);
     if (!typeDef) throw new BadRequestException('Loại dịch vụ không hợp lệ');
 
-    let targetProviderIds = dto.providerIds;
+    let providerId = dto.providerId;
     let serviceLabel = typeDef.name;
     let estimatedRange: { laborMin: number; laborMax: number; inspectionFee: number } | null = null;
 
@@ -250,7 +250,7 @@ export class ServicesCatalogService {
           throw new BadRequestException('Gói dịch vụ không phù hợp với loại thiết bị đã chọn');
         }
       }
-      targetProviderIds = [sp.provider_id];
+      providerId = sp.provider_id;
       serviceLabel = `${typeDef.name}: ${sp.service_name}`;
       estimatedRange = {
         laborMin: asMoney(sp.labor_min) ?? 0,
@@ -259,16 +259,18 @@ export class ServicesCatalogService {
       };
     }
 
-    const symptoms = `[${dto.serviceType}] ${serviceLabel}${dto.notes?.trim() ? ` — ${dto.notes.trim()}` : ''}`;
-    const created = await this.repair.createRequest(customerId, {
+    if (!providerId) throw new BadRequestException('Hãy chọn cửa hàng');
+
+    const notes = dto.notes?.trim();
+    // A repair is described by the customer's own words; the other services also need their name.
+    const symptoms = `[${dto.serviceType}] ${notes && dto.serviceType === 'REPAIR' && !dto.servicePriceId ? notes : serviceLabel + (notes ? ` — ${notes}` : '')}`;
+    const created = await this.repair.bookRepair(customerId, {
       deviceModelId: dto.deviceModelId,
       deviceDescription: dto.deviceDescription,
       symptoms: symptoms.slice(0, 2000),
-      city: dto.city,
-      providerIds: targetProviderIds,
+      providerId,
       contactPhone: dto.contactPhone,
-      customerGroup: dto.customerGroup, serviceMode: dto.serviceMode, visitAddress: dto.visitAddress,
-      position: dto.position, serialNumber: dto.serialNumber, visitAt: dto.visitAt,
+      customerGroup: dto.customerGroup, serialNumber: dto.serialNumber, visitAt: dto.visitAt, pickup: dto.pickup,
     });
 
     return {
@@ -719,6 +721,8 @@ export class ServicesCatalogService {
       if (!['scheduled', 'inspecting', 'repairing', 'testing'].includes(order.status)) {
         throw new ConflictException(`Không thể lập biên bản kiểm tra ở trạng thái ${order.status}`);
       }
+
+      if (order.status === 'scheduled' && order.collect_from) throw new ConflictException('Máy chưa được lấy về cửa hàng');
 
       const reportPayload = {
         reportType: dto.reportType,

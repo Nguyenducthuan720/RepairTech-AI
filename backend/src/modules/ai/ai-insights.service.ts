@@ -1,11 +1,10 @@
 import {
-  BadRequestException, Injectable, NotFoundException,
+  Injectable, NotFoundException,
 } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
 import { Prisma } from '@prisma/client';
-import { linesOf, recommendationsOf } from '../../middleware/lines';
+import { recommendationsOf } from '../../middleware/lines';
 import { PrismaService } from '../../prisma/prisma.module';
-import { serviceRates, supportsDevice } from '../services/service-pricing';
+import { serviceRates } from '../services/service-pricing';
 import { asMoney } from '../../middleware/transaction.helper';
 
 // Complementary category recommendations for smart cross-sell / preventive maintenance suggestions.
@@ -25,7 +24,6 @@ const DEVICE_SPECIFIC = ['LAPTOP_BATTERY', 'CHARGER', 'SCREEN', 'KEYBOARD'];
 export class AiInsightsService {
   constructor(
     private readonly db: PrismaService,
-    private readonly config: ConfigService,
   ) {}
 
   /** FR-050: Verified alternative products for a given SKU (and optional device model). */
@@ -170,106 +168,6 @@ export class AiInsightsService {
           serviceName: s.service_name, laborMin: asMoney(s.labor_min), laborMax: asMoney(s.labor_max),
         })),
       })),
-    };
-  }
-
-  /** AI Quotation Comparator: compares quotes against DB service_prices and flags anomalies. */
-  async compareQuotations(userId: string, requestId: string) {
-    const req = await this.db.repair_requests.findFirst({
-      where: { id: requestId, customer_id: userId },
-      include: {
-        device_models: true, ai_analyses: { select: { recommendations: true } },
-        quotations: {
-          // An expired offer can no longer be accepted (BR-009).
-          where: { kind: { not: 'change' }, OR: [{ status: 'accepted' }, { status: 'sent', expires_at: { gt: new Date() } }] },
-          include: { providers: { select: { name: true } } },
-          orderBy: [{ provider_id: 'asc' }, { version: 'desc' }],
-        },
-      },
-    });
-    if (!req) throw new NotFoundException('Không tìm thấy yêu cầu sửa chữa');
-
-    const quotes = req.quotations.map(q => {
-      const items = linesOf(q.items).map(i => ({
-        kind: i.kind, description: i.description, unitPrice: i.unit_price, quantity: i.quantity,
-      }));
-      return {
-        quotation_id: q.id,
-        provider_name: q.providers.name,
-        total_vnd: items.reduce((s, i) => s + i.unitPrice * i.quantity, 0),
-        duration_minutes: q.duration_minutes,
-        warranty_terms: q.warranty_terms,
-        items,
-      };
-    });
-    if (!quotes.length) throw new BadRequestException('Yêu cầu sửa chữa chưa có báo giá còn hiệu lực để so sánh');
-
-    // Compare labor only with tariffs for the same kind of work. A range across every
-    // service, from a charger check to a mainboard swap, would say nothing.
-    const categoryIds = [...new Set([
-      ...(await this.db.products.findMany({
-        where: { id: { in: req.quotations.flatMap(q => linesOf(q.items).flatMap(i => i.product_id ?? [])) } }, select: { category_id: true },
-      })).map(p => p.category_id),
-      ...(req.ai_analyses ? recommendationsOf(req.ai_analyses).map(r => r.category_id) : []),
-    ].filter((id): id is string => Boolean(id)))];
-    const refPrices = categoryIds.length ? (await this.db.service_prices.findMany({
-      where: { approved_at: { not: null }, category_id: { in: categoryIds },
-        providers: { status: 'verified' } },
-    })).filter(r => supportsDevice(r.service_name, req.device_models?.device_type)) : [];
-    const reference_prices = refPrices.map(r => ({
-      serviceName: r.service_name,
-      laborMin: asMoney(r.labor_min) ?? 0,
-      laborMax: asMoney(r.labor_max) ?? 0,
-    }));
-
-    const aiUrl = this.config.get<string>('AI_SERVICE_URL');
-    const token = this.config.get<string>('AI_INTERNAL_TOKEN');
-    if (aiUrl && token) {
-      try {
-        const res = await fetch(aiUrl + '/internal/compare-quotations', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'X-Service-Token': token },
-          body: JSON.stringify({
-            device_description: req.device_description,
-            symptoms: req.symptoms,
-            quotations: quotes,
-            reference_prices,
-          }),
-          signal: AbortSignal.timeout(8000),
-        });
-        if (res.ok) return await res.json();
-      } catch {
-        // Fallback to local deterministic comparison below so feature remains resilient.
-      }
-    }
-
-    const byPrice = [...quotes].sort((a, b) => a.total_vnd - b.total_vnd);
-    const byTime = [...quotes].sort((a, b) => a.duration_minutes - b.duration_minutes);
-    const laborMins = reference_prices.map(r => r.laborMin).filter(n => n > 0);
-    const laborMaxs = reference_prices.map(r => r.laborMax).filter(n => n > 0);
-    const refMin = laborMins.length ? Math.min(...laborMins) : null;
-    const refMax = laborMaxs.length ? Math.max(...laborMaxs) : null;
-
-    return {
-      bestValueQuotationId: byPrice[0].quotation_id,
-      fastestQuotationId: byTime[0].quotation_id,
-      referenceLaborRange: refMin !== null && refMax !== null ? { min: refMin, max: refMax } : null,
-      evaluations: quotes.map(q => {
-        const highlights: string[] = [];
-        if (q.quotation_id === byPrice[0].quotation_id) highlights.push('Mức tổng chi phí thấp nhất.');
-        if (q.quotation_id === byTime[0].quotation_id) highlights.push('Thời gian thực hiện nhanh nhất.');
-        const labor = q.items.filter(i => i.kind === 'labor').reduce((s, i) => s + i.unitPrice * i.quantity, 0);
-        if (refMax !== null && labor > refMax * 1.4) {
-          highlights.push(`Phí nhân công (${labor.toLocaleString('vi-VN')} đ) cao hơn khung tham chiếu.`);
-        }
-        return {
-          quotationId: q.quotation_id, providerName: q.provider_name,
-          totalVnd: q.total_vnd, durationMinutes: q.duration_minutes,
-          warrantyTerms: q.warranty_terms, highlights,
-        };
-      }),
-      summary: `Đã so sánh ${quotes.length} báo giá. Chi phí thấp nhất: ${byPrice[0].provider_name} (${byPrice[0].total_vnd.toLocaleString('vi-VN')} đ).`,
-      disclaimer: 'Phân tích so sánh mang tính tham khảo dựa trên dữ liệu báo giá; khách hàng tự quyết định lựa chọn.',
     };
   }
 

@@ -270,6 +270,9 @@ model payments {
   status               String                 @default("unpaid")
   refund_allocated     BigInt                 @default(0)
   refunded             BigInt                 @default(0)
+  taken_by             String?                @db.Uuid
+  taken_at             DateTime?              @db.Timestamptz(6)
+  taker                users?                 @relation(fields: [taken_by], references: [id], onDelete: NoAction, onUpdate: NoAction)
   created_at           DateTime               @default(now()) @db.Timestamptz(6)
   payment_transactions payment_transactions[]
   checkout_groups      checkout_groups?       @relation(fields: [checkout_group_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
@@ -277,6 +280,7 @@ model payments {
 
   @@index([checkout_group_id])
   @@index([repair_order_id])
+  @@index([taken_by])
 }
 
 model product_compatibility {
@@ -364,6 +368,9 @@ model providers {
   return_policy    String?
   specialties      String[]           @default([])
   opening_hours    Json               @default("{}")
+  pickup_areas     String[]           @default([])
+  pickup_fee       BigInt             @default(30000)
+  pickup_free_from BigInt?
   created_at       DateTime           @default(now()) @db.Timestamptz(6)
   orders           orders[]
   products         products[]
@@ -420,6 +427,15 @@ model repair_orders {
   test_result           String?
   accepted_at           DateTime?        @db.Timestamptz(6)
   missed_at             DateTime?        @db.Timestamptz(6)
+  pickup_at             DateTime?        @db.Timestamptz(6)
+  called_at             DateTime?        @db.Timestamptz(6)
+  collect_from          DateTime?        @db.Timestamptz(6)
+  trip_fee              BigInt?
+  trip_free_from        BigInt?
+  courier_id            String?          @db.Uuid
+  return_home           Boolean          @default(false)
+  /// Never loaded with the order. Read and written in SQL.
+  device_photos         Unsupported("bytea[]")?
   status                String           @default("scheduled")
   created_at            DateTime         @default(now()) @db.Timestamptz(6)
   claims                claims[]
@@ -432,7 +448,9 @@ model repair_orders {
   provider_members      provider_members @relation(fields: [technician_id, provider_id, technician_user_id], references: [technician_id, provider_id, user_id], onDelete: NoAction, onUpdate: NoAction)
   reviews               reviews?
   warranties            warranties[]
+  courier               users?           @relation(fields: [courier_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
 
+  @@index([courier_id])
   @@unique([id, customer_id])
   @@unique([id, provider_id, customer_id])
   @@index([official_quotation_id])
@@ -453,6 +471,7 @@ model repair_requests {
   customer_group     String?
   service_mode       String          @default("at_store")
   visit_address      String?
+  contact_phone      String?
   distance_km        Float?
   needs_consult      Boolean         @default(false)
   serial_number      String?
@@ -550,6 +569,8 @@ model users {
   provider_members      provider_members[]
   providers             providers[]
   repair_requests       repair_requests[]
+  repair_trips          repair_orders[]
+  cash_taken            payments[]
   reviews               reviews[]
   user_tokens           user_tokens[]
   warranties            warranties[]

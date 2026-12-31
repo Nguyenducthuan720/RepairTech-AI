@@ -259,7 +259,7 @@ export function PartsAndCostPanel({
                   onClick={() => onCreateRepairRequest(latestResponse.analysisId!)}
                 >
                   <CalendarCheck size={16} aria-hidden="true" />
-                  <span>Gửi yêu cầu sửa chữa</span>
+                  <span>Đặt lịch, gửi kèm mô tả này</span>
                 </Button>
               )}
             </div>

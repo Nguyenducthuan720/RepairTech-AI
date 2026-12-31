@@ -23,6 +23,8 @@ import { LookupPage } from '@/pages/LookupPage'
 import { FavoritesProvider } from '@/hooks/useFavorites'
 import { PaymentResultPage } from '@/pages/PaymentResultPage'
 import { OrderTrackingPage } from '@/pages/OrderTrackingPage'
+import { noticePlace } from '@/lib/notices'
+import type { Notice } from '@/lib/shop-api'
 import { AccountPage } from '@/pages/AccountPage'
 
 const AdminPortal = lazy(() =>
@@ -66,6 +68,7 @@ export function App() {
     window.scrollTo({ top: 0, behavior: 'instant' })
   }
   const navigate = (next: PageRoute, tab?: string, orderId?: string) => go({ route: next, tab, orderId })
+  const openNotice = (notice: Notice) => go(noticePlace(notice, route === 'dashboard'))
 
   useEffect(() => {
     const onPop = () => {
@@ -155,6 +158,7 @@ export function App() {
           profile={shop.profile}
           tab={place.tab}
           onTab={tab => navigate('dashboard', tab)}
+          onNotice={openNotice}
           onExit={() => navigate('home')}
           onSignOut={() => {
             shop.signOut()
@@ -168,12 +172,12 @@ export function App() {
   return (
     <FavoritesProvider shop={shop}>
     <div className="min-h-screen flex flex-col bg-surface text-on-surface">
-      <Header route={route} query={place.query ?? ''} onNavigate={navigate} shop={shop}
+      <Header route={route} query={place.query ?? ''} onNavigate={navigate} onNotice={openNotice} shop={shop}
         onSearch={query => go({ route: 'store', query })} onSelectProduct={openProductDetail}
         categories={catalog.categories} onBrowse={browseCategory} />
 
       <main className="flex-1">
-        {route === 'dashboard' && !shop.profile && <AccountPage shop={shop} onTab={() => {}} onNavigate={navigate} />}
+        {route === 'dashboard' && !shop.profile && <AccountPage shop={shop} onTab={() => {}} onNotice={openNotice} onNavigate={navigate} />}
         {route === 'dashboard' && shop.profile && <div className="shop-page"><section className="shop-sheet py-14 text-center">
           <h1 className="shop-title">Bảng điều hành</h1>
           <p className="mt-3 mb-6 text-on-surface-variant">Trang này dành cho người của cửa hàng. Tài khoản của bạn chưa thuộc cửa hàng nào đã được duyệt.</p>
@@ -193,7 +197,7 @@ export function App() {
           />
         )}
 
-        {route === 'account' && <AccountPage shop={shop} tab={place.tab} onTab={tab => navigate('account', tab)} onNavigate={navigate} onSelectProduct={openProductDetail} />}
+        {route === 'account' && <AccountPage shop={shop} tab={place.tab} onTab={tab => navigate('account', tab)} onNotice={openNotice} onNavigate={navigate} onSelectProduct={openProductDetail} />}
 
         {route === 'store' && (
           <PartsStorePage

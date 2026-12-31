@@ -143,39 +143,6 @@ class EmbedRequest(InputModel):
         return texts
 
 
-class QuoteLine(InputModel):
-    kind: str = Field(min_length=1)
-    unitPrice: int = Field(ge=0, strict=True)
-    quantity: int = Field(default=1, gt=0, strict=True)
-
-
-class LaborRange(InputModel):
-    laborMin: int | None = Field(default=None, ge=0, strict=True)
-    laborMax: int | None = Field(default=None, ge=0, strict=True)
-
-    @model_validator(mode="after")
-    def check_range(self):
-        if self.laborMin is not None and self.laborMax is not None and self.laborMin > self.laborMax:
-            raise ValueError("Invalid labor range")
-        return self
-
-
-class QuotationCompareItem(InputModel):
-    quotation_id: str
-    provider_name: str
-    total_vnd: int = Field(ge=0, strict=True)
-    duration_minutes: int = Field(ge=0, strict=True)
-    warranty_terms: str
-    items: list[QuoteLine] = Field(default_factory=list)
-
-
-class CompareQuotationsRequest(InputModel):
-    device_description: str = Field(min_length=2, max_length=200)
-    symptoms: str = Field(min_length=3, max_length=2000)
-    quotations: list[QuotationCompareItem] = Field(min_length=1, max_length=10)
-    reference_prices: list[LaborRange] = Field(default_factory=list)
-
-
 def detect_user_intent(text: str) -> str:
     query = normalized(text)
     for intent, pattern in (
@@ -188,55 +155,6 @@ def detect_user_intent(text: str) -> str:
         if re.search(r"\b(?:" + pattern + r")\b", query):
             return intent
     return "diagnose"
-
-
-def analyze_quotations_deterministic(req: CompareQuotationsRequest) -> dict:
-    """Deterministic, zero-hallucination quotation comparison grounded in DB prices & reference bands."""
-    sorted_by_price = sorted(req.quotations, key=lambda q: q.total_vnd)
-    sorted_by_time = sorted(req.quotations, key=lambda q: q.duration_minutes)
-    cheapest = sorted_by_price[0]
-    fastest = sorted_by_time[0]
-
-    ref_labor_mins = [r.laborMin for r in req.reference_prices if r.laborMin is not None]
-    ref_labor_maxs = [r.laborMax for r in req.reference_prices if r.laborMax is not None]
-    ref_min = min(ref_labor_mins) if ref_labor_mins else None
-    ref_max = max(ref_labor_maxs) if ref_labor_maxs else None
-
-    evaluations = []
-    for q in req.quotations:
-        flags: list[str] = []
-        labor_total = sum(i.unitPrice * i.quantity for i in q.items if i.kind == "labor")
-        if ref_max is not None and labor_total > ref_max * 1.4:
-            band = f"{ref_min:,}–{ref_max:,}" if ref_min is not None else f"tối đa {ref_max:,}"
-            flags.append(f"Phí nhân công ({labor_total:,} đ) cao hơn khung tham chiếu hệ thống ({band} đ).")
-        if ref_min is not None and 0 < labor_total < ref_min * 0.5:
-            flags.append("Phí nhân công thấp bất thường so với mặt bằng; nên kiểm tra kỹ điều khoản bảo hành.")
-        if q.quotation_id == cheapest.quotation_id:
-            flags.append("Mức tổng chi phí thấp nhất trong các báo giá nhận được.")
-        if q.quotation_id == fastest.quotation_id:
-            flags.append("Thời gian sửa chữa dự kiến nhanh nhất.")
-        evaluations.append({
-            "quotationId": q.quotation_id,
-            "providerName": q.provider_name,
-            "totalVnd": q.total_vnd,
-            "durationMinutes": q.duration_minutes,
-            "warrantyTerms": q.warranty_terms,
-            "highlights": flags,
-        })
-
-    return {
-        "bestValueQuotationId": cheapest.quotation_id,
-        "fastestQuotationId": fastest.quotation_id,
-        "referenceLaborRange": {"min": ref_min, "max": ref_max} if ref_min is not None or ref_max is not None else None,
-        "evaluations": evaluations,
-        "summary": (
-            f"Đã so sánh {len(req.quotations)} báo giá cho {redact_pii(req.device_description)}. "
-            f"Giá thấp nhất: {cheapest.provider_name} ({cheapest.total_vnd:,} đ); "
-            f"nhanh nhất: {fastest.provider_name} ({fastest.duration_minutes} phút). "
-            "Khách hàng nên cân nhắc đồng thời thời hạn bảo hành và điều khoản kiểm tra trực tiếp trước khi chấp nhận."
-        ),
-        "disclaimer": "Phân tích so sánh chỉ mang tính tham khảo dựa trên dữ liệu báo giá và bảng giá hệ thống; quyền quyết định thuộc về khách hàng.",
-    }
 
 
 def redact_pii(text: str) -> str:

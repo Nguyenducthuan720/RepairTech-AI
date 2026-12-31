@@ -5,6 +5,7 @@ import request from 'supertest';
 import { AppModule } from '../src/app.module';
 import { configureApp } from '../src/setup';
 import { PrismaService } from '../src/prisma/prisma.module';
+import { oldRequest } from './quotes';
 
 type User = { id: string; email: string; auth: { Authorization: string } };
 
@@ -114,32 +115,17 @@ describe('Repairs at the counter, on site and by serial number', () => {
     await api().post(path + '/close').set(clerk.auth).expect(404);
   }, 40000);
 
-  it('sends a home visit to shops in range, hides the street until the customer chooses, and never lets staff decide', async () => {
-    await api().patch(`/api/v1/providers/${shopId}`).set(owner.auth)
-      .send({ hotline: '1900 1234', position: { latitude: 21.03, longitude: 105.8 } }).expect(200);
-    expect((await api().get(`/api/v1/providers/${shopId}`).expect(200)).body.hotline).toBe('1900 1234');
-    const book = (body: object) => api().post('/api/v1/services/book').set(outsider.auth).send({
-      serviceType: 'MAINTENANCE', deviceDescription: 'PC văn phòng', city: 'Hà Nội', providerIds: [shopId],
-      serviceMode: 'on_site', customerGroup: 'on_site_care', ...body,
-    });
-    await book({}).expect(400);
-    const visitAddress = '25 Phố Huế, Hai Bà Trưng';
-    const { body } = await book({ visitAddress, position: { latitude: 21.02, longitude: 105.85 } }).expect(201);
-    expect(body).toMatchObject({ serviceMode: 'on_site', needsConsult: false });
-    expect(body.distanceKm).toBeGreaterThan(4);
-    expect((await book({ visitAddress, position: { latitude: 20.4, longitude: 106.2 } }).expect(201)).body.needsConsult).toBe(true);
-
-    const seen = () => api().get(`/api/v1/repair-requests/${body.id}`).set(owner.auth).expect(200);
-    expect((await seen()).body).toMatchObject({ visitAddress: null, contact: null });
-    const quote = await api().post(`/api/v1/repair-requests/${body.id}/quotations`).set(owner.auth).send({
-      providerId: shopId, terms: 'Tới tận nơi', warrantyTerms: '1 tháng', durationMinutes: 60, expiresAt: tomorrow(),
-      items: [{ kind: 'labor', description: 'Vệ sinh máy', unitPrice: 200000, quantity: 1 }],
-    }).expect(201);
-    await api().post(`/api/v1/quotations/${quote.body.id}/accept`).set(outsider.auth).expect(200);
-    expect((await seen()).body.visitAddress).toBe(visitAddress);
+  // Home visits are no longer offered (BR-094); older ones must still be handled.
+  it('keeps the street of an old home visit private until a shop is chosen, and never lets staff decide', async () => {
+    const [visitAddress, home] = ['25 Phố Huế, Hai Bà Trưng', { service_mode: 'on_site', visit_address: '25 Phố Huế, Hai Bà Trưng' }];
+    const items = [{ kind: 'labor', description: 'Vệ sinh máy', unitPrice: 200000, quantity: 1 }];
+    const seen = async (id: string) => (await api().get(`/api/v1/repair-requests/${id}`).set(owner.auth).expect(200)).body;
+    expect(await seen((await oldRequest(db, outsider.id, [shopId], undefined, home)).requestId)).toMatchObject({ visitAddress: null, contact: null });
+    const { requestId, quotationId } = await oldRequest(db, outsider.id, [shopId], items, home);
+    expect((await seen(requestId)).visitAddress).toBe(visitAddress);
     const { body: { slots } } = await api().get(`/api/v1/providers/${shopId}/slots?date=${new Date(Date.now() + 5 * 86_400_000).toISOString().slice(0, 10)}&durationMinutes=60`).expect(200);
     const visit = await api().post('/api/v1/appointments').set(outsider.auth).send({
-      quotationId: quote.body.id, technicianId: slots[0].technicianId, startAt: slots[0].startAt, endAt: slots[0].endAt,
+      quotationId, technicianId: slots[0].technicianId, startAt: slots[0].startAt, endAt: slots[0].endAt,
     }).expect(201);
     await decide(visit.body.repairOrderId, { action: 'approve' }).expect(403);
   }, 30000);

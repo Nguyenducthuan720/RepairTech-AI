@@ -9,8 +9,8 @@ function rows(task: Task): Row[] {
     const d = task.data
     return [
       { label: 'Máy', value: d.device!, step: 'device' }, { label: 'Tình trạng', value: d.symptoms!, step: 'symptoms' },
-      { label: 'Cách sửa', value: d.mode === 'on_site' ? `Tận nơi, ${d.visitAddress}` : 'Mang máy tới cửa hàng', step: 'mode' },
-      { label: 'Khu vực', value: d.city!, step: 'city' }, { label: 'Thời gian', value: d.time!, step: 'time' },
+      { label: 'Thành phố', value: d.city!, step: 'city' },
+      { label: 'Đưa máy tới', value: d.way === 'pickup' ? `Cửa hàng tới lấy\n${d.pickupAt}, ${d.area}` : 'Tôi mang máy tới', step: 'way' }, { label: 'Thời gian', value: d.time!, step: 'time' },
       { label: 'Điện thoại', value: d.phone!, step: 'phone' },
     ]
   }
@@ -48,8 +48,8 @@ export function ChatTaskCard({ control, onLogin }: { control: ChatTaskController
         <dd className="text-xl font-bold text-primary tabular-nums">{money(task.preview.total)}</dd></div>}
     </dl>
     <Button type="button" className="mt-2 h-12 w-full text-base" disabled={busy} onClick={() => void control.confirm()}>
-      {task.kind === 'order' ? 'Xác nhận đặt hàng' : task.data.visitAt ? 'Giữ lịch này' : 'Gửi yêu cầu sửa'}</Button>
-    <p className="mt-2 text-sm text-on-surface-variant">{task.kind === 'book' ? 'Chưa mất phí. Không sửa thì miễn phí kiểm tra.'
+      {task.kind === 'order' ? 'Xác nhận đặt hàng' : 'Giữ lịch này'}</Button>
+    <p className="mt-2 text-sm text-on-surface-variant">{task.kind === 'book' ? task.data.way === 'pickup' ? 'Không sửa thì miễn phí kiểm tra, bạn chỉ trả phí đi lại.' : 'Chưa mất phí. Không sửa thì miễn phí kiểm tra.'
       : 'Trợ lý chưa kiểm tra linh kiện có vừa máy của bạn không. Hãy xem lại loại và chuẩn, ví dụ DDR4 hay DDR5.'}</p>
   </section>
 }

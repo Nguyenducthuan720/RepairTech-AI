@@ -3,15 +3,17 @@ import type { ChatTurn } from '@/components/ai/DiagnosticChatPanel'
 import type { ShopController } from '@/hooks/useShop'
 import { accountApi, aiApi, ApiError, money, servicesApi } from '@/lib/shop-api'
 import {
-  fold, fromSaved, isStop, nextStep, readAnswer, UNSURE_TIME,
+  fold, fromSaved, isStop, nextStep, readAnswer,
   type BookData, type Choice, type OrderData, type Step, type Task, type TaskKind,
 } from '@/lib/chat-task'
-import { dayOf, hourOf, nextHours, shopIn } from '@/lib/visit-hours'
+import { feeText, shopAddress } from '@/components/repair/PickupChoice'
+import { dayOf, hourOf, nextHours, shopIn, windowOf } from '@/lib/visit-hours'
 import type { ChatAction, Product } from '@/types/domain'
 
 type Data = OrderData & BookData
 /** An hour belongs to one shop, so changing the place asks for the hour again. */
-const noTime = { time: undefined, visitAt: undefined, providerId: undefined, wish: undefined }
+const noTime = { time: undefined, visitAt: undefined, providerId: undefined }
+const noWay = { way: undefined, area: undefined, pickupAt: undefined, ...noTime }
 type Question = { text: string; choices?: Choice[]; preview?: Task['preview'] }
 const failure = (err: unknown) => err instanceof ApiError ? err.message : 'Mất kết nối. Hãy thử lại.'
 const pickable = (products: Product[]): Choice[] => products.map(p => ({
@@ -64,26 +66,40 @@ export function useChatTask({ shop, device, described, onTurns }: {
       case 'symptoms': return { text: 'Máy bị gì? Tả ngắn gọn điều bạn thấy.', choices: [
         ...(described ? [{ label: described.length > 90 ? described.slice(0, 90) + '…' : described, detail: 'Dùng mô tả bạn đã nhắn', value: { symptoms: described.slice(0, 1200) } }] : []),
         ...['Không lên nguồn', 'Máy chậm, hay treo', 'Quạt kêu to, máy nóng', 'Vệ sinh, bảo dưỡng'].map(symptoms => ({ label: symptoms, value: { symptoms } }))] }
-      case 'mode': return { text: 'Bạn mang máy tới cửa hàng hay cần thợ tới nhà?', choices: [
-        { label: 'Mang máy tới cửa hàng', value: { mode: 'at_store' } }, { label: 'Sửa tận nơi', detail: 'Trong 20 km ở TP.HCM, Đà Nẵng, Hà Nội', value: { mode: 'on_site' } }] }
-      case 'visitAddress': return { text: 'Thợ tới địa chỉ nào? Ghi số nhà, đường, phường.' }
       case 'city': {
         const cities = [...new Set((await servicesApi.shops().catch(() => [])).map(s => s.city))].slice(0, 6)
-        return { text: 'Bạn ở tỉnh, thành phố nào?', choices: cities.map(city => ({ label: city, value: { city } })) }
+        return { text: 'Bạn muốn sửa ở cửa hàng nào?', choices: cities.map(city => ({ label: city, value: { city } })) }
       }
+      case 'way': {
+        const near = shopIn(await servicesApi.shops(), data.city!)!
+        return { text: 'Đưa máy tới cửa hàng bằng cách nào?', choices: [
+          { label: 'Tôi mang máy tới', detail: shopAddress(near), value: { way: 'bring' } },
+          { label: 'Cửa hàng tới lấy máy', detail: feeText(near.pickup!), value: { way: 'pickup' } }] }
+      }
+      case 'area': {
+        const near = shopIn(await servicesApi.shops(), data.city!)!
+        return { text: 'Bạn ở khu vực nào? Không có khu vực của bạn thì hãy tự mang máy tới.', choices: [
+          ...near.pickup!.areas.map(area => ({ label: area, value: { area } })), { label: 'Tôi tự mang máy tới', value: { way: 'bring' } }] }
+      }
+      case 'pickupAt': return { text: 'Tới lấy máy ở đâu? Ghi số nhà, đường và phường.' }
       case 'time': {
-        const near = data.mode === 'at_store' ? shopIn(await servicesApi.shops().catch(() => []), data.city!) : undefined
-        const hours = near ? await nextHours(near.id) : []
-        if (near && hours.length) return { text: `Bạn mang máy tới ${near.name}, ${near.addressLine} lúc nào? Kiểm tra miễn phí, giá sửa báo sau khi kiểm tra.`, choices: [
-          ...hours.map(visitAt => {
+        const near = shopIn(await servicesApi.shops(), data.city!)!
+        const fetching = data.way === 'pickup'
+        const hours = await nextHours(near.id, fetching)
+        const elsewhere = { label: 'Chọn thành phố khác', value: { city: undefined, ...noWay } }
+        if (!hours.length) return { text: `${near.name} kín giờ mấy ngày tới. Bạn chọn nơi khác${near.hotline ? `, gọi ${near.hotline}` : ''}, hoặc xem ngày xa hơn ở trang Đặt lịch sửa.`, choices: [elsewhere] }
+        if (fetching) return { text: `${near.name} tới lấy máy khung giờ nào? Kiểm tra miễn phí, giá sửa báo sau khi kiểm tra.`,
+          choices: hours.map(visitAt => {
+            const label = `${windowOf(visitAt)}, ${dayOf(visitAt)}`
+            return { label, value: { visitAt, providerId: near.id, time: `${label}\n${near.name} tới lấy. ${feeText(near.pickup!)}` } }
+          }) }
+        return { text: `Bạn mang máy tới ${near.name}, ${near.addressLine} lúc nào? Kiểm tra miễn phí, giá sửa báo sau khi kiểm tra.`,
+          choices: hours.map(visitAt => {
             const label = `${hourOf(visitAt)}, ${dayOf(visitAt)}`
-            return { label, value: { visitAt, providerId: near.id, time: `${label}\n${near.name}, ${near.addressLine}`, wish: undefined } }
-          }),
-          { label: 'Hỏi giá trước rồi mới hẹn', value: { time: UNSURE_TIME, wish: true, visitAt: undefined, providerId: undefined } }] }
-        return { text: 'Bạn muốn sửa khi nào? Giờ hẹn chính thức chốt sau khi có báo giá.',
-        choices: [UNSURE_TIME, 'Ngày mai', 'Cuối tuần'].map(time => ({ label: time, value: { time, wish: true } })) }
+            return { label, value: { visitAt, providerId: near.id, time: `${label}\n${near.name}, ${near.addressLine}` } }
+          }) }
       }
-      case 'confirm': return kind === 'book' ? { text: data.visitAt ? 'Bạn xem lại rồi bấm giữ lịch nhé.' : 'Bạn xem lại yêu cầu rồi bấm gửi nhé.' } : { text: 'Bạn xem lại đơn rồi bấm xác nhận nhé.',
+      case 'confirm': return kind === 'book' ? { text: 'Bạn xem lại rồi bấm giữ lịch nhé.' } : { text: 'Bạn xem lại đơn rồi bấm xác nhận nhé.',
         preview: await aiApi.previewOrder(orderBody(data)) }
     }
   }
@@ -94,6 +110,12 @@ export function useChatTask({ shop, device, described, onTurns }: {
     setBusy(true)
     const step = nextStep(kind, data, Boolean(shop.profile))
     try {
+      if (step === 'way') {
+        const near = shopIn(await servicesApi.shops(), data.city!)
+        if (turn !== run.current) return
+        if (!near) return await advance(kind, { ...data, city: undefined }, `Chưa có cửa hàng nào ở ${data.city}.`)
+        if (!near.pickup?.areas.length) return await advance(kind, { ...data, way: 'bring' }, note)
+      }
       const q = await question(kind, data, step)
       if (turn !== run.current) return
       setTask({ kind, data, step, choices: q.choices ?? [], preview: q.preview, key: crypto.randomUUID() } as Task)
@@ -138,8 +160,8 @@ export function useChatTask({ shop, device, described, onTurns }: {
     const data = { ...task.data } as Data
     if (step === 'product') Object.assign(data, { product: undefined, quantity: undefined, products: [] })
     else if (step === 'place') Object.assign(data, { addressId: undefined, newAddress: undefined, recipient: undefined, phone: undefined, address: undefined })
-    else if (step === 'mode') Object.assign(data, { mode: undefined, visitAddress: undefined, ...noTime })
-    else if (step === 'city') Object.assign(data, { city: undefined, ...noTime })
+    else if (step === 'city') Object.assign(data, { city: undefined, ...noWay })
+    else if (step === 'way') Object.assign(data, noWay)
     else if (step === 'time') Object.assign(data, noTime)
     else if (step === 'device') Object.assign(data, { device: undefined, modelId: undefined })
     else Object.assign(data, { [step]: undefined })
@@ -217,19 +239,14 @@ export function useChatTask({ shop, device, described, onTurns }: {
           { label: 'Theo dõi đơn hàng', route: 'tracking', tab: 'orders' }])
       } else {
         const phone = data.phone!
-        const done = await servicesApi.book({
-          serviceType: 'REPAIR', deviceModelId: data.modelId, deviceDescription: data.device!, city: data.city!, contactPhone: phone,
-          serviceMode: data.mode, visitAddress: data.mode === 'on_site' ? data.visitAddress : undefined,
-          ...(data.visitAt ? { visitAt: data.visitAt, providerIds: [data.providerId!] } : {}),
-          notes: [data.symptoms, ...(data.visitAt ? [] : [`Thời gian mong muốn: ${data.time}`]), `SĐT: ${phone}`].join(' · '),
-        })
+        const booking = { providerId: data.providerId!, visitAt: data.visitAt!, deviceDescription: data.device!, contactPhone: phone,
+          pickup: data.way === 'pickup' ? { area: data.area!, address: data.pickupAt! } : undefined }
+        const done = data.analysisId ? await aiApi.bookRepair(data.analysisId, { ...booking, notes: data.symptoms! })
+          : await servicesApi.book({ ...booking, serviceType: 'REPAIR', deviceModelId: data.modelId, notes: data.symptoms })
         setTask(undefined)
-        if (done.visit) say(`Đã giữ lịch. Mã hẹn ${done.visit.code}, đọc mã này ở quầy.\n${hourOf(done.visit.startAt)}, ${dayOf(done.visit.startAt)} tại ${done.visit.shop}, ${done.visit.address}.\nBận thì đổi hoặc hủy, không mất phí.`,
+        say(done.visit.pickup ? `Đã giữ lịch. Mã hẹn ${done.visit.code}.\n${done.visit.shop} tới lấy máy ${windowOf(done.visit.startAt)}, ${dayOf(done.visit.startAt)}, và gọi bạn trước khi tới.\nBận thì đổi hoặc hủy, không mất phí.`
+          : `Đã giữ lịch. Mã hẹn ${done.visit.code}, đọc mã này ở quầy.\n${hourOf(done.visit.startAt)}, ${dayOf(done.visit.startAt)} tại ${done.visit.shop}, ${done.visit.address}.\nBận thì đổi hoặc hủy, không mất phí.`,
           [{ label: 'Xem lịch hẹn', route: 'tracking', tab: 'repairs' }])
-        else say(`Đã gửi yêu cầu sửa #${done.id.slice(0, 8).toUpperCase()}. ` + (!done.recipientCount
-          ? `Hiện chưa có cửa hàng nào ở ${data.city}. Bạn có thể hủy yêu cầu rồi đặt lại ở thành phố khác.`
-          : `Cửa hàng sẽ gửi giá dự kiến, bạn đồng ý rồi chọn giờ hẹn.${done.needsConsult ? ' Địa chỉ của bạn cần xác nhận khoảng cách, cửa hàng sẽ gọi.' : ''}`),
-        [{ label: 'Xem yêu cầu sửa', route: 'tracking', tab: 'repairs' }])
       }
       if (shop.profile && !shop.profile.phone) void shop.reload().catch(() => {})
     } catch (err) {

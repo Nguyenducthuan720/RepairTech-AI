@@ -1,5 +1,5 @@
 import {
-  Building2, CalendarClock, ClipboardList, Gauge, History, Package, ShieldCheck, Tags, Wrench,
+  Building2, CalendarClock, ClipboardList, Gauge, History, Package, ShieldCheck, Tags, Truck, Wrench,
 } from 'lucide-react'
 import type { PortalNavGroup } from '@/components/portal/PortalShell'
 import type { Profile } from '@/lib/shop-api'
@@ -7,7 +7,7 @@ import { canManage, isTechnician } from '@/lib/shop-access'
 import type { ManagedStore } from '@/types/domain'
 
 export type StaffSectionId =
-  | 'jobs' | 'history' | 'overview' | 'orders' | 'repairs' | 'warranty' | 'products' | 'prices' | 'store'
+  | 'jobs' | 'history' | 'overview' | 'orders' | 'repairs' | 'trips' | 'warranty' | 'products' | 'prices' | 'store'
 
 const POSITIONS: Record<string, string> = { owner: 'Chủ cửa hàng', manager: 'Quản lý', staff: 'Nhân viên' }
 
@@ -29,7 +29,7 @@ export function menuFor(profile: Profile, store?: ManagedStore, badges: Partial<
     groups.push({ heading: 'Công việc cửa hàng', items: [
       { id: 'overview', label: 'Hôm nay', icon: Gauge },
       ...(store.isSeller ? [{ id: 'orders' as const, label: 'Đơn linh kiện', icon: ClipboardList }] : []),
-      ...(store.isServiceProvider ? [{ id: 'repairs' as const, label: 'Sửa chữa', icon: Wrench }] : []),
+      ...(store.isServiceProvider ? [{ id: 'repairs' as const, label: 'Sửa chữa', icon: Wrench }, { id: 'trips' as const, label: 'Lấy, trả máy', icon: Truck }] : []),
       { id: 'warranty', label: 'Bảo hành', icon: ShieldCheck },
       ...(store.isSeller ? [{ id: 'products' as const, label: manager ? 'Sản phẩm' : 'Tồn kho', icon: Package }] : []),
     ] })

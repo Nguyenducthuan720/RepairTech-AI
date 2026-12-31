@@ -3,6 +3,7 @@ import { ApiError, call, trackingApi } from '@/lib/shop-api'
 import { canManage } from '@/lib/shop-access'
 import type { ManagedStore, RepairOrderSummary, RepairRequestSummary } from '@/types/domain'
 import { inGroup, type SellerOrder } from '@/pages/staff/order-flow'
+import { tripsWaiting } from '@/pages/staff/sections/TripsSection'
 import type { ProviderDetail, Schedule, StoreStats } from '@/pages/staff/types'
 
 export type StoreData = {
@@ -60,12 +61,12 @@ export function useSchedule(enabled: boolean, refreshKey: number) {
 
 /** What waits for the shop, used by both the menu counts and the overview. */
 export function waitingWork({ stats, orders, requests, repairs }: StoreData, store: ManagedStore) {
-  const unanswered = requests.filter(r => r.status === 'requested'
-    && ['sent', 'received'].includes(r.recipients.find(p => p.providerId === store.providerId)?.status ?? '')).length
+  const slips = requests.filter(r => r.awaitingCallback && r.status === 'requested').length
   return {
     orders: orders.filter(o => inGroup(o, 'todo') || o.status === 'return_requested').length,
-    // Only a manager records cash, so only a manager is reminded of it.
-    repairs: unanswered + (canManage(store) ? repairs.filter(repairCashDue).length : 0),
+    // Only a manager records cash, so only a manager is reminded of it and of devices to hand back.
+    repairs: slips + repairs.filter(r => r.callCustomer).length + (canManage(store) ? repairs.filter(r => repairCashDue(r) || r.status === 'awaiting_acceptance' && !r.trip?.returnHome).length : 0),
+    trips: tripsWaiting(repairs),
     warranty: stats.pendingWarrantyClaims,
     lowStock: stats.lowStockAlerts.length,
   }

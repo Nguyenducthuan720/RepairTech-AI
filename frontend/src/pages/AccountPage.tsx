@@ -23,11 +23,12 @@ type Tab = typeof TABS[number]['id']
 const PHONE = { pattern: '(0|\\+84)[0-9]{9,10}', title: 'Bắt đầu bằng 0 hoặc +84, theo sau là 9 đến 10 chữ số', type: 'tel', autoComplete: 'tel' }
 const text = (form: FormData, name: string) => String(form.get(name) ?? '').trim()
 
-export function AccountPage({ shop, tab, onTab, onNavigate, onSelectProduct }: {
+export function AccountPage({ shop, tab, onTab, onNavigate, onNotice, onSelectProduct }: {
   shop: ShopController
   tab?: string
   onTab: (tab: string) => void
   onNavigate: (route: PageRoute) => void
+  onNotice: (notice: Notice) => void
   onSelectProduct?: (product: Product) => void
 }) {
   const current: Tab = TABS.find(t => t.id === tab)?.id ?? 'ho-so'
@@ -54,7 +55,7 @@ export function AccountPage({ shop, tab, onTab, onNavigate, onSelectProduct }: {
         {current === 'ho-so' && <ProfileTab shop={shop} />}
         {current === 'dia-chi' && <AddressTab />}
         {current === 'yeu-thich' && <FavoriteTab shop={shop} onSelect={onSelectProduct} onBrowse={() => onNavigate('store')} />}
-        {current === 'thong-bao' && <NoticeTab />}
+        {current === 'thong-bao' && <NoticeTab onSelect={onNotice} />}
         {current === 'cua-hang' && <StoreTab onOpen={() => onNavigate('dashboard')} canOpen={Boolean(shop.profile.stores?.length)} onRefresh={shop.reload} />}
       </div>
     </div>
@@ -145,27 +146,27 @@ function FavoriteTab({ shop, onSelect, onBrowse }: { shop: ShopController; onSel
   </section>
 }
 
-function NoticeTab() {
+/** Seeing the list counts as reading it; what was new stays marked until the page is left. */
+function NoticeTab({ onSelect }: { onSelect: (notice: Notice) => void }) {
   const [data, setData] = useState<{ unreadCount: number; items: Notice[] }>()
-  const { busy, error, run } = useAction()
-  const load = async () => setData(await accountApi.notifications(50))
+  const { error, run } = useAction()
+  const load = async () => {
+    const next = await accountApi.notifications(50)
+    setData(next)
+    if (!next.unreadCount) return
+    await accountApi.readAll()
+    window.dispatchEvent(new Event('notifications:changed'))
+  }
   useEffect(() => { void run(load) }, [])
   return (
     <section className="shop-sheet grid gap-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 className="shop-heading">Thông báo</h2>
-        {!!data?.unreadCount && <Button variant="outline" className="h-11" disabled={busy} onClick={() => void run(async () => {
-          await accountApi.readAll()
-          await load()
-          window.dispatchEvent(new Event('notifications:changed'))
-        })}>Đánh dấu đã đọc tất cả</Button>}
-      </div>
+      <h2 className="shop-heading">Thông báo</h2>
       <Message error={error} />
       {data && (data.items.length ? <ul className="divide-y divide-outline-variant">
-        {data.items.map(n => <li key={n.id} className="py-4 flex gap-3">
+        {data.items.map(n => <li key={n.id}><button type="button" onClick={() => onSelect(n)} className="w-full py-4 flex gap-3 text-left hover:bg-surface-container-low">
           <span className={'mt-2 size-2.5 rounded-full shrink-0 ' + (n.readAt ? 'bg-transparent' : 'bg-primary')} aria-label={n.readAt ? undefined : 'Chưa đọc'} />
           <div><p className={n.readAt ? '' : 'font-semibold'}>{n.body}</p><time className="text-sm text-on-surface-variant" dateTime={n.createdAt}>{noticeTime(n.createdAt)}</time></div>
-        </li>)}
+        </button></li>)}
       </ul> : <p className="py-6 text-on-surface-variant">Chưa có thông báo. Cập nhật về đơn hàng, báo giá và lịch hẹn sẽ hiện ở đây.</p>)}
     </section>
   )

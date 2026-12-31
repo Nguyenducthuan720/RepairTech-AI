@@ -1,10 +1,12 @@
 import { useState } from 'react'
 import { faultText } from '@/lib/repair-flow'
 import { Phone } from 'lucide-react'
-import { call, repairApi } from '@/lib/shop-api'
+import { repairApi } from '@/lib/shop-api'
 import { useAction } from '@/hooks/useAction'
 import { HandoverFields, readHandover } from '@/components/repair/HandoverFields'
 import { ReceiptButton } from '@/components/repair/DeviceReceipt'
+import { windowOf } from '@/lib/visit-hours'
+import { PriceCall } from '@/components/repair/PriceCall'
 import { QuoteForm, type QuoteFormValue } from '@/components/repair/QuoteForm'
 import { Button } from '@/components/ui/button'
 import { ConfirmAction } from '@/components/ui/ConfirmAction'
@@ -18,9 +20,11 @@ const isToday = (iso: string) => formatDate(iso) === formatDate(new Date().toISO
 const isLaterDay = (iso: string) => new Date(iso) > new Date() && !isToday(iso)
 
 const WORKING = ['inspecting', 'repairing', 'testing']
-const isBooked = (j: Job) => (j.repairStatus ?? j.status) === 'scheduled'
+const isBooked = (j: Job) => ['scheduled', 'collected'].includes(j.repairStatus ?? j.status)
+/** Somebody is still on the way to the customer, so there is nothing on the bench yet. */
+const onTheWay = (j: Job) => Boolean(j.collect) && j.repairStatus === 'scheduled'
 /** Work this technician can move forward now, which is what the menu counts. */
-export const needsTechnician = (j: Job) => WORKING.includes(j.repairStatus ?? '') || isBooked(j) && !isLaterDay(j.startAt)
+export const needsTechnician = (j: Job) => WORKING.includes(j.repairStatus ?? '') || isBooked(j) && !onTheWay(j) && !isLaterDay(j.startAt)
 
 type FormMode = 'receive' | 'inspection' | 'change' | 'test'
 
@@ -35,7 +39,7 @@ export function JobsSection({ schedule, onChanged }: { schedule: Schedule; onCha
   const groups: { title: string; hint: string; jobs: Job[] }[] = [
     { title: 'Đang làm', hint: 'Máy đang ở trên bàn sửa', jobs: jobs.filter(j => WORKING.includes(j.repairStatus ?? '')) },
     { title: 'Hẹn hôm nay', hint: 'Gồm cả lịch đã qua mà chưa nhận máy', jobs: jobs.filter(j => isBooked(j) && !isLaterDay(j.startAt)) },
-    { title: 'Đang chờ khách', hint: 'Khách cần duyệt giá hoặc nghiệm thu, bạn chưa phải làm gì',
+    { title: 'Đang chờ khách', hint: 'Chờ khách trả lời giá hoặc tới nhận máy, bạn chưa phải làm gì',
       jobs: jobs.filter(j => !isBooked(j) && !WORKING.includes(j.repairStatus ?? '')) },
     { title: 'Sắp tới', hint: 'Lịch từ ngày mai', jobs: jobs.filter(j => isBooked(j) && isLaterDay(j.startAt)) },
   ]
@@ -55,26 +59,23 @@ function JobRow({ job, busy, step }: { job: Job; busy: boolean; step: (work: () 
   const status = job.repairStatus ?? job.status
   const send = (work: () => Promise<unknown>, done: string) => void step(work, done).then(ok => { if (ok) setForm(undefined) })
   const receive = () => setForm('receive')
-  const submit = ({ note, quote }: QuoteFormValue) => form === 'inspection'
-    ? send(() => repairApi.inspect(id!, note, quote), 'Đã ghi kết quả kiểm tra và gửi khách duyệt.')
-    : send(() => repairApi.requestChange(id!, note, quote!.items.map(({ description, unitPrice, quantity }) => ({ description, unitPrice, quantity }))),
+  const submit = ({ note, quote }: QuoteFormValue) =>
+    send(() => repairApi.requestChange(id!, note, quote!.items.map(({ description, unitPrice, quantity }) => ({ description, unitPrice, quantity }))),
       'Đã gửi phần phát sinh cho khách duyệt.')
 
   return <li className="px-5 py-5 grid gap-4">
     <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-4">
       <JobSummary job={job} />
       {id && !form && <div className="flex flex-wrap gap-2">
-        {status === 'scheduled' && (isLaterDay(job.startAt)
+        {status === 'collected' && <Button className="h-11" disabled={busy} onClick={() => send(() => repairApi.receiveDevice(id, {}), 'Đã báo khách máy về tới cửa hàng.')}>Máy đã về, bắt đầu kiểm tra</Button>}
+        {status === 'scheduled' && !job.collect && (isLaterDay(job.startAt)
           ? <ConfirmAction tone="default" label="Nhận máy sớm" confirmLabel="Đã nhận máy" busy={busy}
             question={`Lịch hẹn là ngày ${formatDate(job.startAt)}. Chỉ tiếp tục khi khách đã giao máy; hệ thống sẽ báo cho khách.`} onConfirm={receive} />
           : <Button className="h-11" disabled={busy} onClick={receive}>Đã nhận máy, bắt đầu kiểm tra</Button>)}
-        {status === 'inspecting' && <Button className="h-11" onClick={() => setForm('inspection')}>Ghi kết quả kiểm tra</Button>}
-        {status === 'repairing' && <>
-          <Button className="h-11" disabled={busy} onClick={() => send(() => call(`repair-orders/${id}/testing`, 'POST'), 'Đã chuyển sang chạy thử.')}>Sửa xong, chạy thử</Button>
-          <Button className="h-11" variant="outline" onClick={() => setForm('change')}>Báo phát sinh</Button>
-        </>}
+        {status === 'inspecting' && <Button className="h-11" onClick={() => setForm('inspection')}>Gọi khách báo giá</Button>}
+        {['repairing', 'testing'].includes(status) && <Button className="h-11" onClick={() => setForm('test')}>Sửa xong</Button>}
+        {status === 'repairing' && <Button className="h-11" variant="outline" onClick={() => setForm('change')}>Báo phát sinh</Button>}
         {status !== 'scheduled' && <ReceiptButton orderId={id}/>}
-        {status === 'testing' && <Button className="h-11" onClick={() => setForm('test')}>Ghi kết quả chạy thử</Button>}
       </div>}
     </div>
     {form === 'receive' && <form className="grid gap-4 rounded-xl bg-surface-container-low p-4 sm:grid-cols-2" onSubmit={e => {
@@ -89,14 +90,15 @@ function JobRow({ job, busy, step }: { job: Job; busy: boolean; step: (work: () 
     {form === 'test' && <form className="grid gap-3 rounded-xl bg-surface-container-low p-4" onSubmit={e => {
       e.preventDefault()
       const testResult = String(new FormData(e.currentTarget).get('testResult')).trim()
-      send(() => call(`repair-orders/${id}/ready-for-acceptance`, 'POST', { testResult }), 'Đã mời khách nghiệm thu.')
+      send(() => repairApi.finishRepair(id!, testResult), job.collect?.returnHome ? 'Đã báo sửa xong. Cửa hàng phân người mang trả.' : 'Đã báo khách tới nhận máy.')
     }}>
       <label className="shop-label">Kết quả chạy thử
         <textarea name="testResult" required minLength={2} maxLength={2000} rows={3} className="shop-input" placeholder="Ghi những gì đã thử và kết quả" /></label>
-      <div className="flex flex-wrap gap-3"><Button className="h-12" disabled={busy}>Gửi khách nghiệm thu</Button>
+      <div className="flex flex-wrap gap-3"><Button className="h-12" disabled={busy}>{job.collect?.returnHome ? 'Báo sửa xong' : 'Báo khách tới nhận máy'}</Button>
         <Button type="button" variant="ghost" className="h-12" onClick={() => setForm(undefined)}>Đóng</Button></div>
     </form>}
-    {(form === 'inspection' || form === 'change') && <QuoteForm mode={form} busy={busy} onCancel={() => setForm(undefined)} onSubmit={submit} />}
+    {form === 'inspection' && <PriceCall orderId={id!} customer={job.customer} priced={job.priced} onSite={job.onSite} returnHome={job.collect?.returnHome} busy={busy} act={step} onClose={() => setForm(undefined)} />}
+    {form === 'change' && <QuoteForm mode="change" busy={busy} onCancel={() => setForm(undefined)} onSubmit={submit} />}
   </li>
 }
 
@@ -106,11 +108,13 @@ function JobSummary({ job }: { job: Job }) {
     <p className="text-sm font-medium tabular-nums text-on-surface-variant">
       {isToday(job.startAt) ? 'Hôm nay' : formatDate(job.startAt)}, {time(job.startAt)} đến {time(job.endAt)} · {job.providerName}</p>
     <p className="flex flex-wrap items-center gap-2"><strong className="text-lg">{job.device ?? 'Đơn sửa'}</strong><StatusBadge status={job.repairStatus ?? job.status} /></p>
+    {onTheWay(job) && <p>Cửa hàng tới lấy máy {windowOf(job.collect!.from)}, máy về thì bạn kiểm tra.</p>}
     {job.symptoms && <p><span className="font-semibold">Khách báo:</span> {faultText(job.symptoms)}</p>}
     {job.visitAddress && <p><span className="font-semibold">Sửa tận nơi:</span> {job.visitAddress}</p>}
     {job.intakeNote && <p><span className="font-semibold">Lúc nhận máy:</span> {job.intakeNote}</p>}
     {job.work.length > 0 && <p><span className="font-semibold">Việc cần làm:</span> {job.work.map(w => w.description + (w.quantity > 1 ? ` (x${w.quantity})` : '')).join(', ')}</p>}
     {job.inspectionResult && <p><span className="font-semibold">Kết quả kiểm tra:</span> {job.inspectionResult}</p>}
+    {job.pickupAt && <p><span className="font-semibold">Hẹn trả máy:</span> {formatDate(job.pickupAt)}, {time(job.pickupAt)}</p>}
     {job.reworkNote && <p className="rounded-lg bg-tertiary-container p-3 text-on-tertiary-container">{job.reworkNote}</p>}
     <p className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-on-surface-variant">
       {job.customer && <span>{job.customer.name}</span>}
@@ -126,7 +130,7 @@ export function JobHistory({ jobs }: { jobs: Job[] }) {
   return <div className="grid gap-6">
     <SectionHeader title="Đã làm xong" description="30 ca gần nhất, để xem lại khi khách hỏi hoặc quay lại bảo hành." />
     <Panel>
-      {!jobs.length ? <EmptyState title="Chưa có ca nào hoàn thành" hint="Ca đã được khách nghiệm thu sẽ hiện ở đây." />
+      {!jobs.length ? <EmptyState title="Chưa có ca nào hoàn thành" hint="Ca đã giao máy cho khách sẽ hiện ở đây." />
         : <ul className="divide-y divide-outline-variant/60">{jobs.map(j => <li key={j.id} className="px-5 py-5 grid gap-2">
           <JobSummary job={j} />
           {j.testResult && <p><span className="font-semibold">Kết quả chạy thử:</span> {j.testResult}</p>}

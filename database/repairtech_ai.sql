@@ -52,6 +52,10 @@ CREATE TABLE providers (
     return_policy text,
     specialties text[] NOT NULL DEFAULT '{}',
     opening_hours jsonb NOT NULL DEFAULT '{}',
+    -- Where the shop fetches devices, for how much per trip, and the repair total that makes trips free.
+    pickup_areas text[] NOT NULL DEFAULT '{}',
+    pickup_fee bigint NOT NULL DEFAULT 30000 CHECK (pickup_fee >= 0),
+    pickup_free_from bigint CHECK (pickup_free_from > 0),
     created_at timestamptz NOT NULL DEFAULT now(),
     CHECK (status <> 'verified' OR (verified_at IS NOT NULL AND verified_by IS NOT NULL))
 );
@@ -267,8 +271,9 @@ CREATE TABLE repair_requests (
     analysis_id uuid,
     origin text NOT NULL DEFAULT 'web' CHECK (origin IN ('web','counter')),
     customer_group text CHECK (customer_group IN ('bought_elsewhere','out_of_warranty','on_site_care')),
-    service_mode text NOT NULL DEFAULT 'at_store' CHECK (service_mode IN ('at_store','on_site')),
+    service_mode text NOT NULL DEFAULT 'at_store' CHECK (service_mode IN ('at_store','on_site','pickup')),
     visit_address text,
+    contact_phone text,
     distance_km double precision CHECK (distance_km >= 0),
     needs_consult boolean NOT NULL DEFAULT false,
     serial_number text,
@@ -280,6 +285,7 @@ CREATE TABLE repair_requests (
     declined_ids uuid[] NOT NULL DEFAULT '{}' CHECK (declined_ids <@ recipient_ids),
     status text NOT NULL DEFAULT 'requested' CHECK (status IN ('requested','quoted','scheduled','cancelled')),
     created_at timestamptz NOT NULL DEFAULT now(),
+    CONSTRAINT pickup_address CHECK (service_mode <> 'pickup' OR visit_address IS NOT NULL),
     FOREIGN KEY (analysis_id,customer_id) REFERENCES ai_analyses(id,user_id),
     UNIQUE (id,customer_id)
 );
@@ -365,7 +371,20 @@ CREATE TABLE repair_orders (
     accepted_at timestamptz,
     -- The customer did not come to a booked visit.
     missed_at timestamptz,
-    status text NOT NULL DEFAULT 'scheduled' CHECK (status IN ('scheduled','inspecting','awaiting_approval','repairing',
+    -- When the shop agreed the customer may collect the device.
+    pickup_at timestamptz,
+    -- When the shop phoned the customer about the price.
+    called_at timestamptz,
+    -- Set when the shop fetches the device: start of the two-hour window, and the terms shown at booking.
+    collect_from timestamptz,
+    trip_fee bigint CHECK (trip_fee >= 0),
+    trip_free_from bigint,
+    -- Who makes the current trip, there or back.
+    courier_id uuid REFERENCES users,
+    return_home boolean NOT NULL DEFAULT false,
+    device_photos bytea[],
+    CONSTRAINT trip_terms CHECK ((trip_fee IS NULL) = (collect_from IS NULL) AND (trip_fee IS NOT NULL OR NOT return_home)),
+    status text NOT NULL DEFAULT 'scheduled' CHECK (status IN ('scheduled','collected','inspecting','awaiting_approval','repairing',
         'awaiting_additional_approval','testing','awaiting_acceptance','awaiting_settlement','completed','cancelled')),
     created_at timestamptz NOT NULL DEFAULT now(),
     FOREIGN KEY (quotation_id,request_id,provider_id) REFERENCES quotations(id,request_id,provider_id),
@@ -540,6 +559,9 @@ CREATE TABLE payments (
     status text NOT NULL DEFAULT 'unpaid' CHECK (status IN ('unpaid','pending','paid','failed','expired','refund_pending','refunded')),
     refund_allocated bigint NOT NULL DEFAULT 0 CHECK (refund_allocated BETWEEN 0 AND amount),
     refunded bigint NOT NULL DEFAULT 0 CHECK (refunded BETWEEN 0 AND refund_allocated),
+    -- Cash a courier took at the customer's door, until a manager confirms it.
+    taken_by uuid REFERENCES users,
+    taken_at timestamptz,
     created_at timestamptz NOT NULL DEFAULT now(),
     CHECK (num_nonnulls(checkout_group_id,repair_order_id)=1)
 );
@@ -690,7 +712,8 @@ CREATE TABLE audit_logs (
 CREATE INDEX audit_history ON audit_logs(entity,created_at DESC);
 CREATE FUNCTION audit_event() RETURNS trigger LANGUAGE plpgsql AS $$
 DECLARE fields text[] := ARRAY['id','user_id','roles','provider_id','member_role','status','price',
-    'amount','refunded','product_id','on_hand','reserved','rating','version','unit_price','quantity','active','technician_active','visit_status','hold_status','items','kind'];
+    'amount','refunded','product_id','on_hand','reserved','rating','version','unit_price','quantity','active','technician_active','visit_status','hold_status','items','kind',
+    'courier_id','called_at','taken_by'];
 BEGIN
     -- A customer's own lists are not business records.
     IF TG_TABLE_NAME='users' AND TG_OP='UPDATE'

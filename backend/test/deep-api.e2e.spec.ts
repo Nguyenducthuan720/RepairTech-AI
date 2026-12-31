@@ -470,19 +470,6 @@ describe('Deep API Audit & New Services E2E', () => {
     expect(noRates.estimatedPackageTotalMin).toBeNull();
     expect(noRates.upgradeOptions[0].estimatedTotalMax).toBeNull();
 
-    // Quotation comparison & Provider Dashboard
-    const rReq = (await api().post('/api/v1/repair-requests').set(cust.auth).send({
-      deviceModelId: model.id, deviceDescription: 'ThinkPad T14', symptoms: 'Máy nóng và chậm',
-      city: 'Can Tho', providerIds: [prov.id],
-    }).expect(201)).body;
-    await api().post(`/api/v1/repair-requests/${rReq.id}/quotations`).set(owner.auth).send({
-      providerId: prov.id, terms: 'Bảo dưỡng định kỳ', warrantyTerms: '3 tháng', durationMinutes: 45,
-      expiresAt: new Date(Date.now() + 86400000).toISOString(),
-      items: [{ kind: 'labor', description: 'Vệ sinh tra keo tản nhiệt', unitPrice: 180000, quantity: 1 }],
-    }).expect(201);
-    const cmpQ = (await api().post(`/api/v1/ai/repair-requests/${rReq.id}/compare-quotations`).set(cust.auth).expect(200)).body;
-    expect(cmpQ.bestValueQuotationId).toBeTruthy();
-
     const dash = (await api().get(`/api/v1/providers/${prov.id}/dashboard`).set(owner.auth).expect(200)).body;
     await api().get(`/api/v1/providers/${prov.id}/dashboard`).set(cust.auth).expect(403);
     await api().get('/api/v1/admin/stats').set(owner.auth).expect(403);
@@ -638,31 +625,23 @@ describe('Deep API Audit & New Services E2E', () => {
     const techUser = await registerAndLogin('Inspect Tech');
     await api().post(`/api/v1/providers/${prov.id}/members`).set(owner.auth)
       .send({ email: techUser.email, memberRole: 'staff' }).expect(201);
-    const tech = (await api().post(`/api/v1/providers/${prov.id}/technicians`).set(owner.auth)
-      .send({ userId: techUser.id, skills: ['Inspection'] }).expect(201)).body;
+    await api().post(`/api/v1/providers/${prov.id}/technicians`).set(owner.auth)
+      .send({ userId: techUser.id, skills: ['Inspection'] }).expect(201);
 
-    const bookedSvc = (await api().post('/api/v1/services/book').set(cust.auth).send({
+    const booking = {
       serviceType: 'PRE_PURCHASE_INSPECTION',
       servicePriceId: svc.id,
       deviceModelId: model.id,
       deviceDescription: 'ThinkPad T14 Gen 2 cũ',
-      city: 'Can Tho',
       notes: 'Kiểm tra trước khi mua lại',
-    }).expect(201)).body;
+    };
+    // The device comes to the shop, so a booking always names an hour (BR-094).
+    await api().post('/api/v1/services/book').set(cust.auth).send(booking).expect(400);
+    const bookedSvc = (await api().post('/api/v1/services/book').set(cust.auth)
+      .send({ ...booking, visitAt: vietnamSlot(4, 30).startAt.toISOString() }).expect(201)).body;
     expect(bookedSvc.serviceType).toBe('PRE_PURCHASE_INSPECTION');
     expect(bookedSvc.checklist.length).toBeGreaterThanOrEqual(4);
-
-    const inspQuote = (await api().post(`/api/v1/repair-requests/${bookedSvc.id}/quotations`).set(owner.auth).send({
-      providerId: prov.id, terms: 'Thẩm định 5 hạng mục', warrantyTerms: 'Cam kết biên bản trung thực',
-      durationMinutes: 45, expiresAt: new Date(Date.now() + 86400000).toISOString(),
-      items: [{ kind: 'fee', description: 'Phí thẩm định máy cũ', unitPrice: 150000, quantity: 1 }],
-    }).expect(201)).body;
-    await api().post(`/api/v1/quotations/${inspQuote.id}/accept`).set(cust.auth).expect(200);
-    const slot = vietnamSlot(4, 45);
-    const appt = (await api().post('/api/v1/appointments').set(cust.auth).send({
-      quotationId: inspQuote.id, technicianId: tech.id,
-      startAt: slot.startAt.toISOString(), endAt: slot.endAt.toISOString(),
-    }).expect(201)).body;
+    const appt = bookedSvc.visit;
 
     const report = (await api().post(`/api/v1/repair-orders/${appt.repairOrderId}/inspection-report`).set(techUser.auth).send({
       reportType: 'PRE_PURCHASE_INSPECTION',

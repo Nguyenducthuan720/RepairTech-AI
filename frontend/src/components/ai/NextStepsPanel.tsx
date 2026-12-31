@@ -7,9 +7,8 @@ import { PartImage } from '@/components/ui/PartImage'
 const range = (min: number, max: number) => min === max ? money(min) : `${money(min)} – ${money(max)}`
 
 /** Shown when the suggested checks did not fix the machine: a new part, or a repair booking. */
-export function NextStepsPanel({ response, city, busy, onAddToCart, onRequestRepair, onOpenRepair, onOpenStore, onOpenProduct }: {
+export function NextStepsPanel({ response, busy, onAddToCart, onRequestRepair, onOpenRepair, onOpenStore, onOpenProduct }: {
   response: AiMessageResponse
-  city: string
   busy: boolean
   onAddToCart: (analysisId: string, recId: string) => void
   onRequestRepair: (analysisId: string) => void
@@ -55,7 +54,7 @@ export function NextStepsPanel({ response, city, busy, onAddToCart, onRequestRep
               <ChevronRight size={18} className="shrink-0 text-primary" aria-hidden="true" />
             </button>)}
             <p className="text-sm text-on-surface-variant">{samples.every(p => p.modelMatch) ? 'Đã khớp dòng máy, cần xác nhận phiên bản.' : 'Chưa xác minh hợp với máy của bạn.'}</p>
-          </> : <p className="text-on-surface-variant">Kho chưa có mẫu phù hợp. Cửa hàng sẽ báo giá khi bạn đặt lịch.</p>}
+          </> : <p className="text-on-surface-variant">Kho chưa có mẫu phù hợp. Cửa hàng báo giá sau khi kiểm tra máy.</p>}
         </div>
       })}
     </section>}
@@ -63,16 +62,15 @@ export function NextStepsPanel({ response, city, busy, onAddToCart, onRequestRep
     <section className="bg-surface-container-lowest border border-outline-variant rounded-xl p-5">
       <h2 className="text-xl font-semibold">{parts.length ? 'Cách 2. Đặt lịch sửa chữa' : 'Đặt lịch sửa chữa'}</h2>
       <p className="mt-1 text-on-surface-variant leading-relaxed">
-        Kỹ thuật viên kiểm tra máy và báo giá. Bạn đồng ý giá rồi mới sửa.
+        Mang máy tới, hoặc nhờ cửa hàng tới lấy ở khu vực có phục vụ. Kiểm tra xong cửa hàng gọi báo giá, bạn đồng ý mới sửa.
         {analysisId && ' Nội dung bạn đã trao đổi sẽ được gửi kèm để không phải kể lại.'}
       </p>
       {rates.length > 0 && <p className="mt-3">Công thay tham khảo: <strong className="tabular-nums">
         {range(Math.min(...rates.map(r => r.min)), Math.max(...rates.map(r => r.max)))}</strong>
         {fees.length === 1 && fees[0] > 0 && <>, phí kiểm tra {money(fees[0])}</>}{rates.some(r => r.isDemo) && ' (giá demo)'}</p>}
       <Button className="mt-4 w-full h-12" disabled={busy} onClick={() => analysisId ? onRequestRepair(analysisId) : onOpenRepair()}>
-        <CalendarCheck size={18} aria-hidden="true" />{analysisId ? `Gửi yêu cầu sửa tại ${city.trim() || 'khu vực của bạn'}` : 'Đặt lịch sửa chữa'}
+        <CalendarCheck size={18} aria-hidden="true" />Đặt lịch sửa chữa
       </Button>
-      {analysisId && <Button variant="outline" className="mt-2 w-full h-11" disabled={busy} onClick={onOpenRepair}>Tự chọn ngày giờ</Button>}
     </section>
     <p className="text-sm text-on-surface-variant px-1">{response.disclaimer}</p>
   </>

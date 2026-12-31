@@ -3,7 +3,7 @@ import { FAULT, parseHelp } from './sales-help';
 
 /** What the customer asked the chat to do for them (BR-084). The web app collects the answers and the customer confirms. */
 export type ChatTask = { kind: 'choose' } | { kind: 'order'; shopping: ShoppingQuery | null } | { kind: 'book'; prefill: BookPrefill };
-export interface BookPrefill { symptoms?: string; mode?: 'on_site'; city?: string; time?: string }
+export interface BookPrefill { symptoms?: string; city?: string }
 
 const HELPER = '(?:giup|gium|dum|ho(?! tro| chi| so))';
 const ME = '(?:toi|minh|em|anh|chi|to)';
@@ -18,9 +18,6 @@ const NEVER = /\b(?:huy|doi lich|doi tra|bao hanh)\b/;
 const CITIES: [RegExp, string][] = [
   [/\b(?:ho chi minh|hcm|sai gon|sg)\b/, 'TP. Hồ Chí Minh'], [/\b(?:ha noi|hn)\b/, 'Hà Nội'],
   [/\bda nang\b/, 'Đà Nẵng'], [/\bcan tho\b/, 'Cần Thơ'],
-];
-const TIMES: [RegExp, string][] = [
-  [/\bhom nay\b/, 'Hôm nay'], [/\bngay mai\b|\bsang mai\b|\bchieu mai\b/, 'Ngày mai'], [/\bcuoi tuan\b/, 'Cuối tuần'],
 ];
 const pick = (list: [RegExp, string][], text: string) => list.find(([pattern]) => pattern.test(text))?.[1];
 
@@ -41,8 +38,7 @@ export function parseTask(message: string): ChatTask | null {
     return { kind: 'book', prefill: {
       // "Đặt lịch giúp tôi, máy không lên nguồn": only the second part describes the fault.
       symptoms: FAULT.test(text) ? message.trim().replace(/^[^,.;:]*l[ịi]ch[^,.;:]*[,.;:]\s*/iu, '') : undefined,
-      mode: /\b(?:tan noi|tan nha|tai nha|den nha)\b/.test(text) ? 'on_site' : undefined,
-      city: pick(CITIES, text), time: pick(TIMES, text),
+      city: pick(CITIES, text),
     } };
   }
   if (FAULT.test(text) || !delegated && !ORDER_WISH.test(text)) return null;
@@ -53,6 +49,6 @@ export function parseTask(message: string): ChatTask | null {
 
 export const TASK_ASK: Record<ChatTask['kind'], string> = {
   choose: 'Bạn muốn mình đặt giúp việc nào?',
-  book: 'Mình sẽ hỏi vài câu ngắn để lập yêu cầu sửa. Bạn xem lại rồi mới gửi.',
+  book: 'Mình sẽ hỏi vài câu ngắn để giữ lịch sửa. Bạn mang máy tới, hoặc cửa hàng tới lấy nếu có ở khu vực của bạn. Bạn xem lại rồi mới gửi.',
   order: 'Bạn cần mua linh kiện nào? Ví dụ: RAM 16GB, SSD 1TB dưới 2 triệu, RTX 4060.',
 };

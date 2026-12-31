@@ -1,10 +1,16 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import {
-  ArrayMaxSize, IsArray, IsBoolean, IsEmail, IsIn, IsInt, IsOptional,
-  IsString, IsUUID, Length, Matches, Max, Min, ValidateNested,
+  ArrayMaxSize, IsArray, IsBoolean, IsEmail, IsIn, IsInt, IsOptional, IsString, IsUUID, Length, Matches, Max, Min, ValidateNested, IsLatitude, IsLongitude,
 } from 'class-validator';
-import { PositionDto } from '../repair/repair.dto';
+
+export class PositionDto {
+  @ApiProperty() @IsLatitude()
+  latitude!: number;
+
+  @ApiProperty() @IsLongitude()
+  longitude!: number;
+}
 
 export class ProviderQueryDto {
   @ApiPropertyOptional() @IsOptional() @IsString() @Length(1, 80)
@@ -57,11 +63,23 @@ export class RegisterProviderDto {
 }
 
 export class UpdateProviderDto {
+  @ApiPropertyOptional({ type: [String], description: 'Khu vực cửa hàng tới lấy máy; để trống là không nhận' })
+  @IsOptional() @IsArray() @ArrayMaxSize(30) @IsString({ each: true }) @Length(2, 80, { each: true }) @Matches(/\S/, { each: true })
+  pickupAreas?: string[];
+
+  @ApiPropertyOptional({ description: 'Phí mỗi lượt lấy hoặc trả (VND)' })
+  @IsOptional() @IsInt() @Min(0) @Max(1_000_000)
+  pickupFee?: number;
+
+  @ApiPropertyOptional({ description: 'Tiền sửa từ mức này thì miễn phí đi lại; 0 là không miễn phí' })
+  @IsOptional() @IsInt() @Min(0) @Max(1_000_000_000)
+  pickupFreeFrom?: number;
+
   @ApiPropertyOptional({ description: 'Số gọi đặt lịch; để trống là bỏ' })
   @IsOptional() @Matches(/^$|^\s*(0|1[89]00|\+84)[\d .-]{4,14}\s*$/, { message: 'Hotline chưa đúng' })
   hotline?: string;
 
-  @ApiPropertyOptional({ type: () => PositionDto, description: 'Vị trí cửa hàng, để tính khoảng cách sửa tận nơi' })
+  @ApiPropertyOptional({ type: () => PositionDto, description: 'Vị trí cửa hàng' })
   @IsOptional() @ValidateNested() @Type(() => PositionDto)
   position?: PositionDto;
 

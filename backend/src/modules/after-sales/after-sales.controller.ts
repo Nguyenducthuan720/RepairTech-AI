@@ -34,6 +34,16 @@ export class AfterSalesController {
     return this.service.issuedWarranties(user.id, id, query);
   }
 
+  @Get('admin/warranties') @ApiBearerAuth() @UseGuards(AuthGuard) @Roles('admin')
+  allWarranties(@Query() query: IssuedWarrantiesQuery) {
+    return this.service.allWarranties(query);
+  }
+
+  @Patch('admin/warranties/:id') @ApiBearerAuth() @UseGuards(AuthGuard) @Roles('admin')
+  setSerialAsAdmin(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string, @Body() dto: WarrantySerialDto) {
+    return this.service.setSerialAsAdmin(user.id, id, dto.serialNumber);
+  }
+
   @Post('warranty-requests') @ApiBearerAuth() @UseGuards(AuthGuard) @Roles('customer')
   createWarrantyRequest(@CurrentUser() user: AuthUser, @Body() dto: CreateWarrantyRequestDto) {
     return this.service.createWarrantyRequest(user.id, dto.warrantyId, dto.description);
@@ -44,7 +54,7 @@ export class AfterSalesController {
     return this.service.listWarrantyRequests(user.id, user.roles);
   }
 
-  @Patch('warranty-requests/:id') @ApiBearerAuth() @UseGuards(AuthGuard) @Roles('seller', 'service_provider')
+  @Patch('warranty-requests/:id') @ApiBearerAuth() @UseGuards(AuthGuard) @Roles('seller', 'service_provider', 'admin')
   resolveWarrantyRequest(
     @CurrentUser() user: AuthUser,
     @Param('id', ParseUUIDPipe) id: string,

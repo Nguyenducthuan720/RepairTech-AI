@@ -9,8 +9,15 @@ export const noticeTime = (value: string) => new Date(value).toLocaleString('vi-
 // Some phone browsers have the API but only allow it from a service worker.
 const canAlert = 'Notification' in window && !/Android|iPhone|iPad/i.test(navigator.userAgent)
 
-/** Without `onOpenAll` (the admin portal has no notification page) the panel itself lists more. */
-export function NotificationBell({ className, onOpenAll }: { className: string; onOpenAll?: () => void }) {
+/**
+ * Opening the panel marks everything as read; what was new stays highlighted until it closes.
+ * Without `onOpenAll` (the portals have no notification page) the panel itself lists more.
+ */
+export function NotificationBell({ className, onSelect, onOpenAll }: {
+  className: string
+  onSelect: (notice: Notice) => void
+  onOpenAll?: () => void
+}) {
   const [data, setData] = useState<{ unreadCount: number; items: Notice[] }>({ unreadCount: 0, items: [] })
   const [open, setOpen] = useState(false)
   const [permission, setPermission] = useState(() => canAlert ? Notification.permission : 'denied')
@@ -23,6 +30,9 @@ export function NotificationBell({ className, onOpenAll }: { className: string; 
     const load = () => accountApi.notifications(limit).then(next => {
       if (!active) return
       setData(next)
+      if (open && next.unreadCount && !document.hidden) {
+        void accountApi.readAll().then(() => { if (active) setData(d => ({ ...d, unreadCount: 0 })) }).catch(() => {})
+      }
       const fresh = seen.current ? next.items.filter(n => !n.readAt && !seen.current!.has(n.id)) : []
       seen.current = new Set(next.items.map(n => n.id))
       if (!fresh.length) return
@@ -44,8 +54,6 @@ export function NotificationBell({ className, onOpenAll }: { className: string; 
     return () => { document.title = document.title.replace(/^\(\d+\+?\) /, '') }
   }, [data.unreadCount])
 
-  const readAll = () => accountApi.readAll().then(() => { window.dispatchEvent(new Event('notifications:changed')) }).catch(() => {})
-
   useEffect(() => {
     if (!open) return
     const close = (e: Event) => {
@@ -64,19 +72,17 @@ export function NotificationBell({ className, onOpenAll }: { className: string; 
         {data.unreadCount > 0 && <span className="absolute top-0.5 right-0 grid place-items-center min-w-5 h-5 px-1 rounded-full bg-tag text-on-tag text-xs font-bold tabular-nums">
           {data.unreadCount > 9 ? '9+' : data.unreadCount}</span>}
       </button>
-      {open && <div className="absolute right-3 sm:right-0 top-14 sm:top-12 w-[min(92vw,360px)] rounded-xl bg-white text-on-surface shadow-xl border border-outline-variant overflow-hidden">
-        <div className="px-4 min-h-12 flex items-center justify-between gap-3 border-b border-outline-variant">
-          <p className="font-semibold">Thông báo</p>
-          {data.unreadCount > 0 && <button type="button" className="py-2 text-sm font-semibold text-primary hover:underline" onClick={() => void readAll()}>Đánh dấu đã đọc</button>}
-        </div>
+      {open && <div className="absolute z-20 right-3 sm:right-0 top-14 sm:top-12 w-[min(92vw,360px)] rounded-xl bg-white text-on-surface shadow-xl border border-outline-variant overflow-hidden">
+        <p className="px-4 py-3 font-semibold border-b border-outline-variant">Thông báo</p>
         {permission === 'default' && <button type="button" className="w-full px-4 py-3 text-left text-sm text-primary border-b border-outline-variant hover:bg-surface-container-low"
           onClick={() => void Notification.requestPermission().then(setPermission)}>
           <span className="font-semibold">Báo trên màn hình khi có tin mới</span>
           <span className="block text-on-surface-variant">Hoạt động khi trang web đang mở ở tab khác.</span></button>}
         {data.items.length ? <ul className="divide-y divide-outline-variant max-h-80 overflow-auto">
-          {data.items.map(n => <li key={n.id} className={'px-4 py-3 text-sm ' + (n.readAt ? '' : 'bg-secondary-container/50 font-medium')}>
+          {data.items.map(n => <li key={n.id}><button type="button" onClick={() => { setOpen(false); onSelect(n) }}
+            className={'block w-full px-4 py-3 text-left text-sm hover:bg-surface-container-low ' + (n.readAt ? '' : 'bg-secondary-container/50 font-medium')}>
             {n.body}<time className="block mt-1 text-xs font-normal text-on-surface-variant" dateTime={n.createdAt}>{noticeTime(n.createdAt)}</time>
-          </li>)}
+          </button></li>)}
         </ul> : <p className="px-4 py-8 text-sm text-center text-on-surface-variant">Chưa có thông báo nào.</p>}
         {onOpenAll && <button type="button" className="w-full py-3 text-sm font-semibold text-primary border-t border-outline-variant hover:bg-surface-container-low"
           onClick={() => { setOpen(false); onOpenAll() }}>Xem tất cả</button>}

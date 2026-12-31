@@ -1,44 +1,13 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import {
-  ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsDateString, IsIn, IsInt, IsLatitude, IsLongitude,
+  ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsDateString, IsIn, IsInt,
   IsOptional, IsString, IsUUID, Length, Matches, Max, Min, ValidateNested,
 } from 'class-validator';
 
 export const CUSTOMER_GROUPS = ['bought_elsewhere', 'out_of_warranty', 'on_site_care'] as const;
 export const SERIAL = /^\s*[A-Za-z0-9][A-Za-z0-9 -]{3,38}[A-Za-z0-9]\s*$/;
-const SERIAL_MESSAGE = { message: 'Số sê-ri hoặc IMEI gồm 5 đến 40 chữ, số' };
-
-export class PositionDto {
-  @ApiProperty() @IsLatitude()
-  latitude!: number;
-
-  @ApiProperty() @IsLongitude()
-  longitude!: number;
-}
-
-/** How a repair reaches the shop: who is asking, and whether the device or the technician travels (BR-078, BR-079). */
-export class RepairChannelDto {
-  @ApiPropertyOptional({ enum: CUSTOMER_GROUPS }) @IsOptional() @IsIn(CUSTOMER_GROUPS)
-  customerGroup?: typeof CUSTOMER_GROUPS[number];
-
-  @ApiPropertyOptional({ enum: ['at_store', 'on_site'], default: 'at_store' }) @IsOptional() @IsIn(['at_store', 'on_site'])
-  serviceMode?: 'at_store' | 'on_site';
-
-  @ApiPropertyOptional({ description: 'Bắt buộc khi sửa tận nơi' }) @IsOptional() @IsString() @Length(8, 300) @Matches(/\S/)
-  visitAddress?: string;
-
-  @ApiPropertyOptional({ type: () => PositionDto, description: 'Chỉ dùng để tính khoảng cách, không lưu lại' })
-  @IsOptional() @ValidateNested() @Type(() => PositionDto)
-  position?: PositionDto;
-
-  @ApiPropertyOptional() @IsOptional() @Matches(SERIAL, SERIAL_MESSAGE)
-  serialNumber?: string;
-
-  @ApiPropertyOptional({ description: 'Giờ mang máy tới, lấy từ GET /providers/:id/slots?durationMinutes=30. Cần đúng một cửa hàng' })
-  @IsOptional() @IsDateString()
-  visitAt?: string;
-}
+export const SERIAL_MESSAGE = { message: 'Số sê-ri hoặc IMEI gồm 5 đến 40 chữ, số' };
 
 export class IntakeDto {
   @ApiProperty() @IsString() @Length(2, 100) @Matches(/\S/)
@@ -89,39 +58,6 @@ export class CounterDecisionDto {
   reason?: string;
 }
 
-export class CreateRepairRequestDto extends RepairChannelDto {
-  @ApiPropertyOptional({ description: 'Lưu vào hồ sơ nếu hồ sơ chưa có số điện thoại' })
-  @IsOptional() @Matches(/^(?:0|\+84)\d{9,10}$/, { message: 'Số điện thoại chưa đúng' })
-  contactPhone?: string;
-
-  @ApiPropertyOptional() @IsOptional() @IsUUID()
-  deviceModelId?: string;
-
-  @ApiProperty() @IsString() @Length(2, 200) @Matches(/\S/)
-  deviceDescription!: string;
-
-  @ApiProperty() @IsString() @Length(3, 2000) @Matches(/\S/)
-  symptoms!: string;
-
-  @ApiProperty() @IsString() @Length(2, 80) @Matches(/\S/)
-  city!: string;
-
-  @ApiPropertyOptional() @IsOptional() @IsUUID()
-  analysisId?: string;
-
-  @ApiPropertyOptional({ type: [String], description: 'Danh sách providerId cụ thể; bỏ trống sẽ gửi tới đơn vị phù hợp cùng thành phố' })
-  @IsOptional() @IsArray() @ArrayMaxSize(10) @IsUUID('4', { each: true })
-  providerIds?: string[];
-}
-
-export class RespondRecipientDto {
-  @ApiProperty() @IsUUID()
-  providerId!: string;
-
-  @ApiProperty({ enum: ['received', 'declined'] }) @IsIn(['received', 'declined'])
-  status!: 'received' | 'declined';
-}
-
 export class QuotationItemDto {
   @ApiProperty({ enum: ['part', 'labor', 'fee'] }) @IsIn(['part', 'labor', 'fee'])
   kind!: 'part' | 'labor' | 'fee';
@@ -137,32 +73,6 @@ export class QuotationItemDto {
 
   @ApiProperty({ default: 1 }) @IsInt() @Min(1) @Max(100)
   quantity!: number;
-}
-
-export class CreateQuotationDto {
-  @ApiProperty() @IsUUID()
-  providerId!: string;
-
-  @ApiPropertyOptional({ enum: ['preliminary', 'official'], default: 'preliminary' })
-  @IsOptional() @IsIn(['preliminary', 'official'])
-  kind?: 'preliminary' | 'official';
-
-  @ApiProperty() @IsString() @Length(2, 1000) @Matches(/\S/)
-  terms!: string;
-
-  @ApiProperty() @IsString() @Length(2, 500) @Matches(/\S/)
-  warrantyTerms!: string;
-
-  @ApiProperty({ minimum: 15, maximum: 1440 }) @IsInt() @Min(15) @Max(1440)
-  durationMinutes!: number;
-
-  @ApiProperty({ description: 'Thời hạn hiệu lực báo giá (ISO 8601)' })
-  @IsDateString()
-  expiresAt!: string;
-
-  @ApiProperty({ type: [QuotationItemDto] })
-  @IsArray() @ArrayMinSize(1) @ArrayMaxSize(30) @ValidateNested({ each: true }) @Type(() => QuotationItemDto)
-  items!: QuotationItemDto[];
 }
 
 export class CreateAppointmentDto {
@@ -204,6 +114,69 @@ export class InspectRepairOrderDto {
   @ApiPropertyOptional({ description: 'Báo giá chính thức sau khi kiểm tra thực tế' })
   @IsOptional() @ValidateNested() @Type(() => OfficialQuotePayloadDto)
   officialQuote?: OfficialQuotePayloadDto;
+}
+
+export const COURIER_PAYMENTS = ['cash', 'online'] as const;
+
+export class PickupPlaceDto {
+  @ApiProperty({ description: 'Một khu vực trong pickup.areas của cửa hàng' }) @IsString() @Length(1, 80)
+  area!: string;
+
+  @ApiProperty({ description: 'Số nhà, đường, phường' }) @IsString() @Length(5, 200) @Matches(/\S/)
+  address!: string;
+}
+
+export class AssignCourierDto {
+  @ApiProperty() @IsUUID()
+  userId!: string;
+}
+
+export class CollectTimeDto {
+  @ApiProperty({ description: 'Lấy từ GET /providers/:id/collect-windows' }) @IsDateString()
+  collectFrom!: string;
+}
+
+export class CollectDeviceDto {
+  @ApiProperty({ description: 'Tình trạng máy và phụ kiện lúc lấy' }) @IsString() @Length(2, 1000) @Matches(/\S/)
+  condition!: string;
+
+  @ApiPropertyOptional() @IsOptional() @Matches(SERIAL, SERIAL_MESSAGE)
+  serialNumber?: string;
+}
+
+export class ReturnModeDto {
+  @ApiProperty({ description: 'true = mang máy trả tận nơi, false = khách tới cửa hàng lấy' }) @IsBoolean()
+  home!: boolean;
+}
+
+export class DeliverDeviceDto {
+  @ApiProperty({ enum: COURIER_PAYMENTS }) @IsIn(COURIER_PAYMENTS)
+  payment!: typeof COURIER_PAYMENTS[number];
+}
+
+export class CollectWindowsQueryDto {
+  @ApiProperty({ example: '2027-01-05' }) @Matches(/^\d{4}-\d{2}-\d{2}$/)
+  date!: string;
+}
+
+export const CALL_ANSWERS = ['agreed', 'declined', 'unreached'] as const;
+
+/** What the shop found, what it told the customer on the phone, and what the customer answered (BR-093). */
+export class PriceCallDto extends InspectRepairOrderDto {
+  @ApiProperty({ enum: CALL_ANSWERS }) @IsIn(CALL_ANSWERS)
+  answer!: typeof CALL_ANSWERS[number];
+
+  @ApiPropertyOptional({ description: 'Giờ hẹn khách tới lấy máy; bắt buộc khi máy ở cửa hàng và khách còn sửa' })
+  @IsOptional() @IsDateString()
+  pickupAt?: string;
+
+  @ApiPropertyOptional({ description: 'Lúc đã nói chuyện với khách; bắt buộc trừ khi chưa gọi được (BR-102)' })
+  @IsOptional() @IsDateString()
+  calledAt?: string;
+
+  @ApiPropertyOptional({ description: 'Đơn lấy máy tận nơi: mang máy trả tận nơi hay khách tới lấy' })
+  @IsOptional() @IsBoolean()
+  returnHome?: boolean;
 }
 
 export class ApproveOfficialDto {

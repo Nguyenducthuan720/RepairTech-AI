@@ -15,7 +15,7 @@ export function ElectronicWarrantyCard({ warranties, busy, onSubmitClaim }: {
   if (!warranties.length) return <section className="shop-sheet text-center py-12">
     <ShieldCheck size={46} className="mx-auto text-primary mb-4"/>
     <h2 className="shop-heading">Chưa có phiếu bảo hành</h2>
-    <p className="text-on-surface-variant mt-3">Phiếu được cấp tự động khi hàng giao thành công hoặc khi bạn nghiệm thu máy.</p>
+    <p className="text-on-surface-variant mt-3">Phiếu được cấp tự động khi hàng giao thành công hoặc khi bạn nhận máy đã sửa.</p>
   </section>
   return <>{warranties.map(w => {
     const open = w.requests.some(r => ['pending', 'accepted', 'ready'].includes(r.status))

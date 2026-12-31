@@ -130,6 +130,8 @@ export function OrderTrackingPage({ shop, onNavigate, initialTab, initialOrderId
     ...repairs.map(repair => ({ repair, request: requests.find(r => r.id === repair.requestId), entry: repair })),
     ...requests.filter(r => !repairs.some(o => o.requestId === r.id)).map(request => ({ repair: undefined, request, entry: request })),
   ].sort((a,b) => Date.parse(b.entry.createdAt) - Date.parse(a.entry.createdAt))
+  // A notice about one repair brings it to the top.
+  if (initialOrderId) history.sort((a,b) => Number(b.entry.id === initialOrderId) - Number(a.entry.id === initialOrderId))
   const counts = { orders: orders.length, repairs: history.length, warranties: warranties.length }
   const term = query.trim().toLowerCase().replace(/^#/, '')
   const filtered = orders.filter(o => (!status || status === o.status) &&

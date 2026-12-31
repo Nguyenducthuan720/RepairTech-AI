@@ -106,14 +106,12 @@ export class DailyMailService implements OnApplicationBootstrap, OnModuleInit, O
     const tomorrow = new Date(today.getTime() + DAY);
     const shops = await tx.$queryRaw<{
       name: string; is_service: boolean; pending: number; codes: string[] | null; packing: number; returns: number;
-      requests: number; visits: number; claims: number;
+      slips: number; visits: number; claims: number;
     }[]>`
       SELECT p.name, p.is_service, w.pending, w.codes,
         (SELECT count(*)::int FROM orders o WHERE o.provider_id=p.id AND o.status IN ('confirmed','processing')) AS packing,
         (SELECT count(*)::int FROM orders o WHERE o.provider_id=p.id AND o.status='return_requested') AS returns,
-        (SELECT count(*)::int FROM repair_requests r WHERE p.id=ANY(r.recipient_ids) AND NOT p.id=ANY(r.declined_ids)
-          AND r.status IN ('requested','quoted')
-          AND NOT EXISTS (SELECT FROM quotations q WHERE q.request_id=r.id AND q.provider_id=p.id)) AS requests,
+        (SELECT count(*)::int FROM repair_requests r WHERE p.id=ANY(r.recipient_ids) AND r.awaiting_callback AND r.status='requested') AS slips,
         (SELECT count(*)::int FROM repair_orders s WHERE s.provider_id=p.id AND s.visit_status='scheduled'
           AND s.start_at>=${today} AND s.start_at<${tomorrow}) AS visits,
         (SELECT count(*)::int FROM claims c JOIN warranties g ON g.id=c.warranty_id
@@ -133,7 +131,7 @@ export class DailyMailService implements OnApplicationBootstrap, OnModuleInit, O
         { label: 'đơn cần chuẩn bị và giao', count: s.packing },
         { label: 'yêu cầu trả hàng', count: s.returns },
         ...(s.is_service ? [
-          { label: 'yêu cầu sửa chữa chưa báo giá', count: s.requests },
+          { label: 'phiếu chờ gọi lại', count: s.slips },
           { label: 'lịch hẹn sửa hôm nay', count: s.visits },
         ] : []),
         { label: 'yêu cầu bảo hành đang xử lý', count: s.claims },

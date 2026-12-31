@@ -65,7 +65,7 @@ export const HELP: Record<Exclude<HelpTopic, 'status'>, HelpAnswer> = {
   },
   payment: {
     summary: 'Có hai cách thanh toán:\n1. Trả tiền mặt khi nhận hàng (COD).\n2. Trực tuyến qua VNPAY, hiện chạy ở chế độ thử nghiệm nên không trừ tiền thật.\n'
-      + 'Tiền sửa máy trả sau khi bạn nghiệm thu, tại cửa hàng hoặc qua VNPAY. Hệ thống chưa hỗ trợ trả góp.',
+      + 'Tiền sửa máy trả khi bạn nhận máy, bằng tiền mặt hoặc qua VNPAY. Hệ thống chưa hỗ trợ trả góp.',
     actions: [page('Mở giỏ hàng', 'cart')],
   },
   shipping: {
@@ -85,14 +85,14 @@ export const HELP: Record<Exclude<HelpTopic, 'status'>, HelpAnswer> = {
     actions: [page('Mở đơn hàng', 'tracking', 'orders')],
   },
   warranty: {
-    summary: 'Phiếu bảo hành điện tử được cấp tự động khi linh kiện giao thành công, hoặc khi đơn sửa hoàn tất. Thời hạn linh kiện ghi ở trang sản phẩm, thời hạn sửa chữa ghi trong báo giá.\n'
+    summary: 'Phiếu bảo hành điện tử được cấp tự động khi linh kiện giao thành công, hoặc khi đơn sửa hoàn tất. Thời hạn linh kiện ghi ở trang sản phẩm, thời hạn sửa chữa ghi trong báo giá. Vệ sinh, bảo dưỡng máy không kèm bảo hành.\n'
       + 'Để tra cứu, chỉ cần nhập số điện thoại đã dùng khi mua hoặc sửa, hoặc số sê-ri, IMEI.\nĐể yêu cầu bảo hành, đăng nhập, mở phiếu và mô tả sự cố. Cửa hàng sẽ hẹn ngày trả.',
     actions: [page('Tra cứu bằng số điện thoại', 'lookup'), page('Phiếu của tôi', 'tracking', 'warranties')],
   },
   repair: {
-    summary: 'Sửa máy gồm 6 bước:\n1. Đặt lịch: chọn giờ mang máy tới và nhận mã hẹn. Sửa tận nơi thì cửa hàng xác nhận rồi mới hẹn giờ. Không đặt trước vẫn mang máy tới được.\n2. Kiểm tra: mang máy tới cửa hàng, hoặc kỹ thuật viên tới tận nơi trong 20 km ở TP.HCM, Đà Nẵng, Hà Nội.\n'
-      + '3. Duyệt giá: bạn xem báo giá chính thức. Không sửa thì được miễn phí kiểm tra.\n4. Sửa chữa: có phát sinh thì phải được bạn duyệt.\n'
-      + '5. Chạy thử: kỹ thuật viên ghi kết quả.\n6. Trả máy: bạn nghiệm thu, thanh toán và nhận phiếu bảo hành.\nHãy sao lưu dữ liệu trước khi mang máy tới.',
+    summary: 'Sửa máy gồm 5 bước:\n1. Đặt lịch: chọn cửa hàng, giờ và nhận mã hẹn. Không đặt trước vẫn mang máy tới được.\n2. Nhận máy: bạn mang máy tới, hoặc nhờ cửa hàng tới lấy ở khu vực có phục vụ (có phí mỗi lượt, báo trước khi đặt). Máy luôn được sửa tại cửa hàng.\n'
+      + '3. Kiểm tra, báo giá: cửa hàng gọi báo lỗi, giá và giờ trả máy, bạn đồng ý mới sửa. Không sửa thì được miễn phí kiểm tra.\n4. Sửa chữa: có phát sinh thì phải được bạn duyệt. Sửa xong, kỹ thuật viên chạy thử và ghi kết quả.\n'
+      + '5. Trả máy: bạn kiểm tra, thanh toán, nhận máy và phiếu bảo hành (vệ sinh máy không kèm bảo hành).\nHãy sao lưu dữ liệu trước khi giao máy.',
     actions: [TASK_ACTIONS.book, page('Đặt lịch sửa', 'repair'), page('Lịch sửa của tôi', 'tracking', 'repairs')],
   },
 };

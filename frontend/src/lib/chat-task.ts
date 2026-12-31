@@ -8,20 +8,23 @@ export type OrderData = {
   addressId?: string; newAddress?: boolean; recipient?: string; phone?: string; address?: string; method?: PaymentMethod
 }
 export type BookData = {
-  modelId?: string; device?: string; symptoms?: string; mode?: 'at_store' | 'on_site'; visitAddress?: string
+  /** Set when the booking starts from an AI answer; the shop then reads what the customer told the assistant. */
+  analysisId?: string
+  modelId?: string; device?: string; symptoms?: string
   city?: string; phone?: string
-  /** What the summary shows. `visitAt` is a real free hour; `wish` means the shop answers with a price first (BR-086). */
-  time?: string; visitAt?: string; providerId?: string; wish?: boolean
+  /** `visitAt` is a real free hour at `providerId`; `time` is how the summary shows it (BR-094). */
+  time?: string; visitAt?: string; providerId?: string
+  /** Whether the customer brings the device or the shop fetches it, and then where (BR-103). Never sent to the assistant. */
+  way?: 'bring' | 'pickup'; area?: string; pickupAt?: string
 }
 export type Step = 'product' | 'quantity' | 'login' | 'place' | 'recipient' | 'phone' | 'address' | 'method'
-  | 'device' | 'symptoms' | 'mode' | 'visitAddress' | 'city' | 'time' | 'confirm'
+  | 'device' | 'symptoms' | 'city' | 'way' | 'area' | 'pickupAt' | 'time' | 'confirm'
 export type Choice = { label: string; detail?: string; value: unknown }
 export type Task = { choices: Choice[]; step: Step; preview?: OrderPreview; key?: string }
   & ({ kind: 'order'; data: OrderData } | { kind: 'book'; data: BookData })
 export type Row = { label: string; value: string; step: Step }
 
 export const TITLE: Record<TaskKind, string> = { order: 'Đang đặt hàng', book: 'Đang đặt lịch sửa' }
-export const UNSURE_TIME = 'Càng sớm càng tốt'
 export const fold = (text: string) => text.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '').replace(/đ/g, 'd').replace(/\s+/g, ' ').trim()
 
 /** The first thing still missing. Correcting a line on the summary clears it, so the same rule asks for it again. */
@@ -29,8 +32,8 @@ export function nextStep(kind: TaskKind, data: OrderData & BookData, signedIn: b
   if (kind === 'order') return !data.product ? 'product' : !data.quantity ? 'quantity' : !signedIn ? 'login'
     : !data.addressId && !data.newAddress ? 'place' : !data.recipient ? 'recipient' : !data.phone ? 'phone'
     : !data.address ? 'address' : !data.method ? 'method' : 'confirm'
-  return !data.device ? 'device' : !data.symptoms ? 'symptoms' : !data.mode ? 'mode'
-    : data.mode === 'on_site' && !data.visitAddress ? 'visitAddress' : !data.city ? 'city' : !data.time || data.mode === 'at_store' && !data.visitAt && !data.wish ? 'time'
+  return !data.device ? 'device' : !data.symptoms ? 'symptoms' : !data.city ? 'city' : !data.way ? 'way'
+    : data.way === 'pickup' && !data.area ? 'area' : data.way === 'pickup' && !data.pickupAt ? 'pickupAt' : !data.visitAt ? 'time'
     : !signedIn ? 'login' : !data.phone ? 'phone' : 'confirm'
 }
 
@@ -55,15 +58,13 @@ export function readAnswer(step: Step, raw: string, data: OrderData): { patch: P
     }
     case 'recipient': return between(text, 2, 100, 'Hãy nhập tên người nhận, từ 2 ký tự.') ?? { patch: { recipient: text } }
     case 'address': return between(text, 8, 300, 'Hãy nhập đủ số nhà, đường, phường và tỉnh thành.') ?? { patch: { address: text } }
-    case 'visitAddress': return between(text, 8, 300, 'Hãy nhập đủ số nhà, đường, phường.') ?? { patch: { visitAddress: text } }
     case 'method': return /vnpay|online|truc tuyen|chuyen khoan|the\b/.test(plain) ? { patch: { method: 'vnpay_sandbox' } }
       : /cod|tien mat|nhan hang|khi nhan/.test(plain) ? { patch: { method: 'cod' } } : { error: 'Hãy chọn một trong hai cách thanh toán.' }
     case 'device': return between(text, 2, 200, 'Hãy ghi tên máy, từ 2 ký tự.') ?? { patch: { device: text } }
     case 'symptoms': return between(text, 3, 1200, 'Hãy tả lỗi rõ hơn một chút.') ?? { patch: { symptoms: text } }
-    case 'mode': return /tan noi|tan nha|tai nha|den nha|toi nha/.test(plain) ? { patch: { mode: 'on_site' } }
-      : /cua hang|mang|quay|shop|tiem/.test(plain) ? { patch: { mode: 'at_store' } } : { error: 'Hãy chọn mang máy tới hoặc sửa tận nơi.' }
+    case 'pickupAt': return between(text, 5, 200, 'Hãy ghi số nhà, đường và phường.') ?? { patch: { pickupAt: text } }
     case 'city': return between(text, 2, 80, 'Hãy nhập tỉnh hoặc thành phố.') ?? { patch: { city: text } }
-    case 'time': return between(text, 2, 100, 'Hãy ghi ngắn gọn, ví dụ: sáng thứ Bảy.') ?? { patch: { time: text, wish: true, visitAt: undefined, providerId: undefined } }
+    case 'time': return { error: 'Hãy bấm một giờ còn trống ở trên. Muốn ngày khác thì chọn trong trang Đặt lịch sửa.' }
     default: return { error: 'Hãy dùng các nút bên trên.' }
   }
 }

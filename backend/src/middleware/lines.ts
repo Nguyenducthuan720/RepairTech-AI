@@ -13,6 +13,8 @@ export interface Line {
   change_id?: string | null;
   /** Order line of a part bought together with the visit, charged there and not again here. */
   purchased_item_id?: string | null;
+  /** The shop fetched the device or brings it back. Worked out by `withTrips`, never typed. */
+  trip?: 'collect' | 'return';
 }
 
 export const linesOf = (items: Prisma.JsonValue) => items as unknown as Line[];

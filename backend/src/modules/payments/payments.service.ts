@@ -4,7 +4,7 @@ import {
 import { linesTotal } from '../../middleware/lines';
 import { PrismaService } from '../../prisma/prisma.module';
 import { asMoney, mapDbError, withActor } from '../../middleware/transaction.helper';
-import { confirmHeld, lockSubject, settleableOrders, settled } from '../commerce/settlement';
+import { confirmHeld, lockSubject, settleableOrders, settled, recordCash } from '../commerce/settlement';
 import { digest } from '../commerce/cart.service';
 import { NotificationsService } from '../notifications/notifications.module';
 import { issueRepairWarranty } from '../repair/repair.service';
@@ -85,6 +85,7 @@ export class PaymentsService {
 
       const scope = input.checkoutGroupId ? { checkout_group_id: input.checkoutGroupId } : { repair_order_id: input.repairOrderId };
       const current = await tx.payments.findFirst({ where: { ...scope, status: { in: [...settled, 'pending', 'unpaid'] } } });
+      if (current?.taken_at) throw new ConflictException('Bạn đã trả tiền mặt cho nhân viên. Cửa hàng đang xác nhận.');
       if (current && settled.includes(current.status)) throw new ConflictException('Giao dịch này đã được thanh toán');
       const reuse = current && current.method === input.method && current.amount === amount;
       if (current && !reuse) {
@@ -315,6 +316,8 @@ export class PaymentsService {
           where: { user_id: actorId, active: true, provider_id: [...providers][0] },
         });
         if (!member) throw new ForbiddenException('Chỉ quản trị viên có thể đối soát đơn nhiều cửa hàng');
+        // Whoever took the cash at the door cannot also confirm it (BR-107).
+        if (payment.taken_by && !['owner', 'manager'].includes(member.member_role)) throw new ForbiddenException('Chủ hoặc quản lý xác nhận tiền nhân viên đã thu');
       }
       if (payment.status === 'paid') return { id: payment.id, status: 'paid' };
       if (payment.status !== 'unpaid' ||
@@ -323,14 +326,7 @@ export class PaymentsService {
         throw new ConflictException('Chưa đủ điều kiện xác nhận thu tiền');
       }
 
-      await tx.payment_transactions.create({
-        data: {
-          payment_id: payment.id, gateway: payment.method,
-          provider_transaction_id: reference?.trim() || `${payment.method}-${payment.id}`,
-          status: 'succeeded', amount: payment.amount,
-        },
-      });
-      await tx.payments.update({ where: { id: payment.id }, data: { status: 'paid' } });
+      await recordCash(tx, payment, reference);
       if (payment.repair_orders && payment.repair_orders.status === 'awaiting_settlement') {
         await tx.repair_orders.update({ where: { id: payment.repair_orders.id }, data: { status: 'completed' } });
         await issueRepairWarranty(tx, payment.repair_orders.id, payment.repair_orders.customer_id);

@@ -41,10 +41,10 @@ describe('Sign-in limits and one-time codes', () => {
     }
   }, 30000);
 
-  it('limits reset requests and returns codes only in demo mode', async () => {
+  it('limits reset requests and never returns a code', async () => {
     const user = await account();
     const forgot = () => api().post('/api/v1/auth/forgot-password').send({ email: user.email });
-    expect((await forgot().expect(200)).body.devResetToken).toBeTruthy();
+    expect((await forgot().expect(200)).body).toEqual({ sent: true });
     const mode = process.env.DEV_AUTO_ACTIVATE;
     process.env.DEV_AUTO_ACTIVATE = 'false';
     try {

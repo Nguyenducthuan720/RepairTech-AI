@@ -1,5 +1,6 @@
 import { assertBookableSlot, holdUntil, nextOpening, openMinutesBetween, shopHours } from '../src/modules/repair/booking-window';
 import { warrantyPeriod } from '../src/modules/repair/repair.service';
+import { careOnly } from '../src/modules/repair/care';
 
 describe('Booking window (no database)', () => {
   const now = new Date('2026-12-25T03:00:00Z');
@@ -81,5 +82,23 @@ describe('Repair warranty period', () => {
     ['Bảo hành linh kiện 36 tháng; bảo hành lắp đặt 3 tháng.', true, { unit: 'month', count: 3 }],
   ])('reads "%s"', (terms, installOnly, expected) => {
     expect(warrantyPeriod(terms, installOnly)).toEqual(expected);
+  });
+});
+
+describe('Cleaning without a warranty (BR-100)', () => {
+  const labor = (description: string, kind = 'labor') => ({ kind, description, product_id: null });
+  it.each([
+    [['Vệ sinh máy'], true], [['ve sinh laptop'], true], [['Tháo lắp, vệ sinh quạt'], true],
+    [['Bảo dưỡng định kỳ', 'Thay keo tản nhiệt'], true], [['Tra keo tản nhiệt'], true],
+    [['Vệ sinh máy', 'Thay quạt'], false], [['Vệ sinh và thay quạt tản nhiệt'], false], [['Nâng cấp RAM & vệ sinh tản nhiệt'], false],
+    [['Vệ sinh máy, cài lại Windows'], false], [['Lắp SSD và vệ sinh'], false], [['Sửa chữa'], false], [[], false],
+  ])('reads %j as %s', (descriptions, expected) => {
+    expect(careOnly((descriptions as string[]).map(d => labor(d)))).toBe(expected);
+  });
+
+  it('ignores the inspection fee, and covers a part sold with the cleaning', () => {
+    expect(careOnly([labor('Phí kiểm tra', 'fee')])).toBe(false);
+    expect(careOnly([labor('Phí kiểm tra', 'fee'), labor('Vệ sinh máy')])).toBe(true);
+    expect(careOnly([{ kind: 'part', description: 'Keo tản nhiệt', product_id: 'x' }])).toBe(false);
   });
 });

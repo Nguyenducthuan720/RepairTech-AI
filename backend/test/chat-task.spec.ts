@@ -20,7 +20,7 @@ describe('parseTask (BR-084)', () => {
 
   it('keeps what the customer already said', () => {
     expect(parseTask('Đặt lịch giúp tôi, laptop không lên nguồn, tận nơi ở Hà Nội ngày mai')).toEqual({ kind: 'book', prefill: {
-      symptoms: 'laptop không lên nguồn, tận nơi ở Hà Nội ngày mai', mode: 'on_site', city: 'Hà Nội', time: 'Ngày mai' } });
+      symptoms: 'laptop không lên nguồn, tận nơi ở Hà Nội ngày mai', city: 'Hà Nội' } });
     expect(parseTask('mua giúp tôi SSD 1TB dưới 2 triệu')).toMatchObject({ shopping: { category: 'SSD', capacityGB: 1000, max: 1_999_999, terms: [] } });
     expect(parseTask('lười quá mua hộ ram 16gb đi nhé')).toMatchObject({ shopping: { category: 'RAM', capacityGB: 16, terms: [] } });
   });

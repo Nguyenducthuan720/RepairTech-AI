@@ -47,12 +47,41 @@ describe('Customer email (BR-085)', () => {
     expect(box[0].text + box[0].html).not.toMatch(/Khách Bí Mật|0900000009|900\.000/);
   });
 
-  it('names the request when the notice points at a quote', async () => {
-    const quote = await db.quotations.findFirstOrThrow({ where: { kind: 'preliminary' } });
+  it('names the repair when the notice points at extra work', async () => {
+    const order = await db.repair_orders.findFirstOrThrow({ select: { id: true, request_id: true, provider_id: true } });
+    const work = await db.quotations.findFirst({ where: { kind: 'change' } }) ?? await db.quotations.create({ data: {
+      request_id: order.request_id, repair_order_id: order.id, provider_id: order.provider_id, version: 99, kind: 'change', status: 'sent',
+      items: [], terms: 'Thử', warranty_terms: '3 tháng', duration_minutes: 30, expires_at: new Date(Date.now() + 86_400_000) } });
     const id = await user();
-    await tell(id, 'quotation_received', quote.id);
+    await tell(id, 'change_request_created', work.id);
     await mail.sendTo(id);
-    expect(box[0].text).toContain('#' + quote.request_id.slice(0, 8).toUpperCase());
+    expect(box[0].text).toContain('#' + work.repair_order_id!.slice(0, 8).toUpperCase());
+  });
+
+  it('confirms an order, naming the parts but no amounts (BR-096)', async () => {
+    const order = await db.orders.findFirstOrThrow({ where: { order_items: { some: {} } }, include: { order_items: true } });
+    const id = order.customer_id, code = '#' + order.id.slice(0, 8).toUpperCase(), part = order.order_items[0].product_name;
+    await db.notifications.updateMany({ where: { user_id: id, emailed_at: null }, data: { emailed_at: new Date() } });
+    await tell(id, 'order_created', order.id);
+    expect(await mail.sendTo(id)).toBe(true);
+    expect(box[0].subject).toContain('Đặt hàng thành công');
+    expect(box[0].text).toContain(code);
+    expect(box[0].text).toContain(part);
+    expect(box[0].text).not.toMatch(/900\.000|₫/);
+    // An order of someone else is never described.
+    const stranger = await user();
+    await tell(stranger, 'order_created', order.id);
+    await mail.sendTo(stranger);
+    expect(box[1].text).not.toContain(part);
+  });
+
+  it.each([['cancelled', 'đã hủy'], ['confirmed', 'đã được cửa hàng xác nhận'], ['processing', null]])('reports a step to %s only when it matters', async (status, words) => {
+    const order = await db.orders.findFirstOrThrow({ where: { status, order_items: { some: {} } } });
+    await db.notifications.updateMany({ where: { user_id: order.customer_id, emailed_at: null }, data: { emailed_at: new Date() } });
+    await tell(order.customer_id, 'order_status', order.id);
+    expect(await mail.sendTo(order.customer_id)).toBe(Boolean(words));
+    if (words) expect(box[0].text).toContain(words);
+    expect(await db.notifications.count({ where: { user_id: order.customer_id, kind: 'order_status', emailed_at: null } })).toBe(0);
   });
 
   it('puts simultaneous news in one email, also when two processes try together', async () => {
@@ -68,7 +97,7 @@ describe('Customer email (BR-085)', () => {
     const [good, walkIn, unverified, old, other, done] = await Promise.all([user(), user({ is_walk_in: true }), user({ email_verified_at: null }), user(), user(), user()]);
     await Promise.all([good, walkIn, unverified].map(id => tell(id, 'order_completed')));
     await tell(old, 'order_completed', undefined, { created_at: new Date(Date.now() - 25 * 3600_000) });
-    await tell(other, 'order_status');
+    await tell(other, 'payment_succeeded');
     await tell(done, 'order_completed', undefined, { emailed_at: new Date() });
     // The shared test database may hold many waiting customers from other suites.
     await db.notifications.updateMany({ where: { user_id: { notIn: [good, walkIn, unverified, old, other, done] }, emailed_at: null }, data: { emailed_at: new Date() } });

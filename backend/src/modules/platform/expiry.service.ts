@@ -6,7 +6,9 @@ import { cancelPending } from '../commerce/orders.service';
 import { completeDelivery } from '../commerce/seller-orders.service';
 import { NotificationsService } from '../notifications/notifications.module';
 import { closingAfter, nextOpening, openMinutesBetween, shopHours, vietnamTime } from '../repair/booking-window';
+import { ANSWER_DAYS, declineRepair, dueAnswers } from '../repair/answers';
 import { LATE_MINUTES, markMissed } from '../repair/visit';
+import { money, windowText, WINDOW_MINUTES } from '../repair/trips';
 import { InventoryGateway } from './inventory.gateway';
 
 // Opening minutes an order may wait before the shop is reminded, then before others are told (BR-063).
@@ -60,6 +62,7 @@ export class ExpiryService implements OnModuleInit, OnModuleDestroy {
     await this.remindShops();
     await this.remindWarranties();
     await this.followVisits();
+    await this.followAnswers();
     return result;
   }
 
@@ -107,20 +110,23 @@ export class ExpiryService implements OnModuleInit, OnModuleDestroy {
   async followVisits(now = new Date()) {
     const visits = await this.db.$queryRaw<{
       id: string; provider_id: string; technician_user_id: string; start_at: Date; device: string; shop: string; place: string
-      opening_hours: unknown; on_site: boolean; bundle: boolean; reminded: boolean; late: boolean;
+      opening_hours: unknown; on_site: boolean; pickup: boolean; bundle: boolean; reminded: boolean; late: boolean;
     }[]>`
       SELECT v.*, p.name AS shop, p.address_line || ', ' || p.city AS place, p.opening_hours FROM (
-        SELECT o.id, o.provider_id, o.technician_user_id, o.start_at, r.device_description AS device, r.service_mode='on_site' AS on_site,
+        SELECT o.id, o.provider_id, o.technician_user_id, coalesce(o.collect_from, o.start_at) AS start_at, r.device_description AS device,
+          r.service_mode='on_site' AS on_site, o.collect_from IS NOT NULL AS pickup,
           EXISTS (SELECT FROM orders b WHERE b.repair_order_id=o.id) AS bundle,
-          EXISTS (SELECT FROM notifications n WHERE n.resource_id=o.id AND n.kind='visit_reminder') AS reminded,
-          EXISTS (SELECT FROM notifications n WHERE n.resource_id=o.id AND n.kind='visit_late') AS late,
+          EXISTS (SELECT FROM notifications n WHERE n.resource_id=o.id AND n.kind IN ('visit_reminder','pickup_reminder')
+            AND (o.collect_from IS NULL OR n.created_at > o.collect_from-interval '25 hours')) AS reminded,
+          EXISTS (SELECT FROM notifications n WHERE n.resource_id=o.id AND n.kind='visit_late' AND (o.collect_from IS NULL OR n.created_at > o.collect_from)) AS late,
           -- A day ahead. A visit booked for the next hours is still remembered, or gets two hours' notice.
-          o.start_at - CASE WHEN o.start_at-o.created_at > interval '26 hours' THEN interval '24 hours'
+          coalesce(o.collect_from, o.start_at) - CASE WHEN o.start_at-o.created_at > interval '26 hours' THEN interval '24 hours'
             WHEN o.start_at-o.created_at > interval '4 hours' THEN interval '2 hours' END AS remind_at
         FROM repair_orders o JOIN repair_requests r ON r.id=o.request_id WHERE o.visit_status='scheduled') v
       JOIN providers p ON p.id=v.provider_id
       WHERE (v.start_at > ${now} AND v.remind_at <= ${now} AND NOT v.reminded)
-        OR (v.start_at <= ${now}::timestamptz - make_interval(mins => ${LATE_MINUTES}::int) AND (NOT v.late OR NOT (v.on_site OR v.bundle)))
+        OR (v.start_at <= ${now}::timestamptz - make_interval(mins => ${LATE_MINUTES}::int + CASE WHEN v.pickup THEN ${WINDOW_MINUTES}::int ELSE 0 END)
+          AND (NOT v.late OR NOT (v.on_site OR v.bundle OR v.pickup)))
       ORDER BY v.start_at DESC LIMIT 200`;
     for (const visit of visits) {
       await this.db.$transaction(async tx => {
@@ -129,6 +135,13 @@ export class ExpiryService implements OnModuleInit, OnModuleDestroy {
         if (visit_status !== 'scheduled') return;
         const at = vietnamTime(visit.start_at);
         const name = '#' + visit.id.slice(0, 8).toUpperCase();
+        if (visit.pickup) {
+          if (visit.start_at > now) await this.notifications.notify(customer_id, 'pickup_reminder',
+            `Nhắc lịch: ${visit.shop} tới lấy ${visit.device} từ ${windowText(visit.start_at)}. Mã hẹn ${name}. Bận thì đổi hoặc hủy lịch, không mất phí.`, visit.id, tx);
+          else await this.notifications.notifyShop(visit.provider_id, 'visit_late',
+            `Quá khung giờ mà chưa lấy máy đơn ${name}: ${visit.device}. Hãy gọi khách và hẹn lại.`, visit.id, tx);
+          return;
+        }
         if (visit.start_at > now) {
           await this.notifications.notify(customer_id, 'visit_reminder', visit.on_site
             ? `Kỹ thuật viên của ${visit.shop} sẽ tới lúc ${at} để sửa ${visit.device}.`
@@ -144,6 +157,45 @@ export class ExpiryService implements OnModuleInit, OnModuleDestroy {
           await this.notifications.notifyShop(visit.provider_id, 'visit_late',
             `Lịch ${name} lúc ${at} đã quá giờ mà chưa nhận máy: ${visit.device}. Hãy gọi khách, hoặc bấm nhận máy nếu khách đã tới.`,
             visit.id, tx, { technicianId: visit.technician_user_id });
+        }
+      });
+    }
+  }
+
+  /** A price nobody answers: remind the customer, have the shop call, then stop. Silence is never a yes (BR-092). */
+  async followAnswers(now = new Date()) {
+    for (const due of await dueAnswers(this.db, now)) {
+      await this.db.$transaction(async tx => {
+        await lockSubject(tx, null, due.id);
+        const order = await tx.repair_orders.findUniqueOrThrow({ where: { id: due.id } });
+        if (order.status !== due.status) return;
+        const name = '#' + due.id.slice(0, 8).toUpperCase();
+        const extra = due.status === 'awaiting_additional_approval';
+        const what = extra ? 'phần phát sinh' : 'giá sửa';
+        const crew = { technicianId: due.technician_user_id };
+        if (due.next === 'remind') {
+          await this.notifications.notify(due.customer_id, 'approval_reminder',
+            `${due.shop} đang chờ bạn trả lời ${what} của ${due.device} (${name}). Chưa có câu trả lời thì cửa hàng chưa làm. Bạn mở Đơn hàng để đồng ý hoặc từ chối.`, due.id, tx);
+        } else if (due.next === 'call') {
+          await this.notifications.notifyShop(due.provider_id, 'approval_call',
+            `Khách chưa trả lời ${what} đơn ${name} sau 2 ngày. Hãy gọi khách, rồi ghi câu trả lời ở mục Sửa chữa.`, due.id, tx, crew);
+        } else if (extra) {
+          await tx.quotations.updateMany({ where: { repair_order_id: due.id, kind: 'change', status: 'sent' }, data: { status: 'rejected' } });
+          await tx.repair_orders.update({ where: { id: due.id }, data: { status: 'repairing' } });
+          await this.notifications.notifyShop(due.provider_id, 'change_lapsed',
+            `Khách không trả lời phần phát sinh đơn ${name} sau ${ANSWER_DAYS} ngày. Sửa tiếp theo giá cũ, không thu thêm.`, due.id, tx, crew);
+          await this.notifications.notify(due.customer_id, 'change_lapsed',
+            `Bạn chưa trả lời phần phát sinh đơn ${name} nên cửa hàng sửa tiếp theo giá đã duyệt, không thu thêm.`, due.id, tx);
+        } else {
+          const trip = order.trip_fee !== null;
+          // Nobody answers, so nobody can be asked to stay at home for the device.
+          if (trip) await tx.repair_orders.update({ where: { id: due.id }, data: { return_home: false } });
+          const { total } = await declineRepair(tx, order);
+          const pay = trip ? `Chỉ thu phí đi lại ${money(total)}.` : total ? 'Chỉ thu phần khách đã duyệt trước đó.' : 'Không thu phí kiểm tra.';
+          await this.notifications.notifyShop(due.provider_id, 'approval_closed',
+            `Khách không trả lời giá sửa đơn ${name} sau ${ANSWER_DAYS} ngày nên đơn đã dừng.${due.on_site ? '' : ' Hãy giữ máy cẩn thận và trả khi khách tới.'} ${pay}`, due.id, tx, crew);
+          await this.notifications.notify(due.customer_id, 'approval_closed',
+            `Bạn chưa trả lời giá sửa đơn ${name} nên cửa hàng không sửa.${due.on_site ? '' : ` Mời bạn tới ${due.shop} nhận lại máy.`} ${trip ? `Bạn không mất phí kiểm tra, chỉ trả phí tới lấy máy ${money(total)}. Muốn mang trả tận nơi thì gọi cửa hàng.` : total ? 'Bạn chỉ trả phần đã duyệt trước đó.' : 'Bạn không mất phí kiểm tra.'}`, due.id, tx);
         }
       });
     }

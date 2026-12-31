@@ -2,7 +2,9 @@ import { ReceiptButton } from '@/components/repair/DeviceReceipt'
 import { Check, ChevronDown, MapPin, Store, Wallet, Wrench } from 'lucide-react'
 import { money, paymentsApi, type Dispute, type Order, type PaymentMethod } from '@/lib/shop-api'
 import type { RepairOrderSummary, RepairRequestSummary, WarrantyItem } from '@/types/domain'
-import { REPAIR_FLOW, faultText } from '@/lib/repair-flow'
+import { windowOf } from '@/lib/visit-hours'
+import { feeText } from '@/components/repair/PickupChoice'
+import { REPAIR_FLOW, faultText, stepOf } from '@/lib/repair-flow'
 import { showDay } from '@/lib/warranty'
 import { Button } from '@/components/ui/button'
 import { PartImage } from '@/components/ui/PartImage'
@@ -19,12 +21,15 @@ export const orderLabels: Record<string, string> = {
 }
 export const repairLabels: Record<string,string> = {
   requested: 'Chờ tiếp nhận', open: 'Đã tiếp nhận', quoted: 'Đã có báo giá',
-  scheduled: 'Đã xếp lịch', inspecting: 'Đang kiểm tra', awaiting_approval: 'Chờ bạn duyệt báo giá',
+  scheduled: 'Đã xếp lịch', collected: 'Đang mang máy về cửa hàng', inspecting: 'Đang kiểm tra', awaiting_approval: 'Chờ bạn trả lời giá',
   awaiting_additional_approval: 'Chờ bạn duyệt phát sinh',
-  repairing: 'Đang sửa chữa', testing: 'Đang kiểm tra hoàn thiện', awaiting_acceptance: 'Chờ nghiệm thu',
+  repairing: 'Đang sửa chữa', testing: 'Đang kiểm tra hoàn thiện', awaiting_acceptance: 'Đã sửa xong, chờ bạn nhận',
   awaiting_settlement: 'Chờ thanh toán', completed: 'Hoàn tất', cancelled: 'Đã hủy',
   submitted: 'Đã gửi yêu cầu', accepted: 'Đã tiếp nhận', rejected: 'Đã từ chối', closed: 'Đã đóng',
 }
+/** A fetched device goes back to the customer whether it was repaired or not. */
+const repairLabel = (r?: RepairOrderSummary) => r?.status === 'awaiting_acceptance' && r.trip
+  ? r.testResult ? r.trip.returnHome ? 'Sửa xong, chờ mang trả' : undefined : 'Chờ trả lại máy' : undefined
 const paymentLabels: Record<string,string> = {
   unpaid: 'Chưa thu tiền', failed: 'Thanh toán không thành công', expired: 'Hết hạn thanh toán',
   paid: 'Đã thanh toán', pending: 'Chờ thanh toán', refund_pending: 'Đang hoàn tiền', refunded: 'Đã hoàn tiền',
@@ -171,14 +176,20 @@ export function RepairTimeline({ repair, request, latest = true, warranty, hasPh
           {repair ? 'Đơn sửa chữa' : 'Yêu cầu'} {shortId(entry.id)}</p>
         <h2 className="text-xl font-bold mt-2">{request?.deviceDescription || 'Dịch vụ sửa chữa'}</h2>
       </div>
-      <div><Status value={entry.status} label={repairLabels[entry.status] || entry.status}/></div>
+      <div><Status value={entry.status} label={repairLabel(repair) || repairLabels[entry.status] || entry.status}/></div>
     </div>
     <p className="mt-2 text-on-surface-variant">{request?.city && request.city + ' · '}{date(entry.createdAt)}</p>
     <Progress steps={REPAIR_FLOW.map(s => s.name)}
-      current={REPAIR_FLOW.findIndex(s => s.statuses.includes(entry.status))} finished={entry.status === 'completed'}/>
+      current={stepOf(entry.status)} finished={entry.status === 'completed'}/>
     <div className="border-t border-slate-200 mt-5 pt-4 space-y-3">
       {request && <p>{faultText(request.symptoms)}</p>}
-      {repair?.startAt && <p><strong>Lịch hẹn</strong> · {date(repair.startAt)}</p>}
+      {repair?.trip ? <div className="space-y-1">
+        <p><strong>Cửa hàng tới lấy máy</strong> · {windowOf(repair.trip.from)}, {new Date(repair.trip.from).toLocaleDateString('vi-VN')}</p>
+        <p>{repair.trip.address}</p>
+        {repair.trip.courier && <p>Người đi: <strong>{repair.trip.courier.name}</strong></p>}
+        <p className="text-on-surface-variant">{feeText(repair.trip)}</p></div>
+        : repair?.startAt && <p><strong>Lịch hẹn</strong> · {date(repair.startAt)}</p>}
+      {repair?.pickupAt && !['completed','cancelled'].includes(repair.status) && <p><strong>{repair.trip?.returnHome ? 'Hẹn mang máy trả' : 'Hẹn lấy máy'}</strong> · {date(repair.pickupAt)}</p>}
       {repair?.inspectionResult && <p><strong>Kết quả kiểm tra</strong> · {repair.inspectionResult}</p>}
       {repair?.testResult && <p><strong>Kết quả chạy thử</strong> · {repair.testResult}</p>}
       {repair?.items.map(i => <p key={i.id} className="flex justify-between gap-3"><span>{i.description} × {i.quantity}</span><strong>{money(i.subtotal)}</strong></p>)}

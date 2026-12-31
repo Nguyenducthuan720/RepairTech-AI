@@ -8,24 +8,33 @@ import { Line, linesOf, linesTotal, toLines } from '../../middleware/lines';
 import { digest } from '../commerce/cart.service';
 import { cancelPending } from '../commerce/orders.service';
 import { issueOrderWarranties } from '../commerce/seller-orders.service';
-import { lockSubject } from '../commerce/settlement';
-import { assertBookableSlot, shopHours, holdUntil, vietnamTime } from './booking-window';
-import { cityKey, serviceRates } from '../services/service-pricing';
+import { lockSubject, recordCash } from '../commerce/settlement';
+import { assertBookableSlot, assertOnSlotStep, nextOpening, shopHours, holdUntil, vietnamTime } from './booking-window';
+import { careOnly, NO_CARE_WARRANTY } from './care';
+import { money, takeWindow, tripTotal, windowEnd, windowText, withTrips } from './trips';
+import { serviceRates } from '../services/service-pricing';
 import { InventoryGateway } from '../platform/inventory.gateway';
 import { NotificationsService } from '../notifications/notifications.module';
 import {
   ApproveOfficialDto, BundlePurchaseInstallDto, CompleteRepairDto, CreateAppointmentDto,
-  CreateChangeRequestDto, CreateQuotationDto, CreateRepairRequestDto, DecideChangeRequestDto,
-  InspectRepairOrderDto, ReceiveDeviceDto, RespondRecipientDto, SubmitTestResultDto,
+  CreateChangeRequestDto, DecideChangeRequestDto,
+  InspectRepairOrderDto, PriceCallDto, ReceiveDeviceDto, SubmitTestResultDto,
 } from './repair.dto';
 
-import { planOnSite } from './on-site';
+import { ANSWER_DAYS, closeVisit, customersToCall, declineRepair, voidQuoted } from './answers';
 import { freeInspection, freeTechnician, INSPECTION_MINUTES, LATE_MINUTES, lockCounter, markMissed, nextVersion } from './visit';
 
+export type RepairBooking = {
+  providerId: string; visitAt: string; deviceDescription: string; symptoms: string
+  deviceModelId?: string; analysisId?: string; customerGroup?: string; contactPhone?: string; serialNumber?: string
+  /** Set when the shop fetches the device; `visitAt` is then the start of the window (BR-103). */
+  pickup?: { area: string; address: string }
+};
+
 export const cleanSerial = (text?: string) => text?.toUpperCase().replace(/\s+/g, '') || null;
-/** The service code and phone number a web booking adds around the customer's words. The slip prints the phone on its own line. */
-const BOOKING_MARKS = /^\[[A-Z_]+\]\s*|\s*[—·]\s*SĐT: [\d+]+$/g;
-const code = (id: string) => '#' + id.slice(0, 8).toUpperCase();
+/** The service code a web booking puts before the customer's words. */
+const BOOKING_MARKS = /^\[[A-Z_]+\]\s*/;
+export const code = (id: string) => '#' + id.slice(0, 8).toUpperCase();
 
 // Extra work found during a repair is a quote of kind 'change'. The API keeps its own words for the answer.
 const CHANGE_STATUS: Record<string, string> = { sent: 'pending', accepted: 'approved', rejected: 'rejected' };
@@ -36,11 +45,13 @@ const requestDetails = {
 } satisfies Prisma.repair_requestsInclude;
 const orderDetails = {
   changes: { orderBy: { created_at: 'desc' } },
-  payments: true,
+  payments: { include: { taker: { select: { full_name: true } } } },
+  courier: { select: { id: true, full_name: true } },
+  repair_requests: { select: { service_mode: true, visit_address: true, contact_phone: true, device_description: true, users: { select: { full_name: true, phone: true } } } },
   reviews: { select: { id: true, rating: true, comment: true } },
 } satisfies Prisma.repair_ordersInclude;
 type RequestRow = Prisma.repair_requestsGetPayload<{ include: typeof requestDetails }>;
-type OrderRow = Prisma.repair_ordersGetPayload<{ include: typeof orderDetails }>;
+export type OrderRow = Prisma.repair_ordersGetPayload<{ include: typeof orderDetails }>;
 type QuoteRow = RequestRow['quotations'][number];
 
 /** How one shop answered a request it was sent. */
@@ -49,14 +60,13 @@ function answerOf(r: { received_ids: string[]; declined_ids: string[]; quotation
     : r.received_ids.includes(shop) ? 'received' : 'sent';
 }
 
+/** Some shops already wrote the city in their street address. */
+const fullAddress = (s: { address_line: string; city: string }) => s.address_line.includes(s.city) ? s.address_line : `${s.address_line}, ${s.city}`;
+
 const quoteLines = (items: { kind: string; description: string; productId?: string | null; unitPrice: number; quantity: number }[]) =>
   toLines(items.map(i => ({
     kind: i.kind, description: i.description.trim(), product_id: i.productId ?? null, unit_price: i.unitPrice, quantity: i.quantity,
   })));
-
-/** Quoted lines are kept at zero price as a record. Purchased parts and approved changes stay untouched. */
-const voidQuoted = (lines: Line[], note: string) => lines.map(l => l.purchased_item_id || l.change_id || !l.unit_price ? l
-  : { ...l, unit_price: 0, description: l.description + note });
 
 /** The longest period a shop promised in its quote, e.g. "6 tháng cho pin". Three months when it named none. */
 export function warrantyPeriod(terms: string, installOnly = false): { unit: 'day' | 'month'; count: number } | null {
@@ -84,7 +94,16 @@ export async function issueRepairWarranty(tx: Tx, repairOrderId: string, custome
   const quote = await tx.quotations.findUniqueOrThrow({
     where: { id: order.official_quotation_id ?? order.quotation_id }, select: { warranty_terms: true },
   });
-  const period = warrantyPeriod(quote.warranty_terms, linesOf(order.items).some(i => i.purchased_item_id));
+  const lines = linesOf(order.items);
+  const promised = quote.warranty_terms;
+  // The customer turned the repair down and paid only for the trips.
+  if (!lines.some(l => !l.trip) && order.trip_fee !== null) return;
+  const care = careOnly(lines);
+  // Cleaning is not covered (BR-100), unless an older quote the customer approved names a period.
+  if (care && !/\d\s*(?:ngày|tháng|năm)/i.test(promised)) return;
+  // The quote was for cleaning, and the customer then approved real repairs on top of it.
+  const extra = promised === NO_CARE_WARRANTY && !care;
+  const period = extra ? { unit: 'month' as const, count: 3 } : warrantyPeriod(promised, lines.some(i => i.purchased_item_id));
   if (!period) return;
   const now = new Date();
   const ends = new Date(now);
@@ -94,7 +113,7 @@ export async function issueRepairWarranty(tx: Tx, repairOrderId: string, custome
     data: {
       customer_id: customerId,
       repair_order_id: repairOrderId,
-      terms: `Bảo hành sửa chữa đơn ${code(repairOrderId)} trong ${period.count} ${period.unit === 'day' ? 'ngày' : 'tháng'}. Theo báo giá: ${quote.warranty_terms}`,
+      terms: `Bảo hành sửa chữa đơn ${code(repairOrderId)} trong ${period.count} ${period.unit === 'day' ? 'ngày' : 'tháng'}. ${extra ? 'Áp dụng cho phần sửa phát sinh, không gồm vệ sinh, bảo dưỡng.' : `Theo báo giá: ${promised}`}`,
       serial_number: order.repair_requests.serial_number,
       starts_at: now,
       ends_at: ends,
@@ -114,84 +133,52 @@ export class RepairService {
     private readonly notifications: NotificationsService,
   ) {}
 
-  async createRequest(customerId: string, dto: CreateRepairRequestDto) {
-    const onSite = dto.serviceMode === 'on_site';
-    if (onSite && !dto.visitAddress?.trim()) throw new BadRequestException('Hãy nhập địa chỉ để kỹ thuật viên tới');
-    // A home visit is confirmed by the shop first, so only the device can be booked in directly (BR-086).
-    if (onSite && dto.visitAt) throw new BadRequestException('Sửa tận nơi cần cửa hàng xác nhận trước khi hẹn giờ');
-    if (dto.visitAt && dto.providerIds?.length !== 1) throw new BadRequestException('Hãy chọn một cửa hàng để hẹn giờ');
+  /** A web booking: one shop, one free hour. The price is told after the free inspection (BR-094). */
+  async bookRepair(customerId: string, booking: RepairBooking) {
     return withActor(this.db, customerId, async tx => {
-      if (dto.analysisId) {
-        // A second click on the same AI result must not send shops a duplicate.
-        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${dto.analysisId}, 0))`;
-        const open = await tx.repair_requests.findFirst({
-          where: { analysis_id: dto.analysisId, customer_id: customerId, status: { in: ['requested', 'quoted'] } },
-        });
-        if (open) throw new ConflictException('Bạn đã gửi yêu cầu sửa chữa từ kết quả AI này. Xem lại trong mục Theo dõi đơn.');
+      if (booking.analysisId) {
+        // A second click on the same AI result must not book twice.
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${booking.analysisId}, 0))`;
+        const open = await tx.repair_requests.findFirst({ where: {
+          analysis_id: booking.analysisId, customer_id: customerId,
+          OR: [{ status: { in: ['requested', 'quoted'] } }, { repair_orders: { some: { visit_status: 'scheduled' } } }],
+        } });
+        if (open) throw new ConflictException('Bạn đã đặt lịch từ kết quả AI này. Xem lại trong mục Đơn hàng.');
       }
-      let targetProviderIds: string[] = [];
-      if (dto.providerIds?.length) {
-        const verified = await tx.providers.findMany({
-          where: { id: { in: dto.providerIds }, status: 'verified', is_service: true },
-          select: { id: true },
-        });
-        if (!verified.length) throw new BadRequestException('Không có đơn vị sửa chữa hợp lệ trong danh sách');
-        targetProviderIds = verified.map(v => v.id);
-        await assertNotOwnShop(tx, targetProviderIds, customerId);
-      } else {
-        // "HCM", "TP. Ho Chi Minh" and "Thành phố Hồ Chí Minh" are the same place.
-        const wanted = cityKey(dto.city);
-        const matched = (await tx.providers.findMany({
-          where: {
-            status: 'verified', is_service: true,
-            provider_members: { none: { user_id: customerId, active: true } },
-          },
-          select: { id: true, city: true }, orderBy: { id: 'asc' },
-        })).filter(p => wanted && cityKey(p.city).includes(wanted)).slice(0, 10);
-        targetProviderIds = matched.map(m => m.id);
+      const shop = await tx.providers.findFirst({ where: { id: booking.providerId, status: 'verified', is_service: true }, select: { id: true, city: true, pickup_areas: true } });
+      if (!shop) throw new BadRequestException('Cửa hàng này hiện không nhận sửa chữa');
+      if (booking.pickup && !shop.pickup_areas.includes(booking.pickup.area)) {
+        throw new BadRequestException('Cửa hàng chưa nhận lấy máy ở khu vực này. Hãy chọn khu vực khác hoặc tự mang máy tới.');
       }
-
-      const plan = onSite ? planOnSite(dto.city, await tx.providers.findMany({
-        where: { id: { in: targetProviderIds } }, select: { id: true, latitude: true, longitude: true }, orderBy: { id: 'asc' },
-      }), dto.position) : undefined;
-      if (plan) targetProviderIds = plan.ids;
-
+      if (booking.pickup && !booking.contactPhone) throw new BadRequestException('Cần số điện thoại để cửa hàng gọi trước khi tới lấy máy');
+      await assertNotOwnShop(tx, [shop.id], customerId);
       // The warranty is looked up by this phone after the repair (BR-077). A number already saved is kept.
-      if (dto.contactPhone) {
-        await tx.users.updateMany({ where: { id: customerId, OR: [{ phone: null }, { phone: '' }] }, data: { phone: dto.contactPhone } });
+      if (booking.contactPhone) {
+        await tx.users.updateMany({ where: { id: customerId, OR: [{ phone: null }, { phone: '' }] }, data: { phone: booking.contactPhone } });
       }
       const req = await tx.repair_requests.create({
         data: {
           customer_id: customerId,
-          device_model_id: dto.deviceModelId ?? null,
-          device_description: dto.deviceDescription.trim(),
-          symptoms: dto.symptoms.trim(),
-          city: dto.city.trim(),
-          analysis_id: dto.analysisId ?? null,
-          customer_group: dto.customerGroup ?? null,
-          service_mode: onSite ? 'on_site' : 'at_store',
-          visit_address: onSite ? dto.visitAddress!.trim() : null,
-          distance_km: plan?.distanceKm ?? null,
-          needs_consult: plan?.needsConsult ?? false,
-          serial_number: cleanSerial(dto.serialNumber),
-          status: 'requested', recipient_ids: targetProviderIds,
+          device_model_id: booking.deviceModelId ?? null,
+          device_description: booking.deviceDescription.trim(),
+          symptoms: booking.symptoms.trim(),
+          city: shop.city,
+          analysis_id: booking.analysisId ?? null,
+          customer_group: booking.customerGroup ?? null,
+          serial_number: cleanSerial(booking.serialNumber),
+          contact_phone: booking.contactPhone ?? null,
+          ...(booking.pickup ? { service_mode: 'pickup', visit_address: `${booking.pickup.address.trim()}, ${booking.pickup.area}, ${shop.city}` } : {}),
+          status: 'requested', recipient_ids: [shop.id],
         },
       });
-      const visit = dto.visitAt ? await this.bookVisit(tx, req, targetProviderIds[0], new Date(dto.visitAt)) : null;
-      if (targetProviderIds.length && !visit) {
-        for (const providerId of targetProviderIds) {
-          await this.notifications.notifyShop(providerId, 'repair_requested',
-            `Yêu cầu sửa ${onSite ? 'tận nơi' : 'chữa'} mới: ${req.device_description} tại ${req.city}. ${req.needs_consult
-              ? 'Địa chỉ ngoài phạm vi hoặc chưa đo được khoảng cách, hãy liên hệ khách để tư vấn.' : 'Hãy gửi báo giá cho khách.'}`, req.id, tx);
-        }
-      }
+      const at = new Date(booking.visitAt);
+      const visit = booking.pickup ? await this.bookCollection(tx, req, shop.id, at) : { ...await this.bookVisit(tx, req, shop.id, at), pickup: false };
       return {
         id: req.id, customerId: req.customer_id, deviceModelId: req.device_model_id,
         deviceDescription: req.device_description, symptoms: req.symptoms, city: req.city,
-        analysisId: req.analysis_id, status: visit ? 'scheduled' : req.status, visit, recipientCount: targetProviderIds.length,
-        createdAt: req.created_at, serviceMode: req.service_mode, distanceKm: req.distance_km, needsConsult: req.needs_consult,
+        analysisId: req.analysis_id, status: 'scheduled', visit, createdAt: req.created_at,
       };
-    }).catch(e => mapDbError(e, 'Không thể tạo yêu cầu sửa chữa'));
+    }).catch(e => mapDbError(e, 'Không thể đặt lịch sửa chữa'));
   }
 
   async listRequests(userId: string, roles: string[]) {
@@ -241,7 +228,7 @@ export class RepairService {
     return new Map(shops.map(s => [s.id, s.name]));
   }
 
-  // The customer compares every quote. A shop sees only its own answer and quotes (BR-022).
+  // Older requests went to several shops. Each one sees only its own answer and quotes (BR-022).
   private serializeRequest(r: RequestRow, names: Map<string, string>, viewerId: string, providerIds: string[]) {
     const recipients = r.recipient_ids.filter(id => r.customer_id === viewerId || providerIds.includes(id));
     const quotations = recipients.flatMap(id => r.quotations.filter(q => q.provider_id === id));
@@ -275,20 +262,20 @@ export class RepairService {
     };
   }
 
-  // Serializes quoting, accepting, booking and cancelling of one request.
-  private async lockOpenRequest(tx: Tx, requestId: string, unbooked = false) {
+  // Serializes booking and cancelling of one request.
+  private async lockOpenRequest(tx: Tx, requestId: string) {
     const [request] = await tx.$queryRaw<{ status: string }[]>`
       SELECT status FROM repair_requests WHERE id=${requestId}::uuid FOR UPDATE`;
     if (request?.status === 'cancelled') throw new ConflictException('Yêu cầu sửa chữa đã bị hủy');
-    // After booking, prices change only through the inspection and its approval.
-    if (unbooked && request?.status === 'scheduled') throw new ConflictException('Yêu cầu đã xếp lịch, không đổi báo giá ở bước này được');
   }
 
   /** The customer picks an hour to bring the device in. The price comes after the free inspection (BR-086). */
   private async bookVisit(tx: Tx, request: { id: string; customer_id: string; device_description: string }, providerId: string, startAt: Date) {
     const shop = await tx.providers.findUniqueOrThrow({ where: { id: providerId }, select: { name: true, address_line: true, city: true, opening_hours: true } });
     const endAt = new Date(startAt.getTime() + INSPECTION_MINUTES * 60_000);
-    assertBookableSlot(startAt, endAt, INSPECTION_MINUTES, new Date(), shopHours(shop.opening_hours));
+    const hours = shopHours(shop.opening_hours);
+    assertBookableSlot(startAt, endAt, INSPECTION_MINUTES, new Date(), hours);
+    assertOnSlotStep(startAt, hours);
     await lockCounter(tx, providerId);
     // A second click must not take a second technician.
     if (await tx.repair_orders.count({ where: { customer_id: request.customer_id, provider_id: providerId, start_at: startAt, visit_status: 'scheduled' } })) {
@@ -307,7 +294,30 @@ export class RepairService {
       `Đã giữ lịch mang máy tới ${shop.name} lúc ${at}. Mã hẹn ${code(order.id)}, đọc mã này ở quầy.`, order.id, tx);
     await this.notifications.notifyShop(providerId, 'technician_assigned',
       `Khách hẹn mang máy tới lúc ${at}: ${request.device_description}. Mã hẹn ${code(order.id)}.`, order.id, tx, { technicianId: technician.user_id });
-    return { repairOrderId: order.id, code: code(order.id), startAt, endAt, shop: shop.name, address: `${shop.address_line}, ${shop.city}` };
+    return { repairOrderId: order.id, code: code(order.id), startAt, endAt, shop: shop.name, address: fullAddress(shop) };
+  }
+
+  /** The shop fetches the device. A technician is booked for the first free half hour after the window (BR-103). */
+  private async bookCollection(tx: Tx, request: { id: string; customer_id: string; device_description: string; visit_address: string | null }, providerId: string, from: Date) {
+    const shop = await tx.providers.findUniqueOrThrow({ where: { id: providerId } });
+    await lockCounter(tx, providerId);
+    if (await tx.repair_orders.count({ where: { customer_id: request.customer_id, provider_id: providerId, collect_from: from, visit_status: 'scheduled' } })) {
+      throw new ConflictException('Bạn đã có lịch lấy máy vào khung giờ này. Xem lại trong mục Đơn hàng.');
+    }
+    const slot = await takeWindow(tx, shop, from);
+    const quotationId = await freeInspection(tx, request.id, providerId, slot.startAt,
+      `Cửa hàng tới lấy máy, phí ${money(asMoney(shop.pickup_fee)!)} mỗi lượt lấy hoặc trả. Kiểm tra miễn phí, bạn đồng ý giá thì mới sửa.`);
+    const order = await tx.repair_orders.create({ data: {
+      quotation_id: quotationId, request_id: request.id, provider_id: providerId, customer_id: request.customer_id,
+      technician_id: slot.technicianId, technician_user_id: slot.technicianUserId, start_at: slot.startAt, end_at: slot.endAt,
+      collect_from: from, trip_fee: shop.pickup_fee, trip_free_from: shop.pickup_free_from, return_home: true,
+    } });
+    await tx.repair_requests.update({ where: { id: request.id }, data: { status: 'scheduled', received_ids: [providerId] } });
+    await this.notifications.notify(request.customer_id, 'appointment_scheduled',
+      `Đã giữ lịch ${shop.name} tới lấy máy từ ${windowText(from)}. Mã hẹn ${code(order.id)}. Cửa hàng sẽ gọi xác nhận trước khi tới.`, order.id, tx);
+    await this.notifications.notifyShop(providerId, 'pickup_requested',
+      `Khách nhờ tới lấy ${request.device_description} từ ${windowText(from)}. Mã hẹn ${code(order.id)}. Hãy gọi khách rồi phân người đi lấy.`, order.id, tx);
+    return { repairOrderId: order.id, code: code(order.id), startAt: from, endAt: slot.startAt, shop: shop.name, address: request.visit_address!, pickup: true };
   }
 
   async cancelRequest(customerId: string, requestId: string) {
@@ -327,137 +337,9 @@ export class RepairService {
     });
   }
 
-  async respondRecipient(userId: string, requestId: string, dto: RespondRecipientDto) {
-    return withActor(this.db, userId, async tx => {
-      const { providers: shop } = await assertProviderMember(tx, dto.providerId, userId, ['owner', 'manager']);
-      await this.lockOpenRequest(tx, requestId, true);
-      const found = await tx.repair_requests.findUnique({ where: { id: requestId }, include: { quotations: { select: { provider_id: true } } } });
-      if (!found?.recipient_ids.includes(dto.providerId) || !['sent', 'received'].includes(answerOf(found, dto.providerId))) {
-        throw new NotFoundException('Không tìm thấy yêu cầu đang chờ cửa hàng này trả lời');
-      }
-      const add = (list: string[]) => ({ set: [...new Set([...list, dto.providerId])] });
-      const request = await tx.repair_requests.update({ where: { id: requestId }, data: dto.status === 'declined'
-        ? { declined_ids: add(found.declined_ids) } : { received_ids: add(found.received_ids) } });
-      if (dto.status === 'declined') {
-        const waiting = request.declined_ids.length < request.recipient_ids.length;
-        await this.notifications.notify(request.customer_id, 'repair_request_declined',
-          `${shop.name} không nhận sửa ${request.device_description}.` +
-          (waiting ? ' Các cửa hàng khác vẫn đang xem yêu cầu.' : ' Hãy hủy yêu cầu này và gửi lại tới cửa hàng khác.'), requestId, tx);
-      }
-      return { requestId, providerId: dto.providerId, status: dto.status };
-    });
-  }
-
-  async createQuotation(userId: string, requestId: string, dto: CreateQuotationDto) {
-    const expiresAt = new Date(dto.expiresAt);
-    if (Number.isNaN(expiresAt.getTime()) || expiresAt <= new Date()) {
-      throw new BadRequestException('Thời hạn báo giá phải ở tương lai');
-    }
-    return withActor(this.db, userId, async tx => {
-      const membership = await assertProviderMember(tx, dto.providerId, userId, ['owner', 'manager']);
-      if (membership.providers.status !== 'verified') {
-        throw new ForbiddenException('Đơn vị dịch vụ chưa được xác minh');
-      }
-      if (!await tx.repair_requests.count({ where: { id: requestId, recipient_ids: { has: dto.providerId } } })) {
-        throw new NotFoundException('Đơn vị chưa được gửi yêu cầu sửa chữa này');
-      }
-      await this.lockOpenRequest(tx, requestId, true);
-      const request = await tx.repair_requests.findUniqueOrThrow({ where: { id: requestId } });
-      if (request.declined_ids.includes(dto.providerId)) throw new ConflictException('Cửa hàng đã từ chối yêu cầu này');
-      const chosen = await tx.quotations.findFirst({
-        where: { request_id: requestId, status: 'accepted', provider_id: { not: dto.providerId }, expires_at: { gt: new Date() } },
-      });
-      if (chosen) throw new ConflictException('Khách đã chọn báo giá của cửa hàng khác');
-      // The new version replaces the one still waiting, so the customer cannot accept an outdated price (BR-046).
-      await tx.quotations.updateMany({
-        where: { request_id: requestId, provider_id: dto.providerId, status: 'sent' }, data: { status: 'expired' },
-      });
-      const version = await nextVersion(tx, requestId, dto.providerId);
-      const sent = await tx.quotations.create({
-        data: {
-          request_id: requestId, provider_id: dto.providerId, version,
-          kind: dto.kind ?? 'preliminary', status: 'sent', items: quoteLines(dto.items),
-          terms: dto.terms.trim(), warranty_terms: dto.warrantyTerms.trim(),
-          duration_minutes: dto.durationMinutes, expires_at: expiresAt,
-        },
-      });
-      if (request.status === 'requested') {
-        await tx.repair_requests.update({ where: { id: requestId }, data: { status: 'quoted' } });
-      }
-      await this.notifications.notify(
-        request.customer_id,
-        'quotation_received',
-        `Đơn vị ${membership.providers.name} đã gửi báo giá phiên bản v${version}.`,
-        sent.id,
-        tx,
-      );
-      return this.serializeQuotation(sent);
-    }).catch(e => mapDbError(e, 'Không thể tạo báo giá'));
-  }
-
   async listQuotations(userId: string, requestId: string) {
     const req = await this.detailRequest(userId, requestId);
     return req.quotations;
-  }
-
-  async acceptQuotation(customerId: string, quotationId: string) {
-    return withActor(this.db, customerId, async tx => {
-      const quote = await tx.quotations.findUnique({
-        where: { id: quotationId, kind: { not: 'change' } }, include: { repair_requests: true },
-      });
-      if (!quote || quote.repair_requests.customer_id !== customerId) {
-        throw new NotFoundException('Không tìm thấy báo giá');
-      }
-      await this.lockOpenRequest(tx, quote.request_id, true);
-      const current = await tx.quotations.findUniqueOrThrow({ where: { id: quotationId }, select: { status: true } });
-      if (current.status !== 'sent') throw new ConflictException('Báo giá này không còn để chọn. Hãy xem báo giá mới nhất.');
-      if (quote.expires_at <= new Date()) throw new ConflictException('Báo giá đã hết hạn');
-      const existingAccepted = await tx.quotations.findFirst({
-        where: { request_id: quote.request_id, status: 'accepted' },
-      });
-      if (existingAccepted) {
-        if (existingAccepted.provider_id === quote.provider_id || existingAccepted.expires_at <= new Date()) {
-          await tx.quotations.update({ where: { id: existingAccepted.id }, data: { status: 'superseded' } });
-        } else {
-          throw new ConflictException('Yêu cầu này đã có báo giá được chấp nhận');
-        }
-      }
-      const accepted = await tx.quotations.update({
-        where: { id: quotationId },
-        data: { status: 'accepted' },
-      });
-      const others = await tx.quotations.findMany({
-        where: { request_id: quote.request_id, id: { not: quotationId }, status: 'sent' }, select: { provider_id: true },
-      });
-      await tx.quotations.updateMany({
-        where: { request_id: quote.request_id, id: { not: quotationId }, status: 'sent' }, data: { status: 'rejected' },
-      });
-      const device = quote.repair_requests.device_description;
-      await this.notifications.notifyShop(quote.provider_id, 'quotation_accepted',
-        `Khách đã chọn báo giá sửa ${device} và sẽ chọn giờ hẹn.`, quote.request_id, tx);
-      for (const { provider_id } of others) {
-        await this.notifications.notifyShop(provider_id, 'quotation_rejected',
-          `Khách đã chọn cửa hàng khác để sửa ${device}.`, quote.request_id, tx);
-      }
-      return this.serializeQuotation(accepted);
-    }).catch(e => mapDbError(e, 'Không thể chấp nhận báo giá'));
-  }
-
-  async rejectQuotation(customerId: string, quotationId: string) {
-    return withActor(this.db, customerId, async tx => {
-      const quote = await tx.quotations.findUnique({
-        where: { id: quotationId, kind: { not: 'change' } }, include: { repair_requests: true },
-      });
-      if (!quote || quote.repair_requests.customer_id !== customerId) {
-        throw new NotFoundException('Không tìm thấy báo giá');
-      }
-      await this.lockOpenRequest(tx, quote.request_id, true);
-      const updated = await tx.quotations.updateMany({ where: { id: quotationId, status: 'sent' }, data: { status: 'rejected' } });
-      if (!updated.count) throw new ConflictException('Báo giá không ở trạng thái có thể từ chối');
-      await this.notifications.notifyShop(quote.provider_id, 'quotation_rejected',
-        `Khách đã từ chối báo giá sửa ${quote.repair_requests.device_description}. Bạn có thể gửi báo giá mới.`, quote.request_id, tx);
-      return { id: quotationId, status: 'rejected' };
-    });
   }
 
   async bookAppointment(customerId: string, key: string | undefined, dto: CreateAppointmentDto) {
@@ -554,13 +436,16 @@ export class RepairService {
       if (appt.visit_status !== 'scheduled') throw new ConflictException('Chỉ có thể hủy lịch hẹn đang ở trạng thái đã đặt');
       const bundle = await tx.orders.findFirst({ where: { repair_order_id: appt.id } });
       const told = async () => {
-        const at = vietnamTime(appt.start_at);
+        const at = appt.collect_from ? 'lấy máy ' + windowText(appt.collect_from) : vietnamTime(appt.start_at);
+        if (appt.courier_id && appt.courier_id !== userId) {
+          await this.notifications.notify(appt.courier_id, 'trip_cancelled', `Không cần đi nữa: lịch hẹn ${at} đã hủy.`, appointmentId, tx);
+        }
         await this.notifications.notifyShop(appt.provider_id, 'appointment_cancelled',
           `Lịch hẹn ${at} đã bị ${isCustomer ? 'khách' : 'cửa hàng'} hủy.`, appointmentId, tx,
           { technicianId: appt.technician_user_id, actorId: userId });
         if (!isCustomer) {
           await this.notifications.notify(appt.customer_id, 'appointment_cancelled',
-            `Cửa hàng đã hủy lịch hẹn ${at}. ${bundle ? 'Đơn linh kiện kèm theo cũng đã hủy.' : 'Bạn có thể chọn giờ khác trong mục Đơn hàng.'}`, appointmentId, tx);
+            `Cửa hàng đã hủy lịch hẹn ${at}. ${bundle ? 'Đơn linh kiện kèm theo cũng đã hủy.' : appt.collect_from ? 'Bạn có thể đặt lịch mới, không mất phí.' : 'Bạn có thể chọn giờ khác trong mục Đơn hàng.'}`, appointmentId, tx);
         }
       };
       if (bundle) {
@@ -573,11 +458,11 @@ export class RepairService {
         return { id: appointmentId, status: 'cancelled' };
       }
       const cancelled = await tx.repair_orders.updateMany({
-        where: { id: appointmentId, visit_status: 'scheduled' }, data: { visit_status: 'cancelled', status: 'cancelled' },
+        where: { id: appointmentId, visit_status: 'scheduled' }, data: { visit_status: 'cancelled', status: 'cancelled', courier_id: null },
       });
       if (!cancelled.count) throw new ConflictException('Lịch đã được xử lý');
       // The chosen quote still stands, so the customer can pick another time (BR-046).
-      await tx.repair_requests.updateMany({ where: { id: appt.request_id, status: 'scheduled' }, data: { status: 'quoted' } });
+      await tx.repair_requests.updateMany({ where: { id: appt.request_id, status: 'scheduled' }, data: { status: appt.collect_from ? 'cancelled' : 'quoted' } });
       await told();
       return { id: appointmentId, status: 'cancelled' };
     });
@@ -585,7 +470,7 @@ export class RepairService {
     return result;
   }
 
-  private async loadAuthorizedOrder(tx: Tx, userId: string, orderId: string, mode: 'any' | 'customer' | 'worker' | 'counter') {
+  async loadAuthorizedOrder(tx: Tx, userId: string, orderId: string, mode: 'any' | 'customer' | 'worker' | 'counter') {
     const order = await tx.repair_orders.findUnique({
       where: { id: orderId },
       include: orderDetails,
@@ -623,10 +508,17 @@ export class RepairService {
       review: o.reviews ?? null,
       inspectionResult: o.inspection_result, testResult: o.test_result,
       acceptedAt: o.accepted_at, createdAt: o.created_at,
-      startAt: o.start_at, endAt: o.end_at, missedAt: o.missed_at,
-      total, items,
+      startAt: o.start_at, endAt: o.end_at, missedAt: o.missed_at, pickupAt: o.pickup_at,
+      total, items, calledAt: o.called_at,
+      trip: o.collect_from ? {
+        from: o.collect_from, to: windowEnd(o.collect_from), address: o.repair_requests.visit_address, returnHome: o.return_home,
+        fee: asMoney(o.trip_fee) ?? 0, freeFrom: asMoney(o.trip_free_from),
+        courier: o.courier && { id: o.courier.id, name: o.courier.full_name },
+        /** Nobody was there. Another window has to be chosen (BR-106). */
+        missed: o.status === 'scheduled' && Boolean(o.missed_at),
+      } : null,
       payment: o.payments.filter(p => !['expired', 'failed'].includes(p.status))
-        .map(p => ({ id: p.id, method: p.method, status: p.status, amount: asMoney(p.amount) ?? 0 }))[0] ?? null,
+        .map(p => ({ id: p.id, method: p.method, status: p.status, amount: asMoney(p.amount) ?? 0, takenBy: p.taker?.full_name ?? null }))[0] ?? null,
       changeRequests: o.changes.map(c => ({
         id: c.id, reason: c.terms, status: CHANGE_STATUS[c.status], createdAt: c.created_at, decidedAt: c.accepted_at,
         items: linesOf(c.items).map(i => ({
@@ -644,11 +536,11 @@ export class RepairService {
     };
     const select = {
       id: true, provider_id: true, start_at: true, end_at: true, visit_status: true,
-      status: true, inspection_result: true, test_result: true, items: true,
+      status: true, inspection_result: true, test_result: true, items: true, official_quotation_id: true, pickup_at: true, collect_from: true, return_home: true,
       provider_members: { select: { providers: { select: { name: true } } } },
       booked_quote: { select: { items: true } },
       repair_requests: { select: {
-        device_description: true, symptoms: true, service_mode: true, visit_address: true, serial_number: true, intake_note: true,
+        device_description: true, symptoms: true, service_mode: true, visit_address: true, serial_number: true, intake_note: true, contact_phone: true,
         users: { select: { full_name: true, phone: true } },
       } },
     } satisfies Prisma.repair_ordersSelect;
@@ -669,7 +561,7 @@ export class RepairService {
     }) : []).map(n => [n.resource_id, n.body]));
     const serialize = (a: (typeof open)[number]) => {
       const request = a.repair_requests;
-      const lines = linesOf(a.items);
+      const lines = linesOf(a.items).filter(l => !l.trip);
       const work = lines.length ? lines : linesOf(a.booked_quote.items);
       return {
         id: a.id, providerId: a.provider_id, startAt: a.start_at, endAt: a.end_at, status: a.visit_status,
@@ -678,7 +570,11 @@ export class RepairService {
         device: request.device_description, symptoms: request.symptoms,
         visitAddress: request.service_mode === 'on_site' ? request.visit_address : null,
         serialNumber: request.serial_number, intakeNote: request.intake_note,
-        customer: { name: request.users.full_name, phone: request.users.phone },
+        customer: { name: request.users.full_name, phone: request.contact_phone ?? request.users.phone },
+        collect: a.collect_from && { from: a.collect_from, to: windowEnd(a.collect_from), returnHome: a.return_home },
+        // A free inspection has no price yet, so the technician must name one.
+        priced: Boolean(a.official_quotation_id) || linesTotal(a.booked_quote.items) > 0n,
+        onSite: request.service_mode === 'on_site', pickupAt: a.pickup_at,
         work: work.map(w => ({ description: w.description, quantity: w.quantity })),
         inspectionResult: a.inspection_result, testResult: a.test_result,
         reworkNote: notes.get(a.id) ?? null,
@@ -705,7 +601,11 @@ export class RepairService {
       include: orderDetails,
       orderBy: { created_at: 'desc' },
     });
-    return rows.map(o => this.serializeRepairOrder(o));
+    const calls = await customersToCall(this.db, rows.filter(o => providerIds.includes(o.provider_id)).map(o => o.id));
+    return rows.map(o => ({ ...this.serializeRepairOrder(o), callCustomer: calls.get(o.id) ?? null,
+      // The shop has to reach a customer it is expecting, and whoever fetches the device has to reach them until it is back.
+      customer: (o.collect_from || o.status === 'scheduled') && providerIds.includes(o.provider_id)
+        ? { name: o.repair_requests.users.full_name, phone: o.repair_requests.contact_phone ?? o.repair_requests.users.phone, device: o.repair_requests.device_description } : null }));
   }
 
   async detailRepairOrder(userId: string, orderId: string) {
@@ -738,12 +638,23 @@ export class RepairService {
       where: { id: orderId, visit_status: 'scheduled' }, data: { visit_status: 'in_progress', status: 'inspecting' },
     });
     if (!started.count) throw new ConflictException('Lịch đã được xử lý');
+    // The customer brought the device after all, so nobody travels and no trip is charged.
+    const converted = await tx.repair_orders.updateMany({ where: { id: orderId, trip_fee: { not: null } },
+      data: { trip_fee: null, trip_free_from: null, collect_from: null, courier_id: null, return_home: false } });
+    if (converted.count) {
+      await tx.repair_requests.updateMany({ where: { repair_orders: { some: { id: orderId } } }, data: { service_mode: 'at_store' } });
+    }
   }
 
   /** `mode` is 'counter' when any member of the shop takes the device in, not only the technician (BR-087). */
   async startInspection(userId: string, orderId: string, dto: ReceiveDeviceDto = {}, mode: 'worker' | 'counter' = 'worker') {
     return withActor(this.db, userId, async tx => {
       const order = await this.loadAuthorizedOrder(tx, userId, orderId, mode);
+      if (order.status === 'collected') {
+        await tx.repair_orders.update({ where: { id: orderId }, data: { status: 'inspecting', courier_id: null } });
+        await this.notifications.notify(order.customer_id, 'device_arrived', `Máy của đơn ${code(orderId)} đã về tới cửa hàng và đang được kiểm tra. Cửa hàng sẽ gọi báo giá.`, orderId, tx);
+        return { id: orderId, status: 'inspecting' };
+      }
       if (order.status !== 'scheduled') throw new ConflictException('Đơn sửa chữa không ở trạng thái chờ kiểm tra');
       await this.beginVisit(tx, orderId);
       const serial = cleanSerial(dto.serialNumber);
@@ -769,41 +680,118 @@ export class RepairService {
       if (order.status === 'scheduled') {
         await this.beginVisit(tx, orderId);
       }
-      let officialQuoteId: string | null = null;
-      if (!dto.officialQuote && !order.official_quotation_id
-        && linesTotal((await tx.quotations.findUniqueOrThrow({ where: { id: order.quotation_id }, select: { items: true } })).items) === 0n) {
-        throw new BadRequestException('Máy này chưa có giá. Hãy nhập báo giá cho khách.');
-      }
-      if (dto.officialQuote) {
-        const expiresAt = new Date(dto.officialQuote.expiresAt);
-        if (Number.isNaN(expiresAt.getTime()) || expiresAt <= new Date()) {
-          throw new BadRequestException('Thời hạn báo giá chính thức phải ở tương lai');
-        }
-        await tx.quotations.updateMany({
-          where: { request_id: order.request_id, provider_id: order.provider_id, kind: { not: 'change' }, status: 'sent' }, data: { status: 'expired' },
-        });
-        const official = await tx.quotations.create({
-          data: {
-            request_id: order.request_id, provider_id: order.provider_id,
-            version: await nextVersion(tx, order.request_id, order.provider_id), kind: 'official', status: 'sent',
-            items: quoteLines(dto.officialQuote.items),
-            terms: dto.officialQuote.terms.trim(), warranty_terms: dto.officialQuote.warrantyTerms.trim(),
-            duration_minutes: dto.officialQuote.durationMinutes, expires_at: expiresAt,
-          },
-        });
-        officialQuoteId = official.id;
-      }
-      await tx.repair_orders.update({
-        where: { id: orderId },
-        data: { inspection_result: dto.inspectionResult.trim(), status: 'awaiting_approval' },
-      });
+      const result = await this.recordInspection(tx, order, dto);
       await this.notifications.notify(
         order.customer_id, 'inspection_completed',
         'Kỹ thuật viên đã hoàn tất kiểm tra và gửi kết quả/báo giá chính thức chờ bạn xác nhận.',
         orderId, tx,
       );
-      return { id: orderId, status: 'awaiting_approval', officialQuotationId: officialQuoteId };
+      return result;
     }).catch(e => mapDbError(e, 'Không thể ghi kết quả kiểm tra'));
+  }
+
+  /**
+   * With the device in hand, the shop calls the customer with the price and the time to collect it, then writes both here.
+   * The customer has already answered on the phone, so they press nothing; they are sent what was agreed (BR-093).
+   */
+  async priceCall(actorId: string, orderId: string, dto: PriceCallDto) {
+    return withActor(this.db, actorId, async tx => {
+      await lockSubject(tx, null, orderId);
+      const order = await this.loadAuthorizedOrder(tx, actorId, orderId, 'counter');
+      if (order.status !== 'inspecting') throw new ConflictException('Chỉ báo giá khi đã nhận máy và đang kiểm tra');
+      const request = await tx.repair_requests.findUniqueOrThrow({
+        where: { id: order.request_id }, select: { service_mode: true, origin: true, contact_phone: true, users: { select: { phone: true } } },
+      });
+      const reached = dto.answer !== 'unreached';
+      if (reached && order.customer_id === actorId) throw new ForbiddenException('Bạn là khách của đơn này nên không tự ghi câu trả lời được');
+      if (reached && !request.contact_phone && !request.users.phone && request.origin === 'web' && request.service_mode !== 'on_site') {
+        throw new ConflictException('Khách chưa lưu số điện thoại. Hãy chọn "Chưa gọi được" để khách trả lời trên web.');
+      }
+      const calledAt = dto.calledAt ? new Date(dto.calledAt) : null;
+      if (reached && !calledAt) throw new BadRequestException('Hãy gọi khách trước, rồi xác nhận đã nói chuyện và giờ gọi');
+      if (calledAt && (calledAt.getTime() > Date.now() + 60_000 || calledAt.getTime() < order.created_at.getTime() - 60_000)) throw new BadRequestException('Giờ gọi khách chưa đúng');
+      const home = order.trip_fee !== null && (dto.returnHome ?? order.return_home);
+      await tx.repair_orders.update({ where: { id: orderId }, data: { return_home: home, ...(reached ? { called_at: calledAt } : {}) } });
+      order.return_home = home;
+      const crew = { technicianId: order.technician_user_id };
+      const fault = dto.inspectionResult.trim();
+      const wrong = request.origin === 'web' ? 'Nếu không đúng, hãy gửi khiếu nại trong đơn sửa.' : 'Nếu không đúng, hãy báo cửa hàng.';
+      if (dto.answer === 'declined') {
+        await tx.repair_orders.update({ where: { id: orderId }, data: { inspection_result: fault } });
+        const closed = await declineRepair(tx, order);
+        await this.notifications.notifyShop(order.provider_id, 'quote_declined',
+          `Khách không sửa đơn ${code(orderId)}. Hãy trả máy, không thu phí kiểm tra.`, orderId, tx, crew);
+        await this.notifications.notify(order.customer_id, 'price_declined',
+          `Cửa hàng đã ghi nhận bạn không sửa đơn ${code(orderId)}. ${home ? 'Cửa hàng sẽ hẹn giờ mang máy trả' : 'Mời bạn nhận lại máy'}${order.trip_fee !== null ? `, miễn phí kiểm tra, phí đi lại ${money(closed.total)}` : closed.total ? '' : ', không mất phí kiểm tra'}. Nếu không đúng, hãy báo cửa hàng.`, orderId, tx);
+        return { id: orderId, ...closed };
+      }
+      const pickupAt = request.service_mode !== 'on_site' ? await this.pickupTime(tx, order.provider_id, dto.pickupAt) : null;
+      const { officialQuotationId } = await this.recordInspection(tx, order, dto);
+      await tx.repair_orders.update({ where: { id: orderId }, data: { pickup_at: pickupAt } });
+      const { items, warranty_terms } = await tx.quotations.findUniqueOrThrow({
+        where: { id: officialQuotationId ?? order.official_quotation_id ?? order.quotation_id }, select: { items: true, warranty_terms: true },
+      });
+      const travel = tripTotal(withTrips(linesOf(items), order));
+      const terms = `${fault}. Giá ${(asMoney(linesTotal(items)) ?? 0).toLocaleString('vi-VN')} đ${travel ? `, phí đi lại ${money(travel)}` : ''}${pickupAt ? `, hẹn ${home ? 'mang máy trả' : 'lấy máy'} ${vietnamTime(pickupAt)}` : ''}${warranty_terms === NO_CARE_WARRANTY ? '. ' + NO_CARE_WARRANTY : ''}`;
+      if (dto.answer === 'unreached') {
+        await this.notifications.notify(order.customer_id, 'inspection_completed',
+          `Cửa hàng gọi bạn chưa được về đơn ${code(orderId)}: ${terms}. Bạn mở Đơn hàng để đồng ý hoặc từ chối, hoặc chờ cửa hàng gọi lại.`, orderId, tx);
+        return { id: orderId, status: 'awaiting_approval', officialQuotationId };
+      }
+      const approved = await this.applyApproval(tx, { ...order, status: 'awaiting_approval', pickup_at: pickupAt });
+      await this.notifications.notifyShop(order.provider_id, 'quote_approved',
+        `Khách đã đồng ý giá đơn ${code(orderId)} qua điện thoại. Bắt đầu sửa được${pickupAt ? `, hẹn trả máy ${vietnamTime(pickupAt)}` : ''}.`, orderId, tx, crew);
+      await this.notifications.notify(order.customer_id, 'price_agreed',
+        `Cửa hàng đã chốt với bạn đơn ${code(orderId)}: ${terms}. Cửa hàng bắt đầu sửa. ${wrong}`, orderId, tx);
+      return approved;
+    }).catch(e => mapDbError(e, 'Không thể ghi giá đã báo khách'));
+  }
+
+  private async pickupTime(tx: Tx, providerId: string, value?: string) {
+    if (!value) throw new BadRequestException('Hãy ghi giờ hẹn khách tới lấy máy');
+    const at = new Date(value);
+    if (at <= new Date()) throw new BadRequestException('Giờ lấy máy phải ở tương lai');
+    if (at.getTime() > Date.now() + 90 * 86_400_000) throw new BadRequestException('Giờ lấy máy chỉ trong 90 ngày tới');
+    const { opening_hours } = await tx.providers.findUniqueOrThrow({ where: { id: providerId }, select: { opening_hours: true } });
+    if (nextOpening(at, shopHours(opening_hours)) > at) throw new BadRequestException('Giờ lấy máy phải trong giờ mở cửa của cửa hàng');
+    return at;
+  }
+
+  /** Saves the fault and, when there is one, the price. The repair then waits for the customer's answer. */
+  private async recordInspection(tx: Tx, order: OrderRow, dto: InspectRepairOrderDto) {
+    const orderId = order.id;
+    let officialQuoteId: string | null = null;
+    if (!dto.officialQuote && !order.official_quotation_id
+      && linesTotal((await tx.quotations.findUniqueOrThrow({ where: { id: order.quotation_id }, select: { items: true } })).items) === 0n) {
+      throw new BadRequestException('Máy này chưa có giá. Hãy nhập báo giá cho khách.');
+    }
+    if (dto.officialQuote) {
+      const asked = new Date(dto.officialQuote.expiresAt);
+      if (Number.isNaN(asked.getTime()) || asked <= new Date()) {
+        throw new BadRequestException('Thời hạn báo giá chính thức phải ở tương lai');
+      }
+      // The device is in the shop, so the price holds for as long as the customer may still answer (BR-092).
+      const expiresAt = new Date(Math.max(asked.getTime(), Date.now() + ANSWER_DAYS * 86_400_000));
+      await tx.quotations.updateMany({
+        where: { request_id: order.request_id, provider_id: order.provider_id, kind: { not: 'change' }, status: 'sent' }, data: { status: 'expired' },
+      });
+      const items = quoteLines(dto.officialQuote.items);
+      const official = await tx.quotations.create({
+        data: {
+          request_id: order.request_id, provider_id: order.provider_id,
+          version: await nextVersion(tx, order.request_id, order.provider_id), kind: 'official', status: 'sent',
+          items, terms: dto.officialQuote.terms.trim(),
+          warranty_terms: careOnly(linesOf(items as Prisma.JsonValue)) ? NO_CARE_WARRANTY : dto.officialQuote.warrantyTerms.trim(),
+          duration_minutes: dto.officialQuote.durationMinutes, expires_at: expiresAt,
+        },
+      });
+      officialQuoteId = official.id;
+    }
+    await tx.repair_orders.update({
+      where: { id: orderId },
+      data: { inspection_result: dto.inspectionResult.trim(), status: 'awaiting_approval' },
+    });
+    return { id: orderId, status: 'awaiting_approval', officialQuotationId: officialQuoteId };
   }
 
   /** What both sides sign when the device changes hands (BR-089). */
@@ -811,9 +799,10 @@ export class RepairService {
     const order = await this.loadAuthorizedOrder(this.db, userId, orderId, 'any');
     const [taken] = await this.db.$queryRaw<{ at: Date; name: string | null }[]>`
       SELECT a.created_at AS at, u.full_name AS name FROM audit_logs a LEFT JOIN users u ON u.id=a.actor_id
-      WHERE a.entity='repair_orders' AND a.after_values->>'id'=${orderId} AND a.after_values->>'status'='inspecting'
+      WHERE a.entity='repair_orders' AND a.after_values->>'id'=${orderId} AND a.after_values->>'status' IN ('collected','inspecting')
       ORDER BY a.created_at LIMIT 1`;
     if (!taken) throw new ConflictException('Cửa hàng chưa nhận máy của đơn này');
+    const [photos] = await this.db.$queryRaw<{ count: number }[]>`SELECT coalesce(cardinality(device_photos),0) AS count FROM repair_orders WHERE id=${orderId}::uuid`;
     const { repair_requests: request, booked_quote: { providers: shop }, provider_members: technician } = await this.db.repair_orders.findUniqueOrThrow({
       where: { id: orderId }, select: {
         repair_requests: { include: { users: { select: { full_name: true, phone: true } } } },
@@ -823,11 +812,12 @@ export class RepairService {
     });
     return {
       code: code(orderId), receivedAt: taken.at, receivedBy: taken.name, technician: technician.users.full_name,
-      shop: { name: shop.name, address: `${shop.address_line}, ${shop.city}`, hotline: shop.hotline },
-      customer: { name: request.users.full_name, phone: request.users.phone },
+      shop: { name: shop.name, address: fullAddress(shop), hotline: shop.hotline },
+      customer: { name: request.users.full_name, phone: request.contact_phone ?? request.users.phone },
+      collectedFrom: order.collect_from ? request.visit_address : null, photos: photos.count,
       device: request.device_description, serialNumber: request.serial_number, condition: request.intake_note,
       symptoms: request.symptoms.replace(BOOKING_MARKS, ''),
-      scheduledAt: request.origin === 'web' ? order.start_at : null,
+      scheduledAt: request.origin === 'web' ? order.collect_from ?? order.start_at : null,
     };
   }
 
@@ -846,28 +836,11 @@ export class RepairService {
   /** Home visits depend on the technician, and a bought part has its own order to cancel. */
   private async assertAtStore(tx: Tx, orderId: string, requestId: string) {
     const request = await tx.repair_requests.findUniqueOrThrow({ where: { id: requestId }, select: { service_mode: true } });
-    if (request.service_mode !== 'at_store') throw new ConflictException('Lịch sửa tận nơi: quản lý hủy lịch hoặc hẹn lại với khách');
+    if (request.service_mode !== 'at_store') throw new ConflictException(request.service_mode === 'pickup' ? 'Lịch lấy máy tận nơi: hãy ghi ở mục Lấy, trả máy' : 'Lịch sửa tận nơi: quản lý hủy lịch hoặc hẹn lại với khách');
     if (await tx.orders.count({ where: { repair_order_id: orderId } })) throw new ConflictException('Lịch này kèm đơn linh kiện. Hãy xử lý ở mục Đơn linh kiện');
   }
 
   // Ends a visit without acceptance: free the technician and leave only a payable total, if any.
-  private async closeVisit(tx: Tx, orderId: string, lines: Line[]) {
-    const items = lines as unknown as Prisma.InputJsonValue;
-    const total = linesTotal(items as Prisma.JsonValue);
-    const status = total > 0n ? 'awaiting_settlement' : 'cancelled';
-    await tx.repair_orders.update({
-      where: { id: orderId }, data: { status, visit_status: total > 0n ? 'completed' : 'cancelled', items },
-    });
-    let paymentId: string | null = null;
-    if (total > 0n) {
-      const payment = await tx.payments.create({
-        data: { repair_order_id: orderId, method: 'cash', amount: total, status: 'unpaid' },
-      });
-      paymentId = payment.id;
-    }
-    return { status, total: asMoney(total) ?? 0, paymentId };
-  }
-
   async approveOfficial(customerId: string, orderId: string, dto: ApproveOfficialDto, actorId = customerId) {
     return withActor(this.db, actorId, async tx => {
       await lockSubject(tx, null, orderId);
@@ -875,47 +848,54 @@ export class RepairService {
       if (order.status !== 'awaiting_approval') {
         throw new ConflictException('Đơn không ở trạng thái chờ duyệt báo giá chính thức');
       }
-      let lines = linesOf(order.items);
       if (!dto.approved) {
-        // Work approved in an earlier round stays payable. Otherwise the inspection is free (BR-026).
-        if (!order.official_quotation_id) {
-          lines = voidQuoted(lines, ' (khách không duyệt)');
-        }
         await this.notifications.notifyShop(order.provider_id, 'quote_declined',
           `Khách không sửa tiếp đơn ${code(orderId)}. Hãy trả máy, không thu phí kiểm tra.`, orderId, tx,
           { technicianId: order.technician_user_id });
-        return { id: orderId, ...await this.closeVisit(tx, orderId, lines) };
+        return { id: orderId, ...await declineRepair(tx, order) };
       }
-      const official = await tx.quotations.findFirst({
-        where: { request_id: order.request_id, provider_id: order.provider_id, kind: 'official', status: 'sent' },
-        orderBy: { version: 'desc' },
-      });
-      const chosenQuoteId = official?.id ?? order.official_quotation_id ?? order.quotation_id;
-      if (dto.quotationId && dto.quotationId !== chosenQuoteId) {
-        throw new ConflictException('Báo giá đã chọn không còn hiệu lực. Vui lòng xem báo giá mới nhất.');
-      }
-      if (official) {
-        const prevAccepted = await tx.quotations.findFirst({
-          where: { request_id: order.request_id, kind: { not: 'change' }, status: 'accepted' },
-        });
-        if (prevAccepted) {
-          await tx.quotations.update({ where: { id: prevAccepted.id }, data: { status: 'superseded' } });
-        }
-        await tx.quotations.update({ where: { id: official.id }, data: { status: 'accepted' } });
-        lines = [...voidQuoted(lines, ' (thay bằng báo giá chính thức)'), ...linesOf(official.items)];
-      } else if (!lines.length) {
-        // Bundles and re-inspections already carry the agreed lines. Copying again would charge twice.
-        lines = linesOf((await tx.quotations.findUniqueOrThrow({ where: { id: chosenQuoteId }, select: { items: true } })).items);
-      }
-      await tx.repair_orders.update({
-        where: { id: orderId },
-        data: { official_quotation_id: chosenQuoteId, status: 'repairing', items: toLines(lines) },
-      });
+      const approved = await this.applyApproval(tx, order, dto.quotationId);
       await this.notifications.notifyShop(order.provider_id, 'quote_approved',
         `Khách đã duyệt giá đơn ${code(orderId)}. Bắt đầu sửa được.`, orderId, tx,
         { technicianId: order.technician_user_id });
-      return { id: orderId, status: 'repairing', officialQuotationId: chosenQuoteId };
+      return approved;
     }).catch(e => mapDbError(e, 'Không thể duyệt báo giá chính thức'));
+  }
+
+  /** Turns the latest price into the agreed one and lets the repair start. */
+  private async applyApproval(tx: Tx, order: OrderRow, quotationId?: string) {
+    const orderId = order.id;
+    let lines = linesOf(order.items).filter(l => !l.trip);
+    const official = await tx.quotations.findFirst({
+      where: { request_id: order.request_id, provider_id: order.provider_id, kind: 'official', status: 'sent' },
+      orderBy: { version: 'desc' },
+    });
+    const chosenQuoteId = official?.id ?? order.official_quotation_id ?? order.quotation_id;
+    if (quotationId && quotationId !== chosenQuoteId) {
+      throw new ConflictException('Báo giá đã chọn không còn hiệu lực. Vui lòng xem báo giá mới nhất.');
+    }
+    if (official) {
+      const prevAccepted = await tx.quotations.findFirst({
+        where: { request_id: order.request_id, kind: { not: 'change' }, status: 'accepted' },
+      });
+      if (prevAccepted) {
+        await tx.quotations.update({ where: { id: prevAccepted.id }, data: { status: 'superseded' } });
+      }
+      await tx.quotations.update({ where: { id: official.id }, data: { status: 'accepted' } });
+      lines = [...voidQuoted(lines, ' (thay bằng báo giá chính thức)'), ...linesOf(official.items)];
+    } else if (!lines.length) {
+      // Bundles and re-inspections already carry the agreed lines. Copying again would charge twice.
+      lines = linesOf((await tx.quotations.findUniqueOrThrow({ where: { id: chosenQuoteId }, select: { items: true } })).items);
+    }
+    await tx.repair_orders.update({
+      where: { id: orderId },
+      data: {
+        official_quotation_id: chosenQuoteId, status: 'repairing', items: toLines(withTrips(lines, order)),
+        // An answer that came after the promised hour leaves that promise empty.
+        ...(order.pickup_at && order.pickup_at <= new Date() ? { pickup_at: null } : {}),
+      },
+    });
+    return { id: orderId, status: 'repairing', officialQuotationId: chosenQuoteId };
   }
 
   async createChangeRequest(userId: string, orderId: string, dto: CreateChangeRequestDto) {
@@ -955,13 +935,13 @@ export class RepairService {
           : dto.stopRepair ? 'không duyệt phát sinh và dừng sửa' : 'không duyệt phát sinh, sửa tiếp theo giá cũ'}.`,
         order.id, tx, { technicianId: order.technician_user_id });
       if (!dto.approved && dto.stopRepair) {
-        const closed = await this.closeVisit(tx, order.id, linesOf(order.items));
+        const closed = await closeVisit(tx, order.id, linesOf(order.items));
         return { id: cr.id, status: nextCrStatus, repairOrderStatus: closed.status, total: closed.total, paymentId: closed.paymentId };
       }
       const nextOrderStatus = 'repairing';
       await tx.repair_orders.update({ where: { id: order.id }, data: {
         status: nextOrderStatus,
-        ...(dto.approved ? { items: toLines([...linesOf(order.items), ...linesOf(cr.items).map(l => ({ ...l, change_id: cr.id }))]) } : {}),
+        ...(dto.approved ? { items: toLines(withTrips([...linesOf(order.items), ...linesOf(cr.items).map(l => ({ ...l, change_id: cr.id }))], order)) } : {}),
       } });
       return { id: cr.id, status: nextCrStatus, repairOrderStatus: nextOrderStatus };
     }).catch(e => mapDbError(e, 'Không thể xử lý yêu cầu phát sinh'));
@@ -986,9 +966,11 @@ export class RepairService {
         where: { id: orderId },
         data: { test_result: dto.testResult.trim(), status: 'awaiting_acceptance' },
       });
+      if (order.return_home) await this.notifications.notifyShop(order.provider_id, 'return_ready',
+        `Đơn ${code(orderId)} đã sửa xong. Hãy gọi khách và phân người mang máy trả.`, orderId, tx, { actorId: userId });
       await this.notifications.notify(
         order.customer_id, 'ready_for_acceptance',
-        'Thiết bị đã sửa chữa và kiểm thử xong, mời bạn nghiệm thu.',
+        `Máy đã sửa và chạy thử xong. ${order.return_home ? 'Cửa hàng sẽ gọi rồi mang máy tới trả bạn.' : 'Mời bạn tới nhận.'}`,
         orderId, tx,
       );
       return { id: orderId, status: 'awaiting_acceptance' };
@@ -998,47 +980,89 @@ export class RepairService {
   async completeByCustomer(customerId: string, orderId: string, dto: CompleteRepairDto, actorId = customerId) {
     if (!dto.accepted && !dto.reason?.trim()) throw new BadRequestException('Hãy ghi máy còn lỗi gì để cửa hàng xử lý');
     return withActor(this.db, actorId, async tx => {
-      const bundle = await tx.orders.findFirst({ where: { repair_order_id: orderId, customer_id: customerId } });
-      if (bundle) await lockSubject(tx, bundle.checkout_group_id);
-      await lockSubject(tx, null, orderId);
+      await this.lockWithParts(tx, orderId);
       const order = await this.loadAuthorizedOrder(tx, customerId, orderId, 'customer');
       if (order.status !== 'awaiting_acceptance') {
         throw new ConflictException('Đơn không ở trạng thái chờ nghiệm thu');
       }
       const crew = { technicianId: order.technician_user_id };
+      if (order.trip_fee !== null && !order.test_result) throw new ConflictException('Máy này không sửa, chỉ chờ trả lại');
+      if (dto.accepted && order.return_home) throw new ConflictException('Bạn thanh toán sau khi nhân viên mang máy tới');
       if (!dto.accepted) {
-        await tx.repair_orders.update({ where: { id: orderId }, data: { status: 'repairing' } });
+        await tx.repair_orders.update({ where: { id: orderId }, data: { status: 'repairing', courier_id: null } });
         await this.notifications.notifyShop(order.provider_id, 'repair_rework',
           `Khách chưa nghiệm thu đơn ${code(orderId)}: ${dto.reason!.trim()}`, orderId, tx, crew);
         return { id: orderId, status: 'repairing' };
       }
-      const now = new Date();
-      const total = linesTotal(order.items);
-      const existingPaid = order.payments.find(p => p.status === 'paid');
-      const finalStatus = total === 0n || existingPaid ? 'completed' : 'awaiting_settlement';
-      await tx.repair_orders.update({
-        where: { id: orderId },
-        data: { accepted_at: now, status: finalStatus, visit_status: 'completed' },
-      });
-      let paymentId = existingPaid?.id ?? null;
-      if (total > 0n && !existingPaid) {
-        const payment = await tx.payments.create({
-          data: { repair_order_id: orderId, method: 'cash', amount: total, status: 'unpaid' },
-        });
-        paymentId = payment.id;
-      }
-      if (finalStatus === 'completed') await issueRepairWarranty(tx, orderId, customerId);
-      // The part was fitted at the shop, so accepting the work is also receiving the part (BR-051).
-      const part = bundle && await tx.orders.findUniqueOrThrow({ where: { id: bundle.id } });
-      if (part && ['confirmed', 'processing', 'shipping', 'delivered'].includes(part.status)) {
-        await tx.orders.update({ where: { id: part.id }, data: { status: 'completed' } });
-        await issueOrderWarranties(tx, part.id, customerId);
-      }
+      const { total, due } = await this.accept(tx, order);
+      const finalStatus = due ? 'awaiting_settlement' : 'completed';
       await this.notifications.notifyShop(order.provider_id, 'repair_accepted',
         `Khách đã nghiệm thu đơn ${code(orderId)}.${finalStatus === 'awaiting_settlement' ? ` Cần thu ${(asMoney(total) ?? 0).toLocaleString('vi-VN')} đ.` : ''}`,
         orderId, tx, crew);
-      return { id: orderId, status: finalStatus, total: asMoney(total) ?? 0, paymentId };
+      return { id: orderId, status: finalStatus, total: asMoney(total) ?? 0,
+        paymentId: due?.id ?? order.payments.find(p => p.status === 'paid')?.id ?? null };
     }).catch(e => mapDbError(e, 'Không thể nghiệm thu đơn sửa chữa'));
+  }
+
+  /** A repair may come with parts bought in the same checkout. Those are locked first, like every other writer does. */
+  async lockWithParts(tx: Tx, orderId: string) {
+    const bundle = await tx.orders.findFirst({ where: { repair_order_id: orderId }, select: { checkout_group_id: true } });
+    if (bundle) await lockSubject(tx, bundle.checkout_group_id);
+    await lockSubject(tx, null, orderId);
+  }
+
+  /** Closes the work. With nothing left to pay it also completes the repair; otherwise it returns the payment due. */
+  async accept(tx: Tx, order: OrderRow) {
+    const total = linesTotal(order.items);
+    const owed = total > 0n && !order.payments.some(p => p.status === 'paid');
+    await tx.repair_orders.update({
+      where: { id: order.id },
+      data: { accepted_at: new Date(), status: owed ? 'awaiting_settlement' : 'completed', visit_status: 'completed' },
+    });
+    const due = owed ? await tx.payments.create({
+      data: { repair_order_id: order.id, method: 'cash', amount: total, status: 'unpaid' },
+    }) : null;
+    if (!due) await issueRepairWarranty(tx, order.id, order.customer_id);
+    // The part was fitted at the shop, so accepting the work is also receiving the part (BR-051).
+    const part = await tx.orders.findFirst({ where: { repair_order_id: order.id, customer_id: order.customer_id } });
+    if (part && ['confirmed', 'processing', 'shipping', 'delivered'].includes(part.status)) {
+      await tx.orders.update({ where: { id: part.id }, data: { status: 'completed' } });
+      await issueOrderWarranties(tx, part.id, order.customer_id);
+    }
+    return { total, due };
+  }
+
+  /** Chooses who carries the device back, and charges or drops that trip. */
+  async setReturn(tx: Tx, order: OrderRow, home: boolean) {
+    const lines = linesOf(order.items);
+    const { items } = await tx.repair_orders.update({ where: { id: order.id }, data: {
+      return_home: home, ...(home ? {} : { courier_id: null }),
+      ...(lines.some(l => l.trip) ? { items: toLines(withTrips(lines, { ...order, return_home: home })) } : {}),
+    } });
+    return { return_home: home, items };
+  }
+
+  /** The shop gives the device back and takes the cash in one step, so the customer confirms nothing (BR-091). */
+  async handOver(userId: string, orderId: string) {
+    return withActor(this.db, userId, async tx => {
+      await this.lockWithParts(tx, orderId);
+      const order = await this.loadAuthorizedOrder(tx, userId, orderId, 'counter');
+      if (order.customer_id === userId) throw new ForbiddenException('Bạn không thể tự giao máy cho mình');
+      if (order.status !== 'awaiting_acceptance') throw new ConflictException('Chỉ giao máy khi đã sửa và chạy thử xong');
+      // The customer came to collect it, so nobody brings it back.
+      if (order.return_home) Object.assign(order, await this.setReturn(tx, order, false));
+      const { total, due } = await this.accept(tx, order);
+      if (due) {
+        await assertProviderMember(tx, order.provider_id, userId, ['owner', 'manager']);
+        await recordCash(tx, due);
+        await tx.repair_orders.update({ where: { id: orderId }, data: { status: 'completed' } });
+        await issueRepairWarranty(tx, orderId, order.customer_id);
+      }
+      await this.notifications.notify(order.customer_id, 'repair_handed_over',
+        `Cửa hàng đã giao máy${due ? ` và thu ${(asMoney(total) ?? 0).toLocaleString('vi-VN')} đ tiền mặt` : ''} cho đơn ${code(orderId)}. Nếu không đúng, hãy gửi khiếu nại trong đơn sửa.`,
+        orderId, tx);
+      return { id: orderId, status: 'completed', total: asMoney(total) ?? 0, paymentId: due?.id ?? null };
+    }).catch(e => mapDbError(e, 'Không thể giao máy'));
   }
 
   // UC-06: Atomic bundle purchase + installation with same verified provider.

@@ -6,11 +6,15 @@ import { PrismaService } from '../../prisma/prisma.module';
 import { asMoney, assertProviderMember, mapDbError, withActor } from '../../middleware/transaction.helper';
 import { linesTotal } from '../../middleware/lines';
 import { dropMember, setMember, setTechnician, syncShopRoles } from './staff';
-import { isOpenOn, shopHours } from '../repair/booking-window';
+import { isOpenOn, SLOT_STEP_MINUTES, shopHours } from '../repair/booking-window';
 import {
   AddMemberDto, AddTechnicianDto, CreateServicePriceDto, ProviderQueryDto,
   RegisterProviderDto, ServicesCatalogQueryDto, SlotsQueryDto, UpdateProviderDto, UpdateServicePriceDto,
 } from './providers.dto';
+
+/** Where and for how much the shop fetches devices. No areas means it does not (BR-103). */
+const pickupOf = (p: { pickup_areas: string[]; pickup_fee: bigint; pickup_free_from: bigint | null }) =>
+  ({ areas: p.pickup_areas, fee: asMoney(p.pickup_fee) ?? 0, freeFrom: asMoney(p.pickup_free_from) });
 
 @Injectable()
 export class ProvidersService {
@@ -35,7 +39,7 @@ export class ProvidersService {
       isServiceProvider: p.is_service,
       returnPolicy: p.return_policy,
       specialties: p.specialties,
-      openingHours: p.opening_hours,
+      openingHours: p.opening_hours, pickup: pickupOf(p),
       activeTechnicianCount: p._count.provider_members,
     }));
   }
@@ -74,7 +78,7 @@ export class ProvidersService {
       isServiceProvider: p.is_service,
       returnPolicy: p.return_policy,
       specialties: p.specialties,
-      openingHours: p.opening_hours,
+      openingHours: p.opening_hours, pickup: pickupOf(p),
       technicians: p.provider_members.map(t => ({
         id: t.technician_id, userId: t.user_id, fullName: t.users.full_name, skills: t.skills,
       })),
@@ -129,6 +133,11 @@ export class ProvidersService {
           ...(dto.returnPolicy !== undefined && shop.is_seller ? { return_policy: dto.returnPolicy.trim() } : {}),
           ...(dto.specialties !== undefined && shop.is_service ? { specialties: dto.specialties } : {}),
           ...(dto.openingHours !== undefined && shop.is_service ? { opening_hours: { ...dto.openingHours } as Prisma.InputJsonValue } : {}),
+          ...(shop.is_service ? {
+            ...(dto.pickupAreas !== undefined ? { pickup_areas: [...new Set(dto.pickupAreas.map(a => a.trim()))] } : {}),
+            ...(dto.pickupFee !== undefined ? { pickup_fee: dto.pickupFee } : {}),
+            ...(dto.pickupFreeFrom !== undefined ? { pickup_free_from: dto.pickupFreeFrom || null } : {}),
+          } : {}),
           ...(dto.position ? { latitude: dto.position.latitude, longitude: dto.position.longitude } : {}),
         },
       });
@@ -372,7 +381,7 @@ export class ProvidersService {
       select: { technician_user_id: true, start_at: true, end_at: true },
     });
 
-    const stepMs = 30 * 60 * 1000;
+    const stepMs = SLOT_STEP_MINUTES * 60 * 1000;
     const durMs = query.durationMinutes * 60 * 1000;
     const now = Date.now();
     const slots: { technicianId: string; technicianName: string; startAt: string; endAt: string }[] = [];

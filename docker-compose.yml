@@ -53,6 +53,7 @@ services:
       VNPAY_HASH_SECRET: ${VNPAY_HASH_SECRET:-}
       SMTP_USER: ${SMTP_USER:-}
       SMTP_PASS: ${SMTP_PASS:-}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
       WEB_URL: ${DOCKER_WEB_URL:-http://localhost:${DOCKER_WEB_PORT:-8080}}
     volumes:
       - product_images:/app/images

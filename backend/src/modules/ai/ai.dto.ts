@@ -1,8 +1,10 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { Type } from 'class-transformer';
 import {
-  ArrayMaxSize, IsArray, IsBoolean, IsDateString, IsIn, IsInt, IsOptional, IsString,
-  IsUUID, Length, Matches, Max, MaxLength, Min, NotContains,
+  IsBoolean, IsDateString, IsIn, IsInt, IsOptional, IsString,
+  IsUUID, Length, Matches, Max, MaxLength, Min, NotContains, ValidateNested,
 } from 'class-validator';
+import { PickupPlaceDto } from '../repair/repair.dto';
 
 export class PreviewDto {
   @ApiProperty() @IsString() @Length(1, 100) @NotContains('@')
@@ -42,13 +44,25 @@ export class ToCartDto {
   recommendationId!: string;
 }
 
-export class ToRepairRequestDto {
-  @ApiProperty() @IsString() @Length(2, 80) @Matches(/\S/)
-  city!: string;
+export class BookAnalysisDto {
+  @ApiProperty() @IsUUID()
+  providerId!: string;
 
-  @ApiPropertyOptional({ type: [String] })
-  @IsOptional() @IsArray() @ArrayMaxSize(10) @IsUUID('4', { each: true })
-  providerIds?: string[];
+  @ApiProperty({ description: 'Giờ mang máy tới, lấy từ GET /providers/:id/slots?durationMinutes=30' }) @IsDateString()
+  visitAt!: string;
+
+  @ApiPropertyOptional() @IsOptional() @IsString() @Length(2, 200) @Matches(/\S/)
+  deviceDescription?: string;
+
+  @ApiPropertyOptional() @IsOptional() @IsString() @Length(3, 1500)
+  notes?: string;
+
+  @ApiPropertyOptional() @IsOptional() @Matches(/^(?:0|\+84)\d{9,10}$/, { message: 'Số điện thoại chưa đúng' })
+  contactPhone?: string;
+
+  @ApiPropertyOptional({ type: () => PickupPlaceDto, description: 'Cửa hàng tới lấy máy; visitAt là đầu khung giờ lấy' })
+  @IsOptional() @ValidateNested() @Type(() => PickupPlaceDto)
+  pickup?: PickupPlaceDto;
 }
 
 export class AiPreviewOrderDto {

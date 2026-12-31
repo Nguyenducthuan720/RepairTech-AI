@@ -49,8 +49,9 @@ export function Assistant({ layout, models, shop, draft, onClose, onNavigate, on
   const session = useRef(0)
   const model = models.find(m => m.id === modelId)
   const analysed = messages.reduce((found, m, i) => m.response && !m.response.intent ? i : found, -1)
-  const chatTask = useChatTask({ shop, described: analysed > 0 ? messages[analysed - 1].text : undefined, onTurns: turns => setMessages(prev => [...prev, ...turns]),
-    device: { modelId: model?.id, name: model ? `${model.brand} ${model.model}` : deviceDesc.trim() || undefined } })
+  const described = analysed > 0 ? messages[analysed - 1].text : undefined
+  const device = { modelId: model?.id, name: model ? `${model.brand} ${model.model}` : deviceDesc.trim() || undefined }
+  const chatTask = useChatTask({ shop, described, device, onTurns: turns => setMessages(prev => [...prev, ...turns]) })
   const working = busy || chatTask.busy
 
   /** The answer already on screen may open a guided order or booking. */
@@ -254,28 +255,12 @@ export function Assistant({ layout, models, shop, draft, onClose, onNavigate, on
     }
   }
 
-  async function handleCreateRepairRequest(analysisId: string) {
-    setBusy(true)
+  /** Books in the chat, with the description already given. */
+  function handleBookFromAnalysis(analysisId: string) {
+    setLatestResponse(null)
     setError('')
     setStatusNotice('')
-    try {
-      if (!city.trim()) {
-        setError('Hãy nhập tỉnh hoặc thành phố tiếp nhận trước khi tạo yêu cầu sửa chữa.')
-        return
-      }
-      const created = await aiApi.toRepairRequest(analysisId, city.trim())
-      const code = created.id.slice(0, 8).toUpperCase()
-      if (!created.recipientCount) {
-        setStatusNotice(`Đã lưu yêu cầu #${code}, nhưng chưa có đơn vị sửa chữa nào tại ${city.trim()}. Hãy hủy yêu cầu này rồi đổi khu vực.`)
-        return
-      }
-      setStatusNotice(`Đã gửi yêu cầu sửa chữa #${code} đến ${created.recipientCount} đơn vị.`)
-      onNavigate('tracking', 'repairs')
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Không thể tạo yêu cầu sửa chữa.')
-    } finally {
-      setBusy(false)
-    }
+    chatTask.start('book', { analysisId, modelId: device.modelId, device: device.name, symptoms: described?.slice(0, 1200) }, { user: 'Đặt lịch giúp tôi' })
   }
 
   async function handleFeedback(helpful: boolean) {
@@ -297,10 +282,9 @@ export function Assistant({ layout, models, shop, draft, onClose, onNavigate, on
     && (result.unresolved || result.recommendations?.length || result.referenceParts?.length || result.products?.length))
   const results = result?.unresolved ? <NextStepsPanel
             response={result}
-            city={city}
             busy={busy}
             onAddToCart={handleAddRecToCart}
-            onRequestRepair={handleCreateRepairRequest}
+            onRequestRepair={handleBookFromAnalysis}
             onOpenRepair={() => onNavigate('repair')}
             onOpenStore={onOpenStore}
             onOpenProduct={onOpenProduct}
@@ -309,7 +293,7 @@ export function Assistant({ layout, models, shop, draft, onClose, onNavigate, on
             city={city}
             busy={busy}
             onAddRecToCart={handleAddRecToCart}
-            onCreateRepairRequest={handleCreateRepairRequest}
+            onCreateRepairRequest={handleBookFromAnalysis}
             onOpenRepairPage={() => onNavigate('repair')}
             onOpenStorePage={() => onOpenStore(result?.categoryCode ?? result?.referenceParts?.[0]?.categoryCode
               ?? result?.recommendations?.find(r => r.categoryCode)?.categoryCode ?? '')}

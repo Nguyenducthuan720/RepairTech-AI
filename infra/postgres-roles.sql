@@ -43,7 +43,7 @@ GRANT SELECT, INSERT, UPDATE ON service_prices, repair_requests, quotations, rep
 
 -- Billing & refunds
 GRANT SELECT, INSERT ON payments, payment_transactions TO repairtech_api;
-GRANT UPDATE (amount, status, refund_allocated, refunded) ON payments TO repairtech_api;
+GRANT UPDATE (amount, status, refund_allocated, refunded, taken_by, taken_at) ON payments TO repairtech_api;
 GRANT UPDATE (status) ON payment_transactions TO repairtech_api;
 
 -- After-sales

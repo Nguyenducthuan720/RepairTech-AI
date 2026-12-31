@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import {
-  accountApi, ApiError, call, login, logout, paymentsApi, restore,
+  accountApi, ApiError, call, confirmEmail, login, loginWithGoogle, logout, paymentsApi, restore,
   type Cart, type CartLine, type Order, type PaymentInitResponse, type PaymentMethod, type Profile,
 } from '@/lib/shop-api'
 
-export type ShopScreen = 'login' | 'register' | 'verify' | 'forgot' | 'reset'
+export type ShopScreen = 'login' | 'register' | 'verify' | 'code' | 'forgot' | 'reset'
 export type PickedItem = { id: string; price: number | null; quantity?: number; onAdded?: () => void }
 export type ToastState = { text: string; failed?: boolean }
 export type Credentials = { email: string; password: string; fullName: string }
@@ -14,10 +14,12 @@ export function useShop() {
   const [cart, setCart] = useState<Cart>()
   const [screen, setScreen] = useState<ShopScreen>()
   const [message, setMessage] = useState('')
-  const [resetCode, setResetCode] = useState('')
+  const [resetEmail, setResetEmail] = useState('')
   const [toast, setToast] = useState<ToastState | null>(null)
   const [busy, setBusy] = useState(false)
   const [ready, setReady] = useState(false)
+  /** An account waiting for the code from its mailbox. Memory only. */
+  const [signUp, setSignUp] = useState({ email: '', password: '' })
   const toastTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const intent = useRef<PickedItem | undefined>(undefined)
   const attempt = useRef({ payload: '', key: '' })
@@ -125,21 +127,58 @@ export function useShop() {
   function authenticate({ email, password, fullName }: Credentials) {
     void run(async () => {
       if (screen === 'register') {
-        const result = await call<{ status: string }>('auth/register', 'POST', { email, password, fullName })
+        const result = await call<{ status: string; codeSent?: boolean }>('auth/register', 'POST', { email, password, fullName })
         if (result.status !== 'active') {
-          setScreen('verify')
+          setSignUp({ email, password })
+          setScreen(result.codeSent ? 'code' : 'verify')
           return
         }
       }
-      await login(email, password)
-      const loaded = await loadUser()
-      if (loaded.roles?.includes('admin')) {
-        intent.current = undefined
-        setScreen(undefined)
+      try {
+        await login(email, password)
+      } catch (error) {
+        if (!(error instanceof ApiError && error.status === 403)) throw error
+        // The password is right but the mailbox was never confirmed.
+        setSignUp({ email, password })
+        setScreen('code')
+        await accountApi.resendCode(email)
         return
       }
-      if (intent.current) await insert(intent.current)
-      else setScreen(undefined)
+      await enter()
+    })
+  }
+
+  async function enter() {
+    const loaded = await loadUser()
+    if (loaded.roles?.includes('admin')) {
+      intent.current = undefined
+      setScreen(undefined)
+      return
+    }
+    if (intent.current) await insert(intent.current)
+    else setScreen(undefined)
+  }
+
+  function signInWithGoogle(credential: string) {
+    void run(async () => {
+      await loginWithGoogle(credential)
+      await enter()
+    })
+  }
+
+  function confirmCode(code: string) {
+    void run(async () => {
+      await confirmEmail(signUp.email, signUp.password, code)
+      setSignUp({ email: '', password: '' })
+      await enter()
+      showToast('Đã tạo tài khoản. Tin về đơn hàng sẽ được gửi tới email của bạn.')
+    })
+  }
+
+  function resendCode() {
+    void run(async () => {
+      await accountApi.resendCode(signUp.email)
+      showToast('Đã gửi mã mới. Mã cũ không dùng được nữa.')
     })
   }
 
@@ -151,18 +190,20 @@ export function useShop() {
     })
   }
 
-  /** The API returns the code only in the demo configuration, because there is no mail service. */
+  /** The code goes to the mailbox only. Asking again replaces it. */
   function forgotPassword(email: string) {
     void run(async () => {
-      setResetCode((await accountApi.forgotPassword(email)).devResetToken ?? '')
+      await accountApi.forgotPassword(email)
+      if (screen === 'reset') showToast('Đã gửi mã mới. Mã cũ không dùng được nữa.')
+      setResetEmail(email)
       setScreen('reset')
     })
   }
 
-  function resetPassword(token: string, password: string) {
+  function resetPassword(code: string, password: string) {
     void run(async () => {
-      await accountApi.resetPassword(token, password)
-      setResetCode('')
+      await accountApi.resetPassword(resetEmail, code, password)
+      setResetEmail('')
       setScreen('login')
       showToast('Đã đổi mật khẩu. Đăng nhập bằng mật khẩu mới.')
     })
@@ -239,7 +280,7 @@ export function useShop() {
 
   return {
     ready, profile, cart, screen, message, toast, busy,
-    resetCode, verifyEmail, forgotPassword, resetPassword, reload: loadUser,
+    resetEmail, signUpEmail: signUp.email, confirmCode, resendCode, signInWithGoogle, verifyEmail, forgotPassword, resetPassword, reload: loadUser,
     open, switchTo, add, syncCart, dismissToast, authenticate, change, placeOrder, refreshCart, signOut,
   }
 }

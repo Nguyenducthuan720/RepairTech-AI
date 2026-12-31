@@ -3,7 +3,7 @@ export type PageRoute = 'home' | 'store' | 'part-detail' | 'cart' | 'ai' | 'pc-b
 /** A button under an assistant answer. */
 /** `task` starts a guided order or booking in the chat; `href` leaves the site, for VNPAY. */
 export type ChatAction = { label: string; route: PageRoute; tab?: string; task?: 'order' | 'book'; href?: string }
-export type StartedTask = { kind: 'order' | 'book' | 'choose'; prefill?: { symptoms?: string; mode?: 'on_site'; city?: string; time?: string } }
+export type StartedTask = { kind: 'order' | 'book' | 'choose'; prefill?: { symptoms?: string; city?: string } }
 /** A question sent to the assistant from another page. A new object asks again. */
 export type ChatDraft = { text: string }
 
@@ -33,13 +33,15 @@ export type BookingSlot = { technicianId: string; technicianName: string; startA
 /** What a customer standing at the counter already has at this shop. */
 export type IntakeMatch = {
   requestId: string; repairOrderId: string | null; next: 'receive' | 'convert' | 'in_shop'; status: string
-  device: string; symptoms: string; serialNumber: string | null; startAt: string | null; name: string; phone: string | null; onSite: boolean
+  device: string; symptoms: string; serialNumber: string | null; startAt: string | null; name: string; phone: string | null; onSite: boolean; pickup: boolean
 }
 export type RepairGroup = 'bought_elsewhere' | 'out_of_warranty' | 'on_site_care'
-export type RepairShop = { id: string; name: string; city: string; addressLine: string; hotline: string | null }
+export type RepairShop = { id: string; name: string; city: string; addressLine: string; hotline: string | null; pickup?: PickupOffer }
+/** Where the shop fetches devices, and what each trip costs. No areas: it does not. */
+export type PickupOffer = { areas: string[]; fee: number; freeFrom: number | null }
 export type RepairRequestSummary = {
   origin: 'web' | 'counter'
-  serviceMode: 'at_store' | 'on_site'
+  serviceMode: 'at_store' | 'on_site' | 'pickup'
   visitAddress: string | null
   distanceKm: number | null
   needsConsult: boolean
@@ -63,8 +65,16 @@ export type RepairRequestSummary = {
 export type RepairOrderSummary = {
   /** Set when the customer did not come to the booked hour. */
   missedAt?: string | null
+  /** When the customer was told to collect the device. */
+  pickupAt?: string | null
+  /** For the shop only: the customer to phone about the price; `late` after two days without an answer (BR-093). */
+  callCustomer?: { name: string; phone: string | null; late: boolean } | null
+  /** Set when the shop fetches the device. `missed`: nobody was there, another window is needed (BR-106). */
+  trip?: { from: string; to: string; address: string | null; returnHome: boolean; fee: number; freeFrom: number | null; courier: { id: string; name: string } | null; missed: boolean } | null
+  /** For the shop only, when `trip` is set. */
+  customer?: { name: string; phone: string | null; device: string } | null
   customerId: string
-  payment: { id: string; method: string; status: string; amount: number } | null
+  payment: { id: string; method: string; status: string; amount: number; takenBy?: string | null } | null
   changeRequests: {
     id: string
     reason: string
@@ -84,10 +94,10 @@ export type RepairOrderSummary = {
   startAt?: string | null
   endAt?: string | null
   total: number
-  items: { id: string; description: string; quantity: number; unitPrice: number; subtotal: number }[]
+  items: { id: string; description: string; purchasedItemId: string | null; quantity: number; unitPrice: number; subtotal: number }[]
 }
 
-export type ClaimStep = { status: string; note: string; dueOn: string | null; at: string }
+export type ClaimStep = { status: string; note: string; dueOn: string | null; at: string; by: 'shop' | 'admin' }
 export type WarrantyItem = {
   id: string
   code: string

@@ -4,6 +4,7 @@ import { PrismaService } from '../../prisma/prisma.module';
 import { assertNotOwnShop, assertProviderMember, mapDbError, Tx, withActor } from '../../middleware/transaction.helper';
 import { NotificationsService } from '../notifications/notifications.module';
 import { CounterDecisionDto, IntakeDto, ReceiveDeviceDto } from './repair.dto';
+import { customersToCall } from './answers';
 import { cleanSerial, RepairService } from './repair.service';
 import { freeInspection, INSPECTION_MINUTES, lockCounter } from './visit';
 
@@ -63,18 +64,18 @@ export class IntakeService {
     }
     return tx.$queryRaw<{
       requestId: string; repairOrderId: string | null; next: 'receive' | 'convert' | 'in_shop'; status: string; device: string; symptoms: string
-      serialNumber: string | null; startAt: Date | null; name: string; phone: string | null; onSite: boolean
+      serialNumber: string | null; startAt: Date | null; name: string; phone: string | null; onSite: boolean; pickup: boolean
     }[]>`
       SELECT r.id AS "requestId", o.id AS "repairOrderId", r.device_description AS device,
-        regexp_replace(r.symptoms, '^\\[[A-Z_]+\\]\\s*|\\s*[—·]\\s*SĐT: [0-9+]+$', '', 'g') AS symptoms, r.serial_number AS "serialNumber",
-        o.start_at AS "startAt", u.full_name AS name, u.phone, r.service_mode='on_site' AS "onSite", coalesce(o.status, r.status) AS status,
+        regexp_replace(r.symptoms, '^\\[[A-Z_]+\\]\\s*', '') AS symptoms, r.serial_number AS "serialNumber",
+        o.start_at AS "startAt", u.full_name AS name, coalesce(r.contact_phone, u.phone) AS phone, r.service_mode='on_site' AS "onSite", r.service_mode='pickup' AS "pickup", coalesce(o.status, r.status) AS status,
         CASE WHEN o.id IS NULL THEN 'convert' WHEN o.status='scheduled' THEN 'receive' ELSE 'in_shop' END AS next
       FROM repair_requests r JOIN users u ON u.id=r.customer_id
       LEFT JOIN repair_orders o ON o.request_id=r.id AND o.status NOT IN ('completed','cancelled')
       WHERE ${providerId}::uuid=ANY(r.recipient_ids) AND NOT ${providerId}::uuid=ANY(r.declined_ids)
         AND (o.provider_id=${providerId}::uuid OR (o.id IS NULL AND r.status IN ('requested','quoted')))
         AND (CASE WHEN ${phone}::text IS NULL THEN r.id::text LIKE ${code + '%'} OR o.id::text LIKE ${code + '%'}
-          ELSE right(regexp_replace(u.phone, '\\D', '', 'g'), 9)=${phone} OR r.symptoms LIKE ${'%SĐT: %' + phone + '%'} END)
+          ELSE right(regexp_replace(u.phone, '\\D', '', 'g'), 9)=${phone} OR right(regexp_replace(r.contact_phone, '\\D', '', 'g'), 9)=${phone} END)
       ORDER BY o.start_at NULLS LAST, r.created_at DESC LIMIT 10`;
   }
 
@@ -84,7 +85,7 @@ export class IntakeService {
       where: { id: orderId, provider_id: providerId }, select: { repair_requests: { select: { service_mode: true } } },
     });
     if (!order) throw new NotFoundException('Không tìm thấy lịch hẹn ở cửa hàng này');
-    if (order.repair_requests.service_mode !== 'at_store') throw new ConflictException('Lịch sửa tận nơi do kỹ thuật viên nhận máy');
+    if (order.repair_requests.service_mode === 'on_site') throw new ConflictException('Lịch sửa tận nơi do kỹ thuật viên nhận máy');
     await this.repair.startInspection(actorId, orderId, dto, 'counter');
     return { repairOrderId: orderId };
   }
@@ -119,7 +120,7 @@ export class IntakeService {
     });
   }
 
-  /** Records what a counter customer said in person. The audit log names the staff member, and the customer is told. */
+  /** Records what a customer said in person or on the phone. The audit log names the staff member, and the customer is told. */
   async decide(actorId: string, orderId: string, dto: CounterDecisionDto) {
     const order = await this.db.repair_orders.findUnique({
       where: { id: orderId },
@@ -127,8 +128,12 @@ export class IntakeService {
     });
     if (!order) throw new NotFoundException('Không tìm thấy đơn sửa chữa');
     await assertProviderMember(this.db, order.provider_id, actorId);
-    if (order.repair_requests.origin !== 'counter') {
-      throw new ForbiddenException('Đơn đặt trên web do khách tự quyết định trong tài khoản của mình');
+    const byPhone = order.repair_requests.origin !== 'counter';
+    if (byPhone) {
+      // A web customer may answer here or on the phone, but only they can accept the finished repair online (BR-093).
+      const call = ['accept', 'rework'].includes(dto.action) ? undefined : (await customersToCall(this.db, [orderId])).get(orderId);
+      if (!call) throw new ForbiddenException('Đơn đặt trên web do khách tự quyết định trong tài khoản của mình');
+      if (!call.phone) throw new ConflictException('Khách chưa lưu số điện thoại nên không ghi nhận qua điện thoại được');
     }
     const customer = order.customer_id;
     const change = order.changes[0]?.id;
@@ -146,8 +151,9 @@ export class IntakeService {
       rework: () => this.repair.completeByCustomer(customer, orderId, { accepted: false, reason: dto.reason }, actorId),
     };
     const result = await actions[dto.action]();
-    await this.notifications.notify(customer, 'counter_decision',
-      `Cửa hàng đã ghi nhận tại quầy: ${COUNTER_TEXT[dto.action]} (đơn #${orderId.slice(0, 8).toUpperCase()}). Nếu không đúng, hãy báo cửa hàng.`, orderId);
+    if (byPhone) await withActor(this.db, actorId, tx => tx.repair_orders.update({ where: { id: orderId }, data: { called_at: new Date() } }));
+    await this.notifications.notify(customer, byPhone ? 'phone_decision' : 'counter_decision',
+      `Cửa hàng đã ghi nhận ${byPhone ? 'qua điện thoại' : 'tại quầy'}: ${COUNTER_TEXT[dto.action]} (đơn #${orderId.slice(0, 8).toUpperCase()}). Nếu không đúng, hãy ${byPhone && dto.action !== 'decline' ? 'gửi khiếu nại trong đơn sửa' : 'báo cửa hàng'}.`, orderId);
     return result;
   }
 

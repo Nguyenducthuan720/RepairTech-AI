@@ -5,6 +5,7 @@ import {
 import { adminApi, type AdminStats, type AiAdminMetrics } from '@/lib/admin-api'
 import { ApiError, type Profile } from '@/lib/shop-api'
 import { PortalShell } from '@/components/portal/PortalShell'
+import { adminNoticeSection } from '@/lib/notices'
 import { ADMIN_PATH } from '@/lib/routes'
 import { Alert } from '@/components/portal/Primitives'
 import { OverviewSection, type AdminSectionId } from '@/pages/admin/sections/OverviewSection'
@@ -118,6 +119,7 @@ export function AdminPortal({
     <PortalShell
       brand={{ icon: Cpu, title: 'RepairTech Admin', subtitle: 'Quản trị hệ thống', className: 'border-outline-variant text-on-surface', iconClassName: 'bg-primary text-on-primary' }}
       area="Quản trị" navLabel="Danh mục quản trị" section={section} onSelect={selectSection}
+      onNotice={notice => selectSection(adminNoticeSection(notice.kind))}
       groups={NAV_GROUPS.map(g => ({ ...g, items: g.items.map(i => ({ ...i, badge: i.badge?.(stats) })) }))}
       onRefresh={triggerRefresh} onSignOut={onSignOut} user={{ name: profile.fullName, detail: profile.email }}
     >

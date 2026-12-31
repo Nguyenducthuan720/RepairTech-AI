@@ -7,7 +7,7 @@ import { AuthGuard, AuthUser, CurrentUser, Roles } from '../../middleware/auth.g
 import { AuthService } from '../auth/auth.service';
 import {
   AiConfirmBundleDto, AiConfirmOrderDto, AiFeedbackDto, AiPreviewBundleDto,
-  AiPreviewOrderDto, CreateConversationDto, HelpDto, PreviewDto, SendMessageDto, ToCartDto, ToRepairRequestDto,
+  AiPreviewOrderDto, CreateConversationDto, HelpDto, PreviewDto, SendMessageDto, ToCartDto, BookAnalysisDto,
   UpgradeAdvisorDto,
 } from './ai.dto';
 import { AiInsightsService } from './ai-insights.service';
@@ -86,13 +86,13 @@ export class AiController {
     return this.ai.addRecommendationToCart(user.id, id, dto.recommendationId);
   }
 
-  @Post('analyses/:id/to-repair-request') @UseGuards(AuthGuard) @Roles('customer')
-  toRepairRequest(
+  @Post('analyses/:id/book-repair') @UseGuards(AuthGuard) @Roles('customer')
+  bookRepair(
     @CurrentUser() user: AuthUser,
     @Param('id', ParseUUIDPipe) id: string,
-    @Body() dto: ToRepairRequestDto,
+    @Body() dto: BookAnalysisDto,
   ) {
-    return this.ai.toRepairRequest(user.id, id, dto.city, dto.providerIds);
+    return this.ai.bookRepair(user.id, id, dto);
   }
 
   // --- Human-in-the-Loop AI Mini-Workflows (Order, Payment & Bundle) ---
@@ -156,11 +156,6 @@ export class AiController {
   @Post('pc-build-suggest') @HttpCode(200)
   pcBuildSuggest(@Body() dto: PcBuildSuggestDto) {
     return this.services.suggestPcBuild(dto);
-  }
-
-  @Post('repair-requests/:id/compare-quotations') @HttpCode(200) @UseGuards(AuthGuard) @Roles('customer')
-  compareQuotations(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
-    return this.insights.compareQuotations(user.id, id);
   }
 
   @Get('admin/metrics') @UseGuards(AuthGuard) @Roles('admin')

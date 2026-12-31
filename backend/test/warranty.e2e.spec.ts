@@ -6,6 +6,7 @@ import { AppModule } from '../src/app.module';
 import { configureApp } from '../src/setup';
 import { ExpiryService } from '../src/modules/platform/expiry.service';
 import { PrismaService } from '../src/prisma/prisma.module';
+import { vietnamSlot } from './slots';
 
 type User = { id: string; auth: { Authorization: string } };
 const DAY = 86400_000;
@@ -33,6 +34,7 @@ describe('Warranty management, public lookup and favorites', () => {
     const { body } = await api().post('/api/v1/providers').set(boss.auth)
       .send({ name, city: 'Ha Noi', addressLine: '10 Cau Giay', isSeller: true, isServiceProvider: true }).expect(201);
     await api().post(`/api/v1/admin/providers/${body.id}/verify`).set(admin.auth).expect(200);
+    await api().post(`/api/v1/providers/${body.id}/technicians`).set(boss.auth).send({ userId: boss.id, skills: ['Laptop'] }).expect(201);
     return body.id as string;
   }
   const claim = (id = warrantyId) => api().post('/api/v1/warranty-requests').set(customer.auth).send({ warrantyId: id, description: 'Ổ không nhận' });
@@ -91,6 +93,29 @@ describe('Warranty management, public lookup and favorites', () => {
     expect(notices.map(n => n.body).join()).toMatch(/Hẹn trả ngày.*dời ngày hẹn.*mời bạn nhận lại.*Đổi mới/s);
   }, 20000);
 
+  it('leaves approval to managers and administrators, and lets administrators search every shop (BR-090)', async () => {
+    const clerk = await user('Nhan vien quay');
+    const { email } = await db.users.findUniqueOrThrow({ where: { id: clerk.id } });
+    await api().post(`/api/v1/providers/${shopId}/members`).set(owner.auth).send({ email, memberRole: 'staff' }).expect(201);
+    const id = (await claim().expect(201)).body.id as string;
+    await step(id, { status: 'accepted', dueOn: dayFromNow(2) }, clerk).expect(403);
+    await step(id, { status: 'rejected' }, clerk).expect(403);
+    const seen = (await api().get('/api/v1/warranty-requests').set(admin.auth).expect(200)).body.find((r: { id: string }) => r.id === id);
+    expect(seen).toMatchObject({ shopName: 'Tiem bao hanh', terms: expect.any(String), otherClaims: 1, startsAt: expect.any(String) });
+    await step(id, { status: 'accepted', dueOn: dayFromNow(5) }, admin).expect(200);
+    expect(await told(owner, 'warranty_by_admin', id)).toBe(1);
+    await step(id, { status: 'ready', outcome: 'repaired' }, clerk).expect(200);
+    await step(id, { status: 'resolved' }, clerk).expect(200);
+    const { events } = await db.claims.findUniqueOrThrow({ where: { id } });
+    expect((events as { by: string }[]).map(s => s.by)).toEqual(['admin', 'shop', 'shop']);
+
+    const all = (as: User) => api().get(`/api/v1/admin/warranties?q=BH-${warrantyId.slice(0, 8)}`).set(as.auth);
+    await all(owner).expect(403);
+    expect((await all(admin).expect(200)).body.items).toEqual([expect.objectContaining({ id: warrantyId, shopName: 'Tiem bao hanh', customerPhone: PHONE })]);
+    await api().patch(`/api/v1/admin/warranties/${warrantyId}`).set(owner.auth).send({ serialNumber: 'SN-90001' }).expect(403);
+    await api().patch(`/api/v1/admin/warranties/${warrantyId}`).set(admin.auth).send({ serialNumber: 'sn-90001' }).expect(200);
+  }, 20000);
+
   it('lets a shop search only the certificates it issued (FR-096)', async () => {
     const list = (query: string, as = owner) => api().get(`/api/v1/providers/${shopId}/warranties${query}`).set(as.auth);
     await list('', stranger).expect(403);
@@ -137,8 +162,9 @@ describe('Warranty management, public lookup and favorites', () => {
 
   it('keeps the booking phone for later lookups without replacing a saved one (BR-077)', async () => {
     const guest = await user('Khach dat lich');
-    const book = (contactPhone: string) => api().post('/api/v1/repair-requests').set(guest.auth)
-      .send({ deviceDescription: 'Dell XPS', symptoms: 'Pin nhanh hết', city: 'Ha Noi', providerIds: [shopId], contactPhone });
+    let day = 10;
+    const book = (contactPhone: string) => api().post('/api/v1/services/book').set(guest.auth)
+      .send({ serviceType: 'REPAIR', deviceDescription: 'Dell XPS', notes: 'Pin nhanh hết', providerId: shopId, visitAt: vietnamSlot(day++, 30).startAt.toISOString(), contactPhone });
     const phone = async () => (await db.users.findUniqueOrThrow({ where: { id: guest.id } })).phone;
     await book('12').expect(400);
     await book('0933111222').expect(201);

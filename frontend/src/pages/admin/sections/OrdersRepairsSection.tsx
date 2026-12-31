@@ -96,7 +96,8 @@ export function OrdersRepairsSection({ refreshKey, onGlobalRefresh }: { refreshK
                   <option value="inspecting">Đang kiểm tra</option>
                   <option value="repairing">Đang sửa chữa</option>
                   <option value="testing">Đang kiểm thử</option>
-                  <option value="awaiting_acceptance">Chờ nghiệm thu</option>
+                  <option value="collected">Đang mang máy về</option>
+                  <option value="awaiting_acceptance">Chờ giao máy</option>
                   <option value="completed">Hoàn tất</option>
                   <option value="cancelled">Đã hủy</option>
                 </>
@@ -151,7 +152,7 @@ export function OrdersRepairsSection({ refreshKey, onGlobalRefresh }: { refreshK
             </div>
           )
         ) : filteredRepairs.length === 0 ? (
-          <EmptyState title="Chưa có đơn sửa chữa nào" hint="Các đơn sửa chữa sau khi khách duyệt báo giá và chọn lịch hẹn sẽ hiển thị tại đây." />
+          <EmptyState title="Chưa có đơn sửa chữa nào" hint="Lịch khách đặt và máy nhận tại quầy sẽ hiện ở đây." />
         ) : (
           <div className="relative overflow-x-auto">
             <table className="admin-table w-full text-sm border-collapse">

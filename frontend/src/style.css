@@ -17,7 +17,9 @@
   /* Parts lie in one tray: a single line between neighbours, never a box inside a box. */
   .part-tray {
     @apply gap-px p-px;
-    > * { outline: 1px solid var(--color-outline-variant); }
+    > :not(:focus-visible) { outline: 1px solid var(--color-outline-variant); }
+    /* Drawn inside, or the next part covers one side of the ring. */
+    > :focus-visible { outline-offset: -2px; }
   }
   .shop-label {
     @apply flex flex-col gap-2 font-semibold min-w-0;

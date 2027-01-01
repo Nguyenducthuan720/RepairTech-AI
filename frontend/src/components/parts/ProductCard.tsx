@@ -16,7 +16,7 @@ export function ProductCard({ product: p, onSelect, onQuickAdd, compared, onComp
   const inStock = p.available > 0
   const canBuy = inStock && p.price != null && p.price > 0
   return (
-    <article className="group relative flex h-full min-w-0 flex-col bg-white p-3 sm:p-4 hover:z-10 hover:outline-primary">
+    <article className="group relative flex h-full min-w-0 flex-col bg-white p-2.5 sm:p-4">
       <FavoriteButton product={p} className="absolute top-1 right-1 z-10" />
       <button type="button" onClick={() => onSelect(p)} className="flex-1 text-left">
         <PartImage imageUrl={p.imageUrl} categoryCode={p.categoryCode} alt="" className="w-full aspect-[5/4] object-contain p-1 mb-3" />
@@ -26,8 +26,8 @@ export function ProductCard({ product: p, onSelect, onQuickAdd, compared, onComp
         </p>
       </button>
       <div className="mt-3">
-        <div className="flex min-h-11 flex-wrap items-center justify-between gap-x-2 gap-y-1">
-          <div><strong className="block font-display text-lg sm:text-[22px] leading-tight font-bold tabular-nums">{p.price ? money(p.price) : 'Cần báo giá'}</strong>
+        <div className="flex min-h-11 flex-wrap items-center justify-between gap-x-1 gap-y-1">
+          <div><strong className="block font-display text-base sm:text-[22px] leading-tight font-bold tabular-nums">{p.price ? money(p.price) : 'Cần báo giá'}</strong>
             {!inStock && <span className="text-[13px] text-error">Hết hàng</span>}</div>
           {onQuickAdd && canBuy && <button type="button" aria-label={'Thêm vào giỏ hàng ' + name} title="Thêm vào giỏ hàng" onClick={() => onQuickAdd(p)}
             className="grid size-11 shrink-0 place-items-center rounded-lg bg-primary text-white hover:bg-primary-container transition-colors"><ShoppingCart size={19} aria-hidden="true" /></button>}

@@ -62,7 +62,7 @@ export function UpgradeAdvisor({ models, tabs, onSelectProduct, onNavigateRepair
             : <><ul className="divide-y divide-outline-variant">{advice.upgradeOptions.map(o => <li key={o.product.id} className="flex flex-wrap items-center gap-4 p-5 sm:px-6">
               <PartImage categoryCode={o.categoryCode} alt="" className="size-20 shrink-0 object-contain"/>
               <div className="min-w-0 flex-1 basis-56"><p className="text-sm text-on-surface-variant">{o.categoryName}</p><h3 className="font-semibold">{o.product.name}</h3>
-                <p className="mt-1 text-on-surface-variant">Linh kiện {money(o.product.unitPrice)}, {o.installationLaborRange ? 'công lắp từ ' + money(o.installationLaborRange.min + o.installationLaborRange.fee) : 'Công lắp cần báo giá'}</p>
+                <p className="mt-1 text-on-surface-variant">Linh kiện {money(o.product.unitPrice)}, {o.installationLaborRange ? 'công lắp từ ' + money(o.installationLaborRange.min + o.installationLaborRange.fee) : 'công lắp cần báo giá'}</p>
                 {o.compatibilityNote && <p className="mt-1">Lưu ý: {o.compatibilityNote}</p>}</div>
               <Button variant="outline" className="h-12 text-base" disabled={busy} onClick={() => void run(async () => onSelectProduct(await catalogApi.productDetail(o.product.id)))}>Xem và mua</Button>
             </li>)}</ul>

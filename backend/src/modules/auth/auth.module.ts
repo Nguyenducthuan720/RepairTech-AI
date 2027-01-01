@@ -5,6 +5,7 @@ import { AuthGuard } from '../../middleware/auth.guard';
 import { MailModule } from '../mail/mail.module';
 import { AuthController } from './auth.controller';
 import { BrowserController } from './browser.controller';
+import { FixedAdminService } from './fixed-admin.service';
 import { GoogleService } from './google.service';
 import { AuthService } from './auth.service';
 
@@ -18,7 +19,7 @@ import { AuthService } from './auth.service';
     },
   })],
   controllers: [AuthController, BrowserController],
-  providers: [AuthService, GoogleService, AuthGuard],
+  providers: [AuthService, FixedAdminService, GoogleService, AuthGuard],
   exports: [AuthService, AuthGuard],
 })
 export class AuthModule {}

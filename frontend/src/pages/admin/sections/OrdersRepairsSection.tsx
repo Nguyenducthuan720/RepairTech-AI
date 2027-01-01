@@ -49,7 +49,7 @@ export function OrdersRepairsSection({ refreshKey, onGlobalRefresh }: { refreshK
   return (
     <div className="space-y-6">
       <SectionHeader
-        title="Đơn hàng, sửa chữa và hoàn tiền"
+        title="Đơn hàng, sửa chữa"
         description="Theo dõi đơn của mọi cửa hàng và xác nhận các phiếu hoàn tiền."
       />
 

@@ -369,6 +369,15 @@ describe('Full RepairTech Backend E2E (SRS TC-01..TC-14)', () => {
     expect(confirmed.amount).toBe(1100000);
     expect(confirmed.orderId).toBeTruthy();
 
+    // The shop hears about a cash order at once, and about an online one only when it is paid.
+    const told = (resource_id: string) => db.notifications.count({ where: { kind: 'order_new', resource_id } });
+    expect(await told(confirmed.orderId)).toBeGreaterThan(0);
+    const online = { productId: prod.id, quantity: 1, paymentMethod: 'vnpay_sandbox', recipient: 'AI Buyer', phone: '0901112233', address: '12 Nguyen Trai, Q1, HCM' };
+    const seen = (await api().post('/api/v1/ai/workflows/preview-order').set(cust2.auth).send(online).expect(200)).body;
+    const unpaid = (await api().post('/api/v1/ai/workflows/confirm-order').set(cust2.auth).set('Idempotency-Key', randomUUID())
+      .send({ ...online, confirmationHash: seen.confirmationHash }).expect(201)).body;
+    expect(await told(unpaid.orderId)).toBe(0);
+
     // Replay returns same checkoutId without double-charging
     const replayed = (await api().post('/api/v1/ai/workflows/confirm-order').set(cust2.auth)
       .set('Idempotency-Key', orderKey).send({
@@ -381,7 +390,7 @@ describe('Full RepairTech Backend E2E (SRS TC-01..TC-14)', () => {
 
     // Conversation logged the confirmed mini-order receipt
     const thread = (await api().get(`/api/v1/ai/conversations/${aiConv2.id}`).set(cust2.auth).expect(200)).body;
-    expect(thread.messages.some((m: { content: string }) => m.content.includes('Đã tạo đơn hàng'))).toBe(true);
+    expect(thread.messages.some((m: { content: string }) => m.content.includes('Đã tạo đơn #'))).toBe(true);
 
     // Product comparison (FR-017), alternatives (FR-050), smart suggestions & admin AI metrics
     const prod2 = (await api().post('/api/v1/products').set(owner.auth).send({

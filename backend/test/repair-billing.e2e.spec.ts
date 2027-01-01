@@ -400,6 +400,8 @@ describe('Repair billing, privacy and booking rules', () => {
       const body = { ...payload, ...slot(), paymentMethod: 'vnpay_sandbox' };
       const first = (await confirm(key, body).expect(201)).body;
       expect(first.paymentUrl).toContain('sandbox.vnpayment.vn');
+      const told = () => db.notifications.count({ where: { user_id: shopA.owner.id, kind: 'order_new', resource_id: first.orderId } });
+      expect(await told()).toBe(0); // nothing to prepare until the money arrives
       const replay = (await confirm(key, body).expect(201)).body;
       expect(replay).toMatchObject({ replay: true, repairOrderId: first.repairOrderId, orderId: first.orderId, partTotal: 1100000 });
       expect(replay.paymentUrl).toContain('sandbox.vnpayment.vn');
@@ -410,6 +412,7 @@ describe('Repair billing, privacy and booking rules', () => {
       expect((await ipn(paymentId, 1100000)).body.RspCode).toBe('00');
       expect(await db.payments.findUniqueOrThrow({ where: { id: paymentId } })).toMatchObject({ method: 'vnpay_sandbox', status: 'paid' });
       expect(await db.orders.findUniqueOrThrow({ where: { id: first.orderId } })).toMatchObject({ status: 'confirmed' });
+      expect(await told()).toBe(1);
 
       await sellerStatus(first.orderId, 'cancelled').expect(409);
       const refund = async (amount: number) => {

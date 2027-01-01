@@ -267,18 +267,19 @@ export class AiWorkflowService {
             data: {
               conversation_id: conv.id,
               sender: 'assistant',
-              content: `Đã tạo đơn hàng ${order.id.slice(0, 8)} cho ${live.name} (x${input.quantity}) — Tổng: ${(asMoney(totalBig) ?? 0).toLocaleString('vi-VN')} đ (${input.paymentMethod.toUpperCase()}).`,
+              content: `Đã tạo đơn #${order.id.slice(0, 8).toUpperCase()} cho ${live.name} (x${input.quantity}) — Tổng: ${(asMoney(totalBig) ?? 0).toLocaleString('vi-VN')} đ (${input.paymentMethod.toUpperCase()}).`,
             },
           });
         }
       }
       await this.notifications.notify(
         userId, 'order_created',
-        `Đơn hàng ${order.id.slice(0, 8)} (${live.name}) đã được tạo thành công qua trợ lý AI.`,
+        `Đã đặt đơn #${order.id.slice(0, 8).toUpperCase()} (${live.name}) qua trợ lý.`,
         order.id, tx,
       );
 
-      await this.notifications.notifyShop(live.provider_id, 'order_new',
+      // An online order is announced once it is paid (handleVnpayIpn).
+      if (cod) await this.notifications.notifyNewWork(live.provider_id, 'order_new',
         `Có đơn linh kiện mới #${order.id.slice(0, 8).toUpperCase()} (${live.name}).`, order.id, tx);
 
       return {
@@ -396,7 +397,7 @@ export class AiWorkflowService {
           data: {
             conversation_id: conv.id,
             sender: 'assistant',
-            content: `Đã đặt gói mua linh kiện kèm lắp đặt thành công (Đơn sửa ${bundle.repairOrderId.slice(0, 8)}). Linh kiện: ${bundle.partTotal.toLocaleString('vi-VN')} đ, Công lắp: ${(bundle.laborTotal ?? 0).toLocaleString('vi-VN')} đ.`,
+            content: `Đã đặt gói mua linh kiện kèm lắp đặt thành công (đơn sửa #${bundle.repairOrderId.slice(0, 8).toUpperCase()}). Linh kiện: ${bundle.partTotal.toLocaleString('vi-VN')} đ, Công lắp: ${(bundle.laborTotal ?? 0).toLocaleString('vi-VN')} đ.`,
           },
         });
       }

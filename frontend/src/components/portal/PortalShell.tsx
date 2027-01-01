@@ -79,7 +79,7 @@ export function PortalShell<Id extends string>({
                   {!!badge && (
                     <span className={cn(
                       'px-1.5 py-0.5 rounded-full text-xs font-semibold tabular-nums shrink-0',
-                      active ? 'bg-white/20 text-on-primary' : 'bg-tertiary-container text-on-tertiary-container',
+                      active ? 'bg-white text-primary' : 'bg-tertiary-container text-on-tertiary-container',
                     )}>{badge > 999 ? '999+' : badge}</span>
                   )}
                 </button>

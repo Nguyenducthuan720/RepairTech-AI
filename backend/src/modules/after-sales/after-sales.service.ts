@@ -1,6 +1,7 @@
 import {
   BadRequestException, ConflictException, ForbiddenException, HttpException, Injectable, NotFoundException,
 } from '@nestjs/common';
+import { SHOP_ADDRESS, shopAddress } from '../../middleware/shop-address';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.module';
 import { assertProviderMember, mapDbError, withActor } from '../../middleware/transaction.helper';
@@ -66,7 +67,7 @@ export class AfterSalesService {
     const providerOf = (w: typeof rows[number]) => (w.order_items ?? w.repair_orders)!.provider_id;
     const shops = new Map((await this.db.providers.findMany({
       where: { id: { in: [...new Set(rows.map(providerOf))] } }, select: { id: true, name: true, address_line: true, city: true },
-    })).map(p => [p.id, { name: p.name, address: `${p.address_line}, ${p.city}` }]));
+    })).map(p => [p.id, { name: p.name, address: shopAddress(p) }]));
     const now = new Date();
     return rows.map(w => ({
       id: w.id, code: warrantyCode(w.id), orderItemId: w.order_item_id, repairOrderId: w.repair_order_id,
@@ -144,7 +145,7 @@ export class AfterSalesService {
       id: string; repair: boolean; subject: string; terms: string; starts_at: Date; ends_at: Date; shop: string; address: string;
       claim: string | null; due_on: Date | null;
     }[]>`SELECT w.id, w.repair_order_id IS NOT NULL AS repair, coalesce(i.product_name, q.device_description) AS subject,
-        w.terms, w.starts_at, w.ends_at, p.name AS shop, p.address_line || ', ' || p.city AS address, c.status AS claim, c.due_on
+        w.terms, w.starts_at, w.ends_at, p.name AS shop, ${SHOP_ADDRESS} AS address, c.status AS claim, c.due_on
       FROM warranties w JOIN users u ON u.id=w.customer_id
       LEFT JOIN order_items i ON i.id=w.order_item_id
       LEFT JOIN repair_orders s ON s.id=w.repair_order_id LEFT JOIN repair_requests q ON q.id=s.request_id
@@ -225,7 +226,7 @@ export class AfterSalesService {
     }
     if (!kind || kind === 'dh') {
       const rows = await this.db.$queryRaw<{ id: string; status: string; created_at: Date; shop: string; address: string; items: string[] }[]>`
-        SELECT o.id, o.status, o.created_at, p.name AS shop, p.address_line || ', ' || p.city AS address,
+        SELECT o.id, o.status, o.created_at, p.name AS shop, ${SHOP_ADDRESS} AS address,
           ARRAY(SELECT product_name || ' × ' || quantity FROM order_items WHERE order_id=o.id ORDER BY product_name) AS items
         FROM orders o JOIN checkout_groups g ON g.id=o.checkout_group_id JOIN users u ON u.id=o.customer_id
         JOIN providers p ON p.id=o.provider_id
@@ -237,7 +238,7 @@ export class AfterSalesService {
     }
     if (!kind || kind === 'sc') {
       const rows = await this.db.$queryRaw<{ id: string; status: string; created_at: Date; shop: string; address: string; device: string }[]>`
-        SELECT s.id, s.status, s.created_at, p.name AS shop, p.address_line || ', ' || p.city AS address, q.device_description AS device
+        SELECT s.id, s.status, s.created_at, p.name AS shop, ${SHOP_ADDRESS} AS address, q.device_description AS device
         FROM repair_orders s JOIN repair_requests q ON q.id=s.request_id JOIN users u ON u.id=s.customer_id
         JOIN providers p ON p.id=s.provider_id WHERE s.id ${range} AND ${same(Prisma.sql`u.phone`)}`;
       found.push(...rows.map(s => ({

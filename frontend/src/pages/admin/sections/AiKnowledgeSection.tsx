@@ -246,7 +246,7 @@ export function AiKnowledgeSection({ refreshKey, onGlobalRefresh }: { refreshKey
           <span>Trang {page}</span>
           <div className="flex items-center gap-2">
             <Button size="sm" variant="outline" disabled={page <= 1} onClick={() => setPage(p => Math.max(1, p - 1))}>Trang trước</Button>
-            <Button size="sm" variant="outline" disabled={docs.length < 200} onClick={() => setPage(p => p + 1)}>Trang sau</Button>
+            <Button size="sm" variant="outline" disabled={docs.length < 50} onClick={() => setPage(p => p + 1)}>Trang sau</Button>
           </div>
         </div>
       </Panel>

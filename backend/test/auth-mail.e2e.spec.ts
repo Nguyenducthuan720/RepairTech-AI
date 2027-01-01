@@ -5,6 +5,7 @@ import request from 'supertest';
 import { AppModule } from '../src/app.module';
 import { AuthService } from '../src/modules/auth/auth.service';
 import { CustomerMailService } from '../src/modules/mail/customer-mail.service';
+import { StaffMailService } from '../src/modules/mail/staff-mail.service';
 import { Mailer, Message } from '../src/modules/mail/mailer.service';
 import { PrismaService } from '../src/prisma/prisma.module';
 import { configureApp } from '../src/setup';
@@ -28,7 +29,7 @@ describe('Signing up with a mailbox (BR-095)', () => {
     await app.init();
     [db, mailer] = [app.get(PrismaService), app.get(Mailer)];
     // Only what this file sends itself.
-    jest.spyOn(app.get(CustomerMailService), 'run').mockResolvedValue(0);
+    for (const kind of [CustomerMailService, StaffMailService]) jest.spyOn(app.get<{ run(): Promise<number> }>(kind), 'run').mockResolvedValue(0);
   }, 40000);
   beforeEach(() => { box = []; mailer.use(working, 'gui-thu@example.invalid'); });
   afterAll(async () => { await app?.close(); });

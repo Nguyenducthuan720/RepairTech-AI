@@ -1,3 +1,4 @@
+import { CauseList } from '@/components/ai/RootCauseReportCard'
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from 'react'
 import {
   AlertTriangle, Bot, ExternalLink, Laptop, LogIn, Monitor, Send,
@@ -179,12 +180,12 @@ export function DiagnosticChatPanel({
     <section className={'min-w-0 bg-surface-container-lowest flex flex-col overflow-hidden ' + (compact ? 'flex-1 min-h-0'
       : 'lg:col-span-7 border border-outline-variant rounded-xl min-h-[600px] lg:h-[calc(100vh-220px)] lg:max-h-[860px]')}>
       {/* Compact Device Context Header */}
-      {compact && <button type="button" aria-expanded={showDevice} onClick={() => setShowDevice(v => !v)}
-        className="shrink-0 flex items-center justify-between gap-3 min-h-11 px-4 border-b border-outline-variant text-left text-sm">
+      <button type="button" aria-expanded={showDevice} onClick={() => setShowDevice(v => !v)}
+        className="shrink-0 flex items-center justify-between gap-3 min-h-12 px-4 sm:px-5 border-b border-outline-variant text-left text-sm">
         <span className="min-w-0 truncate">Máy cần tư vấn: <strong>{model ? `${model.brand} ${model.model}` : deviceDesc.trim() || (deviceType === 'pc' ? 'PC' : 'Laptop')}</strong></span>
         <span className="shrink-0 font-semibold text-primary">{showDevice ? 'Xong' : 'Đổi'}</span>
-      </button>}
-      {(!compact || showDevice) && <div className="shrink-0 border-b border-outline-variant bg-surface-container-lowest px-4 sm:px-5 py-3.5 flex flex-col gap-3">
+      </button>
+      {showDevice && <div className="shrink-0 border-b border-outline-variant bg-surface-container-lowest px-4 sm:px-5 py-3.5 flex flex-col gap-3">
         <div className="flex flex-wrap items-center justify-between gap-2.5">
           <div role="group" aria-label="Loại thiết bị" className="inline-flex p-1 bg-surface rounded-lg border border-outline-variant/80">
             {(['laptop', 'pc'] as const).map(type => (
@@ -343,6 +344,7 @@ export function DiagnosticChatPanel({
                     {turn.text !== resp?.safetyWarning && <p className="text-[15px] leading-relaxed text-on-surface whitespace-pre-line break-words">
                       {resp?.safetyWarning ? turn.text.replace(resp.safetyWarning, '').trim() : turn.text.replace(HELP_PREFIX, '')}
                     </p>}
+                    {compact && !resp?.unresolved && !!resp?.recommendations?.length && <CauseList recs={resp.recommendations}/>}
                     {!!resp?.actions?.length && <div className="flex flex-wrap gap-2">
                       {resp.actions.map(a => <button key={a.label} type="button" onClick={() => onAction(a)}
                         className="min-h-11 px-4 rounded-lg border border-primary text-primary text-sm font-semibold hover:bg-surface-container-low">{a.label}</button>)}

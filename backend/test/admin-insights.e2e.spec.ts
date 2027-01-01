@@ -208,7 +208,7 @@ describe('Admin trends, returns, claims and install offers', () => {
     expect(order.returnNote).toContain('Hàng bị móp góc');
     await api().post(`/api/v1/seller/orders/${id}/status`).set(owner.auth).send({ status: 'returned' });
     const notices = (await api().get('/api/v1/notifications?limit=1').set(customer.auth).expect(200)).body.items;
-    expect(notices[0].body).toContain('Đã trả hàng');
+    expect(notices[0].body).toContain('đã trả hàng');
     const payment = order.payment.id as string;
     await api().post(`/api/v1/payments/${payment}/refunds`).set(owner.auth)
       .send({ amount: 730000, reason: 'Hàng trả lại', reference: 'RF-' + randomUUID().slice(0, 8) }).expect(409);

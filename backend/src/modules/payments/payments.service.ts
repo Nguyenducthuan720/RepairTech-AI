@@ -239,7 +239,7 @@ export class PaymentsService {
       if (verify.isSuccess) {
         for (const order of orders!) {
           await confirmHeld(tx, order.id);
-          await this.notifications.notifyShop(order.provider_id, 'order_new',
+          await this.notifications.notifyNewWork(order.provider_id, 'order_new',
             `Đơn #${order.id.slice(0, 8).toUpperCase()} đã thanh toán trực tuyến. Hãy chuẩn bị hàng.`, order.id, tx);
         }
         await tx.payment_transactions.create({

@@ -154,7 +154,7 @@ function OrderActions({ repair, request, busy, run }: {
   }
 
   const change = repair.changeRequests.find(c => c.status === 'pending')
-  if (repair.status === 'awaiting_additional_approval' && change) return <section className="rounded-xl border border-amber-300 p-4 sm:p-5 space-y-3">
+  if (repair.status === 'awaiting_additional_approval' && change) return <section className="rounded-xl border border-tertiary/40 p-4 sm:p-5 space-y-3">
     <h3 className="font-semibold text-lg">Phát sinh cần bạn duyệt</h3>
     <p>{change.reason}</p>
     <p className="text-on-surface-variant">Sau 7 ngày không có câu trả lời, cửa hàng sửa tiếp theo giá đã duyệt, không thu thêm.</p>

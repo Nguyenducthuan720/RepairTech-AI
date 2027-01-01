@@ -42,7 +42,7 @@ export async function issueOrderWarranties(tx: Tx, orderId: string, customerId: 
       data: {
         customer_id: customerId,
         order_item_id: item.id,
-        terms: `Bảo hành linh kiện ${item.product_name} (${item.sku}) trong ${item.warranty_months} tháng theo chính sách nhà bán.`,
+        terms: `Bảo hành linh kiện ${item.product_name}${item.product_name.includes(item.sku) ? '' : ` (${item.sku})`} trong ${item.warranty_months} tháng theo chính sách nhà bán.`,
         starts_at: now,
         ends_at: ends,
       },
@@ -55,7 +55,7 @@ export async function completeDelivery(tx: Tx, notifications: NotificationsServi
   await tx.orders.update({ where: { id: order.id }, data: { status: 'completed' } });
   await issueOrderWarranties(tx, order.id, order.customer_id);
   await notifications.notify(order.customer_id, 'order_completed',
-    `Đơn hàng ${order.id.slice(0, 8)} đã giao thành công và hoàn tất. Phiếu bảo hành đã được cấp (nếu có). `
+    `Đơn hàng #${order.id.slice(0, 8).toUpperCase()} đã giao thành công. Phiếu bảo hành, nếu có, nằm trong mục Đơn hàng. `
     + `Nếu chưa nhận được hàng hoặc hàng có lỗi, hãy mở đơn để trả hàng trong ${RETURN_DAYS} ngày hoặc gửi khiếu nại.`, order.id, tx);
 }
 
@@ -180,9 +180,9 @@ export class SellerOrdersService {
       await this.notifications.notify(
         order.customer_id,
         'order_status',
-        `Đơn hàng ${orderId.slice(0, 8)} ${refusing
+        `Đơn hàng #${orderId.slice(0, 8).toUpperCase()} ${refusing
           ? `không được nhận trả hàng. Lý do: ${reason!.trim()} Bạn có thể gửi khiếu nại nếu chưa đồng ý`
-          : 'đã chuyển sang trạng thái: ' + STATUS_TEXT[nextStatus]}.`,
+          : STATUS_TEXT[nextStatus].toLowerCase()}.`,
         orderId,
         tx,
       );
@@ -210,7 +210,7 @@ export class SellerOrdersService {
       }
       await tx.orders.update({ where: { id: orderId }, data: { status: 'return_requested' } });
       await this.notifications.notifyShop(order.provider_id, 'return_requested',
-        `Khách yêu cầu trả đơn ${orderId.slice(0, 8)}.${reason ? ` Lý do: ${reason.trim()}` : ''}`, orderId, tx);
+        `Khách yêu cầu trả đơn #${orderId.slice(0, 8).toUpperCase()}.${reason ? ` Lý do: ${reason.trim()}` : ''}`, orderId, tx);
       return { id: orderId, status: 'return_requested' };
     });
   }

@@ -64,7 +64,7 @@ export class OrdersService {
       }
       for (const [providerId, orderId] of orders) {
         const shop = shops.get(providerId)!;
-        await this.notifications.notifyShop(providerId, 'order_new',
+        await this.notifications.notifyNewWork(providerId, 'order_new',
           `Có đơn linh kiện mới #${orderId.slice(0, 8).toUpperCase()} chờ xác nhận trước ${vietnamTime(shop.expires)}.`, orderId, tx);
         await this.notifications.notify(customer, 'order_created',
           `Đặt hàng thành công. Đơn #${orderId.slice(0, 8).toUpperCase()} đã được gửi tới ${shop.name}.`, orderId, tx);

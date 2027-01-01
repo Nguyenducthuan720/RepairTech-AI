@@ -70,7 +70,7 @@ export function ProductShelf({ title, category, total, withBrands, without, revi
           <button type="button" className={arrow} aria-label={'Tiến dãy ' + title} disabled={edge.end} onClick={() => slide(1)}><ChevronRight size={19} /></button>
         </div>}
       </div>
-      {!items ? <div role="status" className="mt-4 grid h-[360px] place-items-center text-on-surface-variant">Đang tải linh kiện…</div>
+      {!items ? <div role="status" className="mt-4 grid h-[400px] place-items-center text-on-surface-variant">Đang tải linh kiện…</div>
         : <ul ref={row} onScroll={measure} className="mt-4 -mx-4 sm:-mx-5 px-4 sm:px-5 scroll-px-4 sm:scroll-px-5 flex gap-3 overflow-x-auto snap-x pb-1 [scrollbar-width:none]">
           {items.map(p => <li key={p.id} className="w-[168px] sm:w-[218px] shrink-0 snap-start"><ProductCard product={p} onSelect={onSelectProduct} onQuickAdd={onQuickAdd} /></li>)}
         </ul>}

@@ -70,8 +70,9 @@ export function useShop() {
 
   useEffect(() => {
     void run(async () => {
-      if (await restore()) await loadUser()
-    }).finally(() => setReady(true))
+      // Inside the task: a second call while it runs is skipped and must not report ready early.
+      try { if (await restore()) await loadUser() } finally { setReady(true) }
+    })
   }, [])
 
   function open(next?: ShopScreen) {

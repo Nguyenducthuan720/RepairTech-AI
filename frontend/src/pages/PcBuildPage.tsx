@@ -18,6 +18,12 @@ const names: Record<string, string> = {
 }
 const field = 'w-full min-w-0 rounded-lg border border-slate-300 bg-white p-3 text-base font-normal text-on-surface focus:ring-1 focus:ring-primary'
 
+/** What a build holds and what is checked for each part, shown before there is a result. */
+const SLOTS = [
+  ['CPU', 'Hợp nhu cầu'], ['MAINBOARD', 'Đúng socket với CPU'], ['RAM', 'Đúng loại DDR4 hoặc DDR5'], ['GPU', 'Khi chơi game, đồ họa'],
+  ['SSD', 'Đủ dung lượng'], ['PSU', 'Đủ công suất'], ['FAN', 'Theo mức tỏa nhiệt của CPU'], ['CASE', 'Mặt lưới, thoáng khí'],
+]
+
 function shortPartName(cat: string, name: string) {
   if (cat === 'CPU') {
     const m = name.match(/(Ryzen\s+\d\s+\w+|Core\s+i\d-\w+)/i)
@@ -212,22 +218,13 @@ export function PcBuildPage({ shop, preset, onOpenCart, tabs }: {
             <h2 className="font-bold">Đang so sánh các cấu hình phù hợp…</h2>
             <p className="text-sm mt-2 text-on-surface-variant">Kiểm tra socket, RAM, công suất nguồn, tản nhiệt và tổng chi phí.</p>
             {[1, 2, 3, 4].map(n => <div key={n} className="mt-5 h-16 rounded-md bg-surface-container-low motion-safe:animate-pulse" />)}
-          </div> : !result ? <section className="rounded-xl border border-outline-variant bg-white overflow-hidden">
-            <h2 className="p-5 sm:p-7 text-lg sm:text-xl font-bold">Cấu hình của bạn sẽ hiện ở đây</h2>
-            <div className="grid grid-cols-2 gap-px bg-outline-variant/60">
-              {[
-                ['x3', 'AMD Ryzen 7 9850X3D', '8 nhân · AM5'],
-                ['g9', 'GeForce RTX 5090', '32 GB GDDR7'],
-                ['x87', 'MSI MAG X870 Tomahawk', 'DDR5 · Wi-Fi'],
-                ['g7', 'GeForce RTX 5070', '12 GB GDDR7'],
-              ].map(([id, name, spec]) => (
-                <div key={id} className="bg-white p-3 sm:p-5">
-                  <PartImage imageUrl={'/api/v1/images/products/build-' + id + '.jpg'} alt="" className="h-28 sm:h-40 w-full object-contain mb-3" />
-                  <h3 className="font-semibold text-sm sm:text-base">{name}</h3>
-                  <p className="text-xs sm:text-sm text-on-surface-variant">{spec}</p>
-                </div>
-              ))}
-            </div>
+          </div> : !result ? <section className="rounded-xl border border-outline-variant bg-white p-5 sm:p-7">
+            <h2 className="text-lg sm:text-xl font-bold">Chọn nhu cầu, nhập ngân sách rồi bấm Gợi ý cấu hình</h2>
+            <p className="mt-2 text-on-surface-variant">Bạn nhận tối đa ba bộ để so sánh. Mỗi bộ gồm:</p>
+            <ul className="mt-4 grid gap-x-8 sm:grid-cols-2">
+              {SLOTS.map(([part, check]) => <li key={part} className="flex justify-between gap-4 border-t border-outline-variant/60 py-3">
+                <span className="font-semibold">{names[part]}</span><span className="text-right text-on-surface-variant">{check}</span></li>)}
+            </ul>
           </section> : <>
             <section className="rounded-xl border border-outline-variant bg-white overflow-hidden">
               <header className="p-5 border-b border-outline-variant">

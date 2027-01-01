@@ -1,11 +1,8 @@
-import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
-import { PrismaService } from '../../prisma/prisma.module';
-import { escape, Mailer, mailErrorCode, RETRY_AFTER } from './mailer.service';
+import { Injectable } from '@nestjs/common';
+import { Tx } from '../../middleware/transaction.helper';
+import { itemsText, MAX_PER_ROUND, Notice, NoticeMail } from './notice-mail';
 
-const CHECK_EVERY = 30_000;
-const MAX_PER_ROUND = 50;
 type Tab = 'orders' | 'repairs' | 'warranties';
-type Notice = { id: string; kind: string; ref: string };
 type Order = { status: string; items: string };
 
 /** The steps of an order worth an email. Packing is not one. A return the shop refused is completed again. */
@@ -56,21 +53,11 @@ const MOMENTS: Record<string, { subject: string; tab: Tab; line: (code: string, 
 };
 export const CUSTOMER_KINDS = Object.keys(MOMENTS);
 
-/** Emails follow the in-app notices, which are saved with the change itself, so none is lost when Gmail is down. */
+/** Emails to customers about their own orders and repairs. */
 @Injectable()
-export class CustomerMailService implements OnModuleInit, OnModuleDestroy {
-  private readonly logger = new Logger(CustomerMailService.name);
-  private timer?: NodeJS.Timeout;
-  private busy = false;
-  private retryAt = 0;
-
-  constructor(private readonly db: PrismaService, private readonly mailer: Mailer) {}
-
-  onModuleInit() {
-    this.timer = setInterval(() => void this.run().catch(() => this.logger.error('Không gửi được email cho khách')), CHECK_EVERY);
-  }
-
-  onModuleDestroy() { clearInterval(this.timer); }
+export class CustomerMailService extends NoticeMail {
+  protected readonly kinds = CUSTOMER_KINDS;
+  protected readonly audience = 'khách';
 
   /** News older than a day is not worth an email any more. */
   waiting() {
@@ -81,65 +68,22 @@ export class CustomerMailService implements OnModuleInit, OnModuleDestroy {
       GROUP BY u.id ORDER BY min(n.created_at) LIMIT ${MAX_PER_ROUND}`;
   }
 
-  async run(now = Date.now()) {
-    if (!this.mailer.ready || this.busy || now < this.retryAt) return 0;
-    this.busy = true;
-    let sent = 0;
-    try {
-      for (const { id } of await this.waiting()) {
-        try {
-          if (await this.sendTo(id)) sent++;
-        } catch (error) {
-          const code = mailErrorCode(error);
-          this.logger.warn(`Chưa gửi được email cho khách (${code})`);
-          // An address Gmail refuses stays refused. Anything else concerns every customer, so wait.
-          if (code === 'EENVELOPE') await this.db.notifications.updateMany({
-            where: { user_id: id, kind: { in: CUSTOMER_KINDS }, emailed_at: null }, data: { emailed_at: new Date() },
-          });
-          else { this.retryAt = now + RETRY_AFTER; break; }
-        }
-      }
-    } finally {
-      this.busy = false;
-    }
-    return sent;
-  }
-
-  /** One email for everything new. The row locks keep two API processes from sending it twice. */
-  sendTo(userId: string) {
-    return this.db.$transaction(async tx => {
-      // A notice about extra work points at its quote; the customer knows the repair.
-      const notices = await tx.$queryRaw<Notice[]>`
-        SELECT n.id, n.kind, coalesce((SELECT q.repair_order_id
-          FROM quotations q WHERE q.id=n.resource_id), n.resource_id)::text AS ref
-        FROM notifications n
-        WHERE n.user_id=${userId}::uuid AND n.emailed_at IS NULL AND n.kind=ANY(${CUSTOMER_KINDS})
-          AND n.created_at>now()-interval '24 hours' AND n.resource_id IS NOT NULL
-        ORDER BY n.created_at, n.id FOR UPDATE OF n SKIP LOCKED`;
-      if (!notices.length) return false;
-      const done = () => tx.notifications.updateMany({ where: { id: { in: notices.map(n => n.id) } }, data: { emailed_at: new Date() } });
-      const orders = new Map((await tx.orders.findMany({
-        where: { id: { in: notices.map(n => n.ref) }, customer_id: userId },
-        select: { id: true, status: true, order_items: { select: { quantity: true, product_name: true } } },
-      })).map(o => [o.id, { status: o.status, items: o.order_items.map(i => `${i.quantity} x ${i.product_name}`).join(', ') }]));
-      const news = notices.flatMap(n => {
-        const line = MOMENTS[n.kind].line(n.ref.slice(0, 8).toUpperCase(), orders.get(n.ref));
-        return line ? [{ ...MOMENTS[n.kind], text: line }] : [];
-      });
-      if (!news.length) { await done(); return false; }
-      const { email } = await tx.users.findUniqueOrThrow({ where: { id: userId }, select: { email: true } });
-      const lines = [...new Set(news.map(n => n.text))];
-      const subjects = new Set(news.map(n => n.subject));
-      const latest = news.at(-1)!;
-      const heading = subjects.size === 1 ? latest.subject : 'Đơn của bạn có cập nhật mới';
-      await this.mailer.send(email, {
-        subject: heading, heading, body: lines,
-        html: lines.map(l => `<p style="margin:16px 0 0">${escape(l)}</p>`).join('\n'),
-        button: 'Xem chi tiết', path: '/don-hang?muc=' + latest.tab,
-        footer: 'Email tự động từ RepairTech AI, vui lòng không trả lời. RepairTech không bao giờ hỏi mật khẩu qua email.',
-      });
-      await done();
-      return true;
-    }, { timeout: 60_000, maxWait: 10_000 });
+  protected async write(tx: Tx, userId: string, notices: Notice[]) {
+    const orders = new Map((await tx.orders.findMany({
+      where: { id: { in: notices.map(n => n.ref) }, customer_id: userId },
+      select: { id: true, status: true, order_items: { select: { quantity: true, product_name: true } } },
+    })).map(o => [o.id, { status: o.status, items: itemsText(o.order_items) }]));
+    const news = notices.flatMap(n => {
+      const line = MOMENTS[n.kind].line(n.ref.slice(0, 8).toUpperCase(), orders.get(n.ref));
+      return line ? [{ ...MOMENTS[n.kind], text: line }] : [];
+    });
+    if (!news.length) return;
+    const subjects = new Set(news.map(n => n.subject));
+    const latest = news.at(-1)!;
+    return {
+      heading: subjects.size === 1 ? latest.subject : 'Đơn của bạn có cập nhật mới', lines: news.map(n => n.text),
+      button: 'Xem chi tiết', path: '/don-hang?muc=' + latest.tab,
+      footer: 'Email tự động từ RepairTech AI, vui lòng không trả lời. RepairTech không bao giờ hỏi mật khẩu qua email.',
+    };
   }
 }

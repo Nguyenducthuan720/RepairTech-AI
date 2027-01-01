@@ -36,6 +36,22 @@ export class NotificationsService {
     });
   }
 
+  /** A new order or booking: whoever takes orders at the shop, the technician on it, and every admin (BR-108). */
+  async notifyNewWork(providerId: string, kind: string, body: string, resourceId: string, tx: Tx, technicianId?: string) {
+    const [shop, members, admins] = await Promise.all([
+      tx.providers.findUniqueOrThrow({ where: { id: providerId }, select: { name: true } }),
+      tx.provider_members.findMany({
+        where: { provider_id: providerId, active: true }, select: { user_id: true, member_role: true, technician_active: true },
+      }),
+      tx.users.findMany({ where: { roles: { has: 'admin' }, status: 'active' }, select: { id: true } }),
+    ]);
+    const crew = members.filter(m => !technicianId || m.user_id === technicianId || m.member_role !== 'staff' || !m.technician_active).map(m => m.user_id);
+    await tx.notifications.createMany({ data: [
+      ...crew.map(id => ({ user_id: id, kind, body, resource_id: resourceId })),
+      ...admins.filter(a => !crew.includes(a.id)).map(a => ({ user_id: a.id, kind, body: `${shop.name}: ${body}`, resource_id: resourceId })),
+    ] });
+  }
+
   async notifyAdmins(kind: string, body: string, resourceId: string, tx: Tx) {
     const admins = await tx.users.findMany({
       where: { roles: { has: 'admin' }, status: 'active' }, select: { id: true },

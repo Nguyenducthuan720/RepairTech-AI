@@ -79,7 +79,7 @@ export function Assistant({ layout, models, shop, draft, onClose, onNavigate, on
       pendingDraft.current = false
     }
     previousProfile.current = shop.profile
-    if (!shop.ready || !shop.profile || !pendingDraft.current) return
+    if (!shop.ready || !pendingDraft.current) return
     pendingDraft.current = false
     if (draftText.trim() || draftCode.trim()) void handleSubmit()
   }, [shop.ready, shop.profile])
@@ -129,7 +129,11 @@ export function Assistant({ layout, models, shop, draft, onClose, onNavigate, on
   async function handleSubmit(e?: FormEvent, quick?: string) {
     e?.preventDefault()
     if (working) return
-    if (!shop.ready) return
+    if (!shop.ready) {
+      // Sent before the page knows who is asking: the effect above sends it a moment later.
+      if (!quick) pendingDraft.current = true
+      return
+    }
     if (chatTask.task && !draftCode.trim()) {
       if (!quick) setSymptomText('')
       return void chatTask.answer(quick ?? draftText)
@@ -299,6 +303,8 @@ export function Assistant({ layout, models, shop, draft, onClose, onNavigate, on
               ?? result?.recommendations?.find(r => r.categoryCode)?.categoryCode ?? '')}
             onOpenProduct={onOpenProduct}
           />
+  // On the full page the analysis sits beside the chat, and only once there is one.
+  const beside = !panel && result && !result.resolved ? result : null
   const newChat = () => {
     resetConversation()
     setModelId('')
@@ -313,7 +319,7 @@ export function Assistant({ layout, models, shop, draft, onClose, onNavigate, on
     <div role={panel ? 'dialog' : undefined} aria-label={panel ? 'Trợ lý hỏi đáp' : undefined} hidden={layout === 'closed'}
       className={layout === 'closed' ? '' : panel
         ? 'fixed z-40 inset-0 sm:inset-auto sm:right-5 sm:bottom-5 sm:w-[420px] sm:h-[min(700px,calc(100dvh-2.5rem))] flex flex-col overflow-hidden bg-white sm:rounded-2xl sm:border border-outline-variant shadow-2xl'
-        : 'max-w-[1280px] w-full mx-auto px-4 sm:px-6 py-6 sm:py-8 flex flex-col gap-5'}>
+        : 'max-w-[1280px] w-full mx-auto px-4 sm:px-6 py-6 sm:py-8 flex flex-col gap-5' + (beside ? '' : ' [&>header]:w-full [&>header]:max-w-4xl [&>header]:mx-auto')}>
       {panel ? <header className="shrink-0 flex items-center gap-0.5 bg-board text-white pl-4 pr-1.5 py-1.5">
         <h2 className="flex-1 text-lg font-bold">Trợ lý</h2>
         {started && <button type="button" className={iconButton} disabled={working} aria-label="Cuộc trò chuyện mới" title="Cuộc trò chuyện mới" onClick={newChat}><RotateCcw size={18} aria-hidden="true" /></button>}
@@ -332,7 +338,7 @@ export function Assistant({ layout, models, shop, draft, onClose, onNavigate, on
       {error && <div role="alert" className={'shrink-0 bg-error-container text-on-error-container px-4 py-3 text-sm font-medium' + (panel ? '' : ' rounded-xl')}>{error}</div>}
       {statusNotice && <div role="status" className={'shrink-0 bg-secondary-container text-on-secondary-container px-4 py-3 text-sm font-medium' + (panel ? '' : ' rounded-xl')}>{statusNotice}</div>}
 
-      <div className={panel ? 'flex-1 min-h-0 flex flex-col' : 'grid grid-cols-1 lg:grid-cols-12 gap-6 items-start'}>
+      <div className={panel ? 'flex-1 min-h-0 flex flex-col' : beside ? 'grid grid-cols-1 lg:grid-cols-12 gap-6 items-start' : 'grid w-full max-w-4xl mx-auto'}>
         <DiagnosticChatPanel
           deviceType={deviceType}
           city={city}
@@ -395,17 +401,12 @@ export function Assistant({ layout, models, shop, draft, onClose, onNavigate, on
           </div>}
         </DiagnosticChatPanel>
 
-        {!panel && <aside
+        {beside && <aside
           id="diagnostic-result"
           aria-live="polite"
           className="scroll-mt-36 lg:scroll-mt-24 lg:col-span-5 lg:sticky lg:top-32 min-w-0 flex flex-col gap-4"
         >
-          {result?.intent !== 'shopping' && !result?.unresolved && !result?.resolved && <RootCauseReportCard
-            latestResponse={result}
-            feedbackSent={feedbackSent}
-            feedbackBusy={feedbackBusy}
-            onFeedback={handleFeedback}
-          />}
+          {beside.intent !== 'shopping' && !beside.unresolved && <RootCauseReportCard latestResponse={beside}/>}
           {results}
         </aside>}
       </div>

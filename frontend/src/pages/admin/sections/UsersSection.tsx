@@ -81,7 +81,7 @@ export function UsersSection({ adminId, refreshKey, onGlobalRefresh }: { adminId
   return (
     <div className="space-y-6">
       <SectionHeader
-        title="Tài khoản & Phân quyền"
+        title="Tài khoản, phân quyền"
         description="Tìm tài khoản theo email rồi bấm Phân quyền để cấp quyền quản trị, quản lý hoặc kỹ thuật viên."
       />
 

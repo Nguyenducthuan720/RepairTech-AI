@@ -62,6 +62,8 @@ export function StaffPortal({ profile, tab, onTab, onNotice, onExit, onSignOut }
           {stores.map(s => <option key={s.providerId} value={s.providerId}>{s.name}</option>)}
         </select></label>}
     >
+      {/* These sections open on a panel; the page still needs a name for screen readers. */}
+      {!['overview', 'trips', 'jobs', 'history'].includes(section) && <h1 className="sr-only">{groups.flatMap(g => g.items).find(i => i.id === section)?.label}</h1>}
       {error && <div className="mb-5"><Alert kind="error" message={error} /></div>}
       {!data && !error && <Panel><SkeletonRows rows={5} /></Panel>}
 

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { shopAddress } from '@/components/repair/PickupChoice'
 import { CheckCircle2 } from 'lucide-react'
 import { accountApi, ApiError, money, repairApi, servicesApi, type InstallOffer } from '@/lib/shop-api'
 import type { BookingSlot, DeviceModel, Product, ProductCompatibility } from '@/types/domain'
@@ -103,7 +104,7 @@ export function InstallBooking({ product, compatibility, models, shop, onRequest
         {offer.inspectionFee > 0 && <div className="flex justify-between gap-3"><dt>Phí kiểm tra</dt><dd>{money(offer.inspectionFee)}</dd></div>}
         <div className="flex justify-between gap-3 border-t border-outline-variant pt-2 text-lg font-bold"><dt>Tổng dự kiến</dt><dd>{money(product.price! + offer.laborFee + offer.inspectionFee)}</dd></div>
       </dl>
-      <p className="text-on-surface-variant">Lắp tại {offer.providerName}, {offer.addressLine}, {offer.city}. Trả tiền mặt sau khi lắp xong.</p>
+      <p className="text-on-surface-variant">Lắp tại {offer.providerName}, {shopAddress(offer)}. Trả tiền mặt sau khi lắp xong.</p>
       <div className="grid gap-4 sm:grid-cols-2">
         <Field label="Ngày hẹn" type="date" value={date} min={day(0)} max={day(89)} required onChange={e => setDate(e.target.value)}/>
         <label className="shop-label">Giờ và kỹ thuật viên

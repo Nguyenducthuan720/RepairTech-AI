@@ -30,32 +30,32 @@ type NavGroup = {
 
 const NAV_GROUPS: NavGroup[] = [
   {
-    heading: 'Tổng quan',
+    heading: 'Theo dõi',
     items: [
-      { id: 'overview', label: 'Bảng điều khiển', icon: LayoutDashboard },
+      { id: 'overview', label: 'Tổng quan', icon: LayoutDashboard },
     ],
   },
   {
-    heading: 'Vận hành & Thương mại',
+    heading: 'Bán hàng và sửa chữa',
     items: [
-      { id: 'providers', label: 'Cửa hàng & Bảng giá', icon: Store, badge: s => s?.providers.pending || undefined },
-      { id: 'products', label: 'Kiểm duyệt linh kiện', icon: PackageCheck, badge: s => s?.products.pending || undefined },
-      { id: 'orders', label: 'Đơn hàng & Sửa chữa', icon: ClipboardList },
+      { id: 'providers', label: 'Cửa hàng, giá công', icon: Store, badge: s => s?.providers.pending || undefined },
+      { id: 'products', label: 'Duyệt linh kiện', icon: PackageCheck, badge: s => s?.products.pending || undefined },
+      { id: 'orders', label: 'Đơn hàng, sửa chữa', icon: ClipboardList },
       { id: 'warranties', label: 'Bảo hành', icon: ShieldCheck },
       { id: 'disputes', label: 'Khiếu nại', icon: Scale, badge: s => s?.openDisputes || undefined },
     ],
   },
   {
-    heading: 'Trí tuệ nhân tạo & Dữ liệu',
+    heading: 'Dữ liệu cho AI',
     items: [
       { id: 'knowledge', label: 'Kho tri thức AI', icon: BookOpenText, badge: s => s?.knowledgeDocuments.draft || undefined },
-      { id: 'catalog-compat', label: 'Thiết bị & Tương thích', icon: Wrench },
+      { id: 'catalog-compat', label: 'Thiết bị, tương thích', icon: Wrench },
     ],
   },
   {
     heading: 'Hệ thống',
     items: [
-      { id: 'users', label: 'Tài khoản & Phân quyền', icon: Users },
+      { id: 'users', label: 'Tài khoản, phân quyền', icon: Users },
     ],
   },
 ]

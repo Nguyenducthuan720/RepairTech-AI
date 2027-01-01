@@ -1,6 +1,7 @@
 import {
   BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException,
 } from '@nestjs/common';
+import { shopAddress } from '../../middleware/shop-address';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.module';
 import { asMoney, assertNotOwnShop, assertProviderMember, mapDbError, Tx, withActor } from '../../middleware/transaction.helper';
@@ -61,7 +62,6 @@ function answerOf(r: { received_ids: string[]; declined_ids: string[]; quotation
 }
 
 /** Some shops already wrote the city in their street address. */
-const fullAddress = (s: { address_line: string; city: string }) => s.address_line.includes(s.city) ? s.address_line : `${s.address_line}, ${s.city}`;
 
 const quoteLines = (items: { kind: string; description: string; productId?: string | null; unitPrice: number; quantity: number }[]) =>
   toLines(items.map(i => ({
@@ -292,9 +292,9 @@ export class RepairService {
     const at = vietnamTime(startAt);
     await this.notifications.notify(request.customer_id, 'appointment_scheduled',
       `Đã giữ lịch mang máy tới ${shop.name} lúc ${at}. Mã hẹn ${code(order.id)}, đọc mã này ở quầy.`, order.id, tx);
-    await this.notifications.notifyShop(providerId, 'technician_assigned',
-      `Khách hẹn mang máy tới lúc ${at}: ${request.device_description}. Mã hẹn ${code(order.id)}.`, order.id, tx, { technicianId: technician.user_id });
-    return { repairOrderId: order.id, code: code(order.id), startAt, endAt, shop: shop.name, address: fullAddress(shop) };
+    await this.notifications.notifyNewWork(providerId, 'technician_assigned',
+      `Khách hẹn mang máy tới lúc ${at}: ${request.device_description}. Mã hẹn ${code(order.id)}.`, order.id, tx, technician.user_id);
+    return { repairOrderId: order.id, code: code(order.id), startAt, endAt, shop: shop.name, address: shopAddress(shop) };
   }
 
   /** The shop fetches the device. A technician is booked for the first free half hour after the window (BR-103). */
@@ -315,7 +315,7 @@ export class RepairService {
     await tx.repair_requests.update({ where: { id: request.id }, data: { status: 'scheduled', received_ids: [providerId] } });
     await this.notifications.notify(request.customer_id, 'appointment_scheduled',
       `Đã giữ lịch ${shop.name} tới lấy máy từ ${windowText(from)}. Mã hẹn ${code(order.id)}. Cửa hàng sẽ gọi xác nhận trước khi tới.`, order.id, tx);
-    await this.notifications.notifyShop(providerId, 'pickup_requested',
+    await this.notifications.notifyNewWork(providerId, 'pickup_requested',
       `Khách nhờ tới lấy ${request.device_description} từ ${windowText(from)}. Mã hẹn ${code(order.id)}. Hãy gọi khách rồi phân người đi lấy.`, order.id, tx);
     return { repairOrderId: order.id, code: code(order.id), startAt: from, endAt: slot.startAt, shop: shop.name, address: request.visit_address!, pickup: true };
   }
@@ -415,9 +415,9 @@ export class RepairService {
         `Đã xác nhận lịch hẹn sửa chữa vào ${vietnamTime(startAt)}.`,
         repairOrder.id, tx,
       );
-      await this.notifications.notifyShop(quote.provider_id, 'technician_assigned',
+      await this.notifications.notifyNewWork(quote.provider_id, 'technician_assigned',
         `Lịch sửa chữa mới vào ${vietnamTime(startAt)}: ${quote.repair_requests.device_description}.`,
-        repairOrder.id, tx, { technicianId: tech.user_id });
+        repairOrder.id, tx, tech.user_id);
       return {
         appointmentId: repairOrder.id, repairOrderId: repairOrder.id,
         status: repairOrder.visit_status, startAt: repairOrder.start_at, endAt: repairOrder.end_at, replay: false,
@@ -812,7 +812,7 @@ export class RepairService {
     });
     return {
       code: code(orderId), receivedAt: taken.at, receivedBy: taken.name, technician: technician.users.full_name,
-      shop: { name: shop.name, address: fullAddress(shop), hotline: shop.hotline },
+      shop: { name: shop.name, address: shopAddress(shop), hotline: shop.hotline },
       customer: { name: request.users.full_name, phone: request.contact_phone ?? request.users.phone },
       collectedFrom: order.collect_from ? request.visit_address : null, photos: photos.count,
       device: request.device_description, serialNumber: request.serial_number, condition: request.intake_note,
@@ -1217,9 +1217,10 @@ export class RepairService {
       await tx.idempotency_keys.create({
         data: { ...identity, request_hash: reqHash, resource_id: repairOrder.id, response_status: 201 },
       });
-      await this.notifications.notifyShop(provider.id, 'order_new',
+      // An online order is announced once it is paid (handleVnpayIpn).
+      if (paymentMethod === 'cod') await this.notifications.notifyNewWork(provider.id, 'order_new',
         `Khách mua ${product.name} kèm lắp đặt lúc ${vietnamTime(startAt)}. Hãy xác nhận đơn trước ${vietnamTime(holdExpires)}.`,
-        order.id, tx, { technicianId: tech.user_id });
+        order.id, tx, tech.user_id);
       if (paymentMethod === 'cod') await this.notifications.notify(customerId, 'order_created',
         `Đặt hàng thành công. Đơn #${order.id.slice(0, 8).toUpperCase()} đã được gửi tới ${provider.name}.`, order.id, tx);
       return {

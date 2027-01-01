@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { skillText } from '@/lib/skills'
 import { useAction } from '@/hooks/useAction'
 import { sellerApi, type StaffMember } from '@/lib/shop-api'
 import { Button } from '@/components/ui/button'
@@ -40,7 +41,7 @@ export function StoreSection({ detail, owner, onChanged }: { detail: ProviderDet
         <Field label="Tỉnh, thành phố" name="city" defaultValue={detail.city} minLength={2} maxLength={80} required/>
         <Field label="Địa chỉ" name="addressLine" defaultValue={detail.addressLine} minLength={5} maxLength={300} required/>
         <Field label="Hotline đặt lịch" name="hotline" type="tel" defaultValue={detail.hotline ?? ''} maxLength={18} hint="Hiện ở trang dịch vụ sửa chữa. Để trống nếu không nhận đặt lịch qua điện thoại."/>
-        {detail.isServiceProvider && <Field label="Chuyên môn" name="specialties" defaultValue={detail.specialties.join(', ')} hint="Cách nhau bằng dấu phẩy, ví dụ: Laptop, PC, Màn hình"/>}
+        {detail.isServiceProvider && <Field label="Chuyên môn" name="specialties" defaultValue={skillText(detail.specialties)} hint="Cách nhau bằng dấu phẩy, ví dụ: Laptop, PC, Màn hình"/>}
         {detail.isServiceProvider && <fieldset className="grid gap-4 sm:grid-cols-3">
           <legend className="mb-2 font-semibold">Giờ nhận khách sửa máy</legend>
           <Field label="Mở cửa" name="start" type="time" required defaultValue={hours.start ?? '08:00'}/>
@@ -67,7 +68,7 @@ export function StoreSection({ detail, owner, onChanged }: { detail: ProviderDet
       <ul className="divide-y divide-outline-variant/60">{members?.map(m => <li key={m.userId} className="flex flex-wrap items-center justify-between gap-3 px-5 py-3">
         <div className="min-w-0"><strong>{m.fullName}</strong>
           <p className="text-sm text-on-surface-variant break-words">{m.isTechnician && m.memberRole === 'staff' ? 'Kỹ thuật viên' : ROLES[m.memberRole] + (m.isTechnician ? ', kỹ thuật viên' : '')} · {m.email}</p>
-          {m.skills.length > 0 && <p className="text-sm text-on-surface-variant">{m.skills.join(', ')}</p>}</div>
+          {m.skills.length > 0 && <p className="text-sm text-on-surface-variant">{skillText(m.skills)}</p>}</div>
         {owner && m.memberRole !== 'owner' && <ConfirmAction label="Cho nghỉ" confirmLabel="Xác nhận" busy={staff.busy}
           question={`${m.fullName} sẽ mất quyền vào cửa hàng ngay. Lịch hẹn đang có phải được xử lý trước.`}
           onConfirm={() => void staff.run(async () => { await sellerApi.removeMember(detail.id, m.userId); await loadMembers() }, `Đã gỡ ${m.fullName} khỏi cửa hàng.`).then(ok => { if (ok) onChanged() })}/>}

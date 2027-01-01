@@ -183,7 +183,7 @@ export class AdminService {
       },
       include: { categories: true, providers: { select: { name: true, status: true, is_demo: true } } },
       orderBy: [{ status: 'desc' }, { created_at: 'asc' }, { id: 'asc' }],
-      take: 100, skip: (page - 1) * 100,
+      take: 40, skip: (page - 1) * 40,
     });
     return rows.map(p => ({
       id: p.id, sku: p.sku, name: p.name, status: p.status, price: asMoney(p.price),
@@ -484,7 +484,7 @@ export class AdminService {
       omit: { content: true },
       // Drafts written for review (VI-…) come before the raw KAGGLE-… imports.
       orderBy: [{ code: status === 'draft' ? 'desc' : 'asc' }, { version: 'desc' }],
-      skip: (page - 1) * 200, take: 200,
+      skip: (page - 1) * 50, take: 50,
     });
     return docs.map(d => ({
       id: d.id, code: d.code, title: d.title, version: d.version, sourceUrl: d.source_url,

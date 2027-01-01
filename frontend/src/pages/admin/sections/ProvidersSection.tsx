@@ -83,7 +83,7 @@ export function ProvidersSection({ refreshKey, onGlobalRefresh }: { refreshKey: 
   return (
     <div className="space-y-6">
       <SectionHeader
-        title="Cửa hàng & Bảng giá công"
+        title="Cửa hàng, giá công"
         description="Xác minh đối tác bán linh kiện/sửa chữa và rà soát bảng giá công niêm yết tại từng khu vực."
       />
 

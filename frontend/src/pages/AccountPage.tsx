@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { shopAddress } from '@/components/repair/PickupChoice'
 import { Bell, Heart, LogIn, LogOut, MapPin, Store, UserRound } from 'lucide-react'
 import { accountApi, type Address, type Membership, type Notice } from '@/lib/shop-api'
 import type { ShopController } from '@/hooks/useShop'
@@ -194,7 +195,7 @@ function StoreTab({ canOpen, onOpen, onRefresh }: { canOpen: boolean; onOpen: ()
       <Message error={error} notice={notice} />
       {!!rows?.length && <ul className="divide-y divide-outline-variant">
         {rows.map(s => <li key={s.providerId} className="py-4 flex flex-wrap items-center justify-between gap-3">
-          <div><p className="font-semibold text-lg">{s.name}</p><p className="text-on-surface-variant">{s.addressLine}, {s.city}</p>
+          <div><p className="font-semibold text-lg">{s.name}</p><p className="text-on-surface-variant">{shopAddress(s)}</p>
             <p className="mt-1 text-sm">{[s.isSeller && 'Bán linh kiện', s.isServiceProvider && 'Sửa chữa'].filter(Boolean).join(' · ')}</p></div>
           <div className="flex items-center gap-3"><span className={'rounded px-2.5 py-1 text-sm font-medium ' + (s.status === 'verified' ? 'bg-secondary-container text-on-secondary-container' : 'bg-tertiary-container text-on-tertiary-container')}>{STORE_STATUS[s.status] ?? s.status}</span>
             {s.status === 'verified' && canOpen && <Button className="h-11" onClick={onOpen}>Vào bảng điều hành</Button>}</div>

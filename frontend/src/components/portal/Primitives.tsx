@@ -181,7 +181,7 @@ export function FilterChips<T extends string>({
           >
             {opt.label}
             {opt.count != null && (
-              <span className="ml-1.5 text-xs tabular-nums opacity-80">({opt.count})</span>
+              <span className="ml-1.5 text-xs tabular-nums">({opt.count})</span>
             )}
           </button>
         )

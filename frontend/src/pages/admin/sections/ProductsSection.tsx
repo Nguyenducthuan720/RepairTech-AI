@@ -71,7 +71,7 @@ export function ProductsSection({ refreshKey, onGlobalRefresh }: { refreshKey: n
   return (
     <div className="space-y-6">
       <SectionHeader
-        title="Kiểm duyệt & Danh mục linh kiện"
+        title="Duyệt linh kiện"
         description="Rà soát sản phẩm mới/bản nháp trước khi mở bán và kiểm tra danh mục đang hiển thị ngoài cửa hàng."
       />
 
@@ -232,7 +232,7 @@ export function ProductsSection({ refreshKey, onGlobalRefresh }: { refreshKey: n
             <Button
               size="sm"
               variant="outline"
-              disabled={tab === 'pending' ? pendingRows.length < 100 : page * 24 >= publishedTotal}
+              disabled={tab === 'pending' ? pendingRows.length < 40 : page * 24 >= publishedTotal}
               onClick={() => setPage(p => p + 1)}
             >
               Trang sau

@@ -79,7 +79,7 @@ export function QuoteForm({ mode, mustPrice = false, customer, onSite = false, r
     {calling && !mustPrice && !stopped && <label className="flex items-center gap-2 text-sm">
       <input type="checkbox" checked={priced} onChange={e => setPriced(e.target.checked)}/>Giá thay đổi so với báo giá đã đặt</label>}
     {priced && !stopped && <>
-      {items.map((item, index) => <div key={index} className="grid grid-cols-2 sm:grid-cols-[110px_1fr_130px_70px_auto] gap-2 items-end">
+      {items.map((item, index) => <div key={index} className="grid grid-cols-2 sm:grid-cols-[132px_1fr_130px_70px_auto] gap-2 items-end">
         {mode !== 'change' && <label className={label}>Loại
           <select value={item.kind} onChange={e => change(index, { kind: e.target.value as QuoteItem['kind'] })} className={field}>
             <option value="labor">Tiền công</option><option value="part">Linh kiện</option><option value="fee">Phí kiểm tra</option>

@@ -4,6 +4,7 @@ import { money } from '@/lib/shop-api'
 import type { Product, ServiceItem } from '@/types/domain'
 import { FavoriteButton } from '@/hooks/useFavorites'
 import { Button } from '@/components/ui/button'
+import { specText } from '@/lib/spec-text'
 import { specLabels } from '@/components/parts/FilterPanel'
 
 export type BuyMode = 'part_only' | 'with_tech'
@@ -60,7 +61,7 @@ export function PartPurchasePanel({ product, specs, installService, buyMode, onB
 
       {main.length > 0 && <ul className="grid gap-x-5 gap-y-1.5 sm:grid-cols-2">
         {main.map(s => <li key={s.name} className="flex gap-2"><Check size={18} className="mt-0.5 shrink-0 text-primary" aria-hidden="true" />
-          <span className="min-w-0 break-words">{specLabels[s.name]}: <strong className="font-semibold">{s.value}</strong></span></li>)}
+          <span className="min-w-0 break-words">{specLabels[s.name]}: <strong className="font-semibold">{specText(s.value)}</strong></span></li>)}
       </ul>}
 
       <fieldset className="min-w-0">

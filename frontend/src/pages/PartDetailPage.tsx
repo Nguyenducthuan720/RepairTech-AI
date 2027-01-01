@@ -14,6 +14,7 @@ import { ProductReviews } from '@/components/part-detail/ProductReviews'
 import { PartPurchasePanel, type BuyMode } from '@/components/part-detail/PartPurchasePanel'
 import { ProductShelf } from '@/components/parts/ProductShelf'
 import { categoryLabels } from '@/components/parts/categories'
+import { specText } from '@/lib/spec-text'
 import { specLabels } from '@/components/parts/FilterPanel'
 import { Breadcrumbs } from '@/components/ui/Breadcrumbs'
 import { PartImage } from '@/components/ui/PartImage'
@@ -73,6 +74,9 @@ export function PartDetailPage({
   }, [product.id, product.categoryCode])
 
   const group = categoryLabels[product.categoryCode] ?? product.category
+  // Many imported descriptions only repeat the table above them.
+  const known = [product.name, product.brand, group, product.categoryCode, ...specs.map(s => s.value)].join(' ').toLowerCase()
+  const saysMore = (product.description?.toLowerCase().match(/[\p{L}\d]+/gu) ?? []).some(word => !known.includes(word))
   return (
     <div className="max-w-[1280px] w-full mx-auto px-3 sm:px-6 pt-3 pb-14 flex flex-col gap-4 sm:gap-5">
       <Breadcrumbs items={[{ label: 'Trang chủ', onClick: () => onNavigate('home') }, { label: 'Linh kiện', onClick: () => onNavigate('store') },
@@ -108,17 +112,12 @@ export function PartDetailPage({
               <dd className="break-words font-medium">{/^https:\/\/[^/\s]+\//i.test(spec.value)
                 ? <a href={spec.value} target="_blank" rel="noopener noreferrer" className="text-primary underline underline-offset-4">
                   {spec.name === 'Nguồn ảnh tham khảo' ? 'Xem ảnh tại nguồn' : 'Xem tài liệu gốc'}</a>
-                : spec.value}</dd>
+                : specText(spec.value)}</dd>
             </div>)}
           </dl>
+          {saysMore && <p className="mt-4 leading-relaxed whitespace-pre-line break-words">{product.description}</p>}
         </section>
-        <div className="grid gap-4 sm:gap-5">
-          <CompatCheck compatibility={compatibility} models={models} loadingCompat={loadingCompat} onOpenAi={() => onNavigate('ai')} />
-          {product.description && <section className="rounded-2xl bg-white p-4 sm:p-7">
-            <h2 className="shop-heading">Mô tả sản phẩm</h2>
-            <p className="mt-3 leading-relaxed whitespace-pre-line break-words">{product.description}</p>
-          </section>}
-        </div>
+        <CompatCheck compatibility={compatibility} models={models} loadingCompat={loadingCompat} onOpenAi={() => onNavigate('ai')} />
       </div>
 
       <ProductShelf title="Sản phẩm cùng nhóm" category={product.categoryCode} without={product.id}

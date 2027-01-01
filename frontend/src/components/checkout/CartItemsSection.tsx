@@ -35,7 +35,7 @@ export function CartItemsSection({ items, busy, onChangeQty, onBrowseStore }: {
                 <p className="mt-1 text-[15px] text-on-surface-variant break-words">{p.seller}</p>
               </div>
               <button type="button" aria-label={'Xóa ' + p.name} disabled={busy} onClick={() => onChangeQty(p)}
-                className="size-11 -mr-2 -mt-2 inline-grid place-items-center rounded-lg text-slate-500 hover:bg-red-50 hover:text-error"><Trash2 size={20}/></button>
+                className="size-11 -mr-2 -mt-2 inline-grid place-items-center rounded-lg text-slate-500 hover:bg-error-container hover:text-error"><Trash2 size={20}/></button>
             </div>
             <div className="flex flex-wrap items-center justify-between mt-3 gap-x-3 gap-y-2">
               <div role="group" aria-label={'Số lượng ' + p.name} className="inline-flex items-center rounded-lg border border-slate-300">

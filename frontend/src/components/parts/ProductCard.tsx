@@ -1,5 +1,6 @@
 import { CheckCircle2, PlusCircle, ShoppingCart } from 'lucide-react'
 import { money } from '@/lib/shop-api'
+import { specText } from '@/lib/spec-text'
 import type { Product } from '@/types/domain'
 import { FavoriteButton } from '@/hooks/useFavorites'
 import { PartImage } from '@/components/ui/PartImage'
@@ -22,7 +23,7 @@ export function ProductCard({ product: p, onSelect, onQuickAdd, compared, onComp
           className="w-full aspect-[5/4] object-contain p-1 mb-2.5 motion-safe:transition-transform duration-200 group-hover:scale-[1.03]" />
         <h3 title={p.name} className="font-medium text-sm sm:text-[15px] leading-snug min-h-[2.75em] line-clamp-2 break-words group-hover:text-primary">{name}</h3>
         <p className="mt-1.5 text-[13px] leading-snug text-on-surface-variant truncate">
-          {(p.highlights?.length ? p.highlights : [p.brand, p.category]).join(' · ')}
+          {(p.highlights?.length ? p.highlights.map(specText) : [p.brand, p.category]).join(' · ')}
         </p>
         <strong className="mt-2.5 block text-base sm:text-lg leading-tight tracking-tight tabular-nums">{p.price ? money(p.price) : 'Cần báo giá'}</strong>
         <span className={'mt-1 inline-flex items-center gap-1.5 text-[13px] ' + (inStock ? 'text-primary' : 'text-error')}>

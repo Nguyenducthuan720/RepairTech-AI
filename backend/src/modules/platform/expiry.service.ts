@@ -1,4 +1,5 @@
 import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
+import { SHOP_ADDRESS } from '../../middleware/shop-address';
 import { ConfigService } from '@nestjs/config';
 import { PrismaService } from '../../prisma/prisma.module';
 import { lockSubject } from '../commerce/settlement';
@@ -52,7 +53,7 @@ export class ExpiryService implements OnModuleInit, OnModuleDestroy {
         if (current?.status !== 'pending') continue;
         await cancelPending(tx, order.id, order.group_id);
         await this.notifications.notify(current.customer_id, 'order_status',
-          `Đơn hàng ${order.id.slice(0, 8)} đã tự hủy vì cửa hàng chưa xác nhận trong thời gian giữ hàng. Bạn có thể đặt lại.`, order.id, tx);
+          `Đơn hàng #${order.id.slice(0, 8).toUpperCase()} đã tự hủy vì cửa hàng chưa xác nhận trong thời gian giữ hàng. Bạn có thể đặt lại.`, order.id, tx);
         cancelled++;
       }
       return cancelled;
@@ -112,7 +113,7 @@ export class ExpiryService implements OnModuleInit, OnModuleDestroy {
       id: string; provider_id: string; technician_user_id: string; start_at: Date; device: string; shop: string; place: string
       opening_hours: unknown; on_site: boolean; pickup: boolean; bundle: boolean; reminded: boolean; late: boolean;
     }[]>`
-      SELECT v.*, p.name AS shop, p.address_line || ', ' || p.city AS place, p.opening_hours FROM (
+      SELECT v.*, p.name AS shop, ${SHOP_ADDRESS} AS place, p.opening_hours FROM (
         SELECT o.id, o.provider_id, o.technician_user_id, coalesce(o.collect_from, o.start_at) AS start_at, r.device_description AS device,
           r.service_mode='on_site' AS on_site, o.collect_from IS NOT NULL AS pickup,
           EXISTS (SELECT FROM orders b WHERE b.repair_order_id=o.id) AS bundle,

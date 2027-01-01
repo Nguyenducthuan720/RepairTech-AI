@@ -72,7 +72,7 @@ export function SearchBox({ query, className, onSearch, onSelectProduct }: {
       <input type="search" role="combobox" aria-label="Tìm linh kiện" aria-expanded={visible} aria-controls={listId} aria-autocomplete="list"
         aria-activedescendant={visible && active >= 0 ? `${listId}-${active}` : undefined} autoComplete="off" maxLength={150}
         value={text} onChange={e => { setText(e.target.value); setOpen(true) }} onKeyDown={onKeyDown}
-        placeholder="Tìm linh kiện theo tên, hãng hoặc mã"
+        placeholder="Tìm tên, hãng hoặc mã"
         className="w-full h-11 rounded-lg bg-white pl-10 pr-24 text-[15px] text-on-surface placeholder:text-on-surface-variant focus:outline-3 focus:outline-tag" />
       <button className="absolute right-1 top-1 h-9 px-4 rounded-md bg-surface-container-low text-primary text-sm font-semibold hover:bg-surface-container">Tìm</button>
 

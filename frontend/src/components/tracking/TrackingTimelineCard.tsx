@@ -42,7 +42,7 @@ const date = (value: string) => new Date(value).toLocaleString('vi-VN', {
 function Status({ value, label }: { value: string; label: string }) {
   const color = ['cancelled','delivery_failed','returned','rejected'].includes(value) ? 'bg-error-container text-on-error-container'
     : ['delivered','completed'].includes(value) ? 'bg-secondary-container text-on-secondary-container'
-    : ['pending','requested','return_requested'].includes(value) ? 'bg-tertiary-container text-on-tertiary-container' : 'bg-sky-50 text-sky-800'
+    : ['pending','requested','return_requested'].includes(value) ? 'bg-tertiary-container text-on-tertiary-container' : 'bg-surface-container text-on-surface'
   return <span className={'inline-flex items-center gap-2 px-3 py-1.5 text-[15px] rounded-full font-semibold ' + color}>
     <span className="size-2 rounded-full bg-current" aria-hidden="true"/>{label}
   </span>

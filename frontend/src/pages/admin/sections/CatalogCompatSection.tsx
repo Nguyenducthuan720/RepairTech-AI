@@ -128,7 +128,7 @@ export function CatalogCompatSection({ refreshKey, onGlobalRefresh }: { refreshK
   return (
     <div className="space-y-6">
       <SectionHeader
-        title="Thiết bị & Tương thích"
+        title="Thiết bị, tương thích"
         description="Các dòng máy được hỗ trợ, linh kiện tương thích với từng máy và các lỗi AI nhận biết."
       />
 

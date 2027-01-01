@@ -16,9 +16,9 @@ function rows(task: Task): Row[] {
   }
   const p = task.preview!
   return [
-    { label: 'Linh kiện', value: `${p.product.name}\n${p.product.seller} · bảo hành ${p.product.warrantyMonths} tháng`, step: 'product' },
+    { label: 'Linh kiện', value: `${p.product.name}\n${p.product.seller}, bảo hành ${p.product.warrantyMonths} tháng`, step: 'product' },
     { label: 'Số lượng', value: `${p.quantity} × ${money(p.unitPrice)}`, step: 'quantity' },
-    { label: 'Giao tới', value: `${p.shippingAddress.recipient} · ${p.shippingAddress.phone}\n${p.shippingAddress.address}`, step: 'place' },
+    { label: 'Giao tới', value: `${p.shippingAddress.recipient}, ${p.shippingAddress.phone}\n${p.shippingAddress.address}`, step: 'place' },
     { label: 'Thanh toán', value: p.paymentMethod === 'cod' ? 'Tiền mặt khi nhận hàng' : 'Trả trước qua VNPAY', step: 'method' },
   ]
 }

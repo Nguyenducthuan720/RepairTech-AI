@@ -1,4 +1,4 @@
-import { ArrowRight, Minus, Plus, ShoppingBag, Trash2 } from 'lucide-react'
+import { Minus, Plus, ShoppingBag, Trash2 } from 'lucide-react'
 import { money, type CartLine } from '@/lib/shop-api'
 import { PartImage } from '@/components/ui/PartImage'
 import { Button } from '@/components/ui/button'
@@ -14,7 +14,7 @@ export function CartItemsSection({ items, busy, onChangeQty, onBrowseStore }: {
       <ShoppingBag className="text-primary" size={56} strokeWidth={1.4}/>
       <h2 className="text-2xl font-bold">Giỏ hàng đang trống</h2>
       <p className="text-on-surface-variant">Chọn linh kiện bạn cần để bắt đầu đặt hàng.</p>
-      <Button type="button" onClick={onBrowseStore} className="h-12 px-6 text-base">Khám phá cửa hàng <ArrowRight size={19}/></Button>
+      <Button type="button" onClick={onBrowseStore} className="h-12 px-6 text-base">Khám phá cửa hàng</Button>
     </section>
   )
   return (

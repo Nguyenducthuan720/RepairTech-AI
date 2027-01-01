@@ -128,12 +128,12 @@ export function TrackingTimelineCard({ order, disputes, expanded, onToggle, busy
       {expanded && <div id={'order-'+order.id} className="grid md:grid-cols-2 gap-5 bg-slate-50 rounded-xl p-4 sm:p-5 mb-5 leading-relaxed">
         <div>
           <h3 className="flex gap-2 items-center font-semibold mb-2"><MapPin size={20} className="text-primary"/>Giao đến</h3>
-          <p>{order.address.recipient} · {order.address.phone}</p>
+          <p>{order.address.recipient}, {order.address.phone}</p>
           <p className="text-on-surface-variant">{order.address.address}</p>
         </div>
         <div>
           <h3 className="flex gap-2 items-center font-semibold mb-2"><Wallet size={20} className="text-primary"/>Thanh toán</h3>
-          {order.payment && <p>{order.payment.method === 'cod' ? 'Khi nhận hàng (COD)' : 'VNPAY'} · {paymentLabels[order.payment.status] || order.payment.status}</p>}
+          {order.payment && <p>{order.payment.method === 'cod' ? 'Khi nhận hàng (COD)' : 'VNPAY'}, {paymentLabels[order.payment.status] || order.payment.status}</p>}
           <p className="text-on-surface-variant">{shipping ? 'Phí giao hàng ' + money(shipping) : 'Miễn phí giao hàng'}</p>
           {discount > 0 && <p>Giảm giá {money(discount)}</p>}
         </div>
@@ -178,20 +178,20 @@ export function RepairTimeline({ repair, request, latest = true, warranty, hasPh
       </div>
       <div><Status value={entry.status} label={repairLabel(repair) || repairLabels[entry.status] || entry.status}/></div>
     </div>
-    <p className="mt-2 text-on-surface-variant">{request?.city && request.city + ' · '}{date(entry.createdAt)}</p>
+    <p className="mt-2 text-on-surface-variant">{request?.city && request.city + ', '}{date(entry.createdAt)}</p>
     <Progress steps={REPAIR_FLOW.map(s => s.name)}
       current={stepOf(entry.status)} finished={entry.status === 'completed'}/>
     <div className="border-t border-slate-200 mt-5 pt-4 space-y-3">
       {request && <p>{faultText(request.symptoms)}</p>}
       {repair?.trip ? <div className="space-y-1">
-        <p><strong>Cửa hàng tới lấy máy</strong> · {windowOf(repair.trip.from)}, {new Date(repair.trip.from).toLocaleDateString('vi-VN')}</p>
+        <p><strong>Cửa hàng tới lấy máy</strong>: {windowOf(repair.trip.from)}, {new Date(repair.trip.from).toLocaleDateString('vi-VN')}</p>
         <p>{repair.trip.address}</p>
         {repair.trip.courier && <p>Người đi: <strong>{repair.trip.courier.name}</strong></p>}
         <p className="text-on-surface-variant">{feeText(repair.trip)}</p></div>
-        : repair?.startAt && <p><strong>Lịch hẹn</strong> · {date(repair.startAt)}</p>}
-      {repair?.pickupAt && !['completed','cancelled'].includes(repair.status) && <p><strong>{repair.trip?.returnHome ? 'Hẹn mang máy trả' : 'Hẹn lấy máy'}</strong> · {date(repair.pickupAt)}</p>}
-      {repair?.inspectionResult && <p><strong>Kết quả kiểm tra</strong> · {repair.inspectionResult}</p>}
-      {repair?.testResult && <p><strong>Kết quả chạy thử</strong> · {repair.testResult}</p>}
+        : repair?.startAt && <p><strong>Lịch hẹn</strong>: {date(repair.startAt)}</p>}
+      {repair?.pickupAt && !['completed','cancelled'].includes(repair.status) && <p><strong>{repair.trip?.returnHome ? 'Hẹn mang máy trả' : 'Hẹn lấy máy'}</strong>: {date(repair.pickupAt)}</p>}
+      {repair?.inspectionResult && <p><strong>Kết quả kiểm tra</strong>: {repair.inspectionResult}</p>}
+      {repair?.testResult && <p><strong>Kết quả chạy thử</strong>: {repair.testResult}</p>}
       {repair?.items.map(i => <p key={i.id} className="flex justify-between gap-3"><span>{i.description} × {i.quantity}</span><strong>{money(i.subtotal)}</strong></p>)}
       {!!repair?.items.length && <p className="text-right text-lg font-semibold">Tổng chi phí <span className="text-primary ml-2">{money(repair.total)}</span></p>}
       {warranty && <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-secondary-container text-on-secondary-container p-4">

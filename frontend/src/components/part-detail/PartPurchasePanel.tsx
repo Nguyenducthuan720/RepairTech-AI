@@ -49,7 +49,7 @@ export function PartPurchasePanel({ product, specs, installService, buyMode, onB
 
       <div className="rounded-xl bg-surface-container-low p-4 sm:p-5">
         <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
-          <p className="text-3xl sm:text-[34px] font-bold tracking-tight tabular-nums">{money(product.price)}</p>
+          <p className="font-display text-3xl sm:text-[34px] font-bold tracking-tight tabular-nums">{money(product.price)}</p>
           <p className={'font-semibold ' + (inStock ? 'text-primary' : 'text-error')}>{inStock ? `Còn ${product.available.toLocaleString('vi-VN')} sản phẩm` : 'Tạm hết hàng'}</p>
         </div>
         <ul className="mt-3 flex flex-wrap gap-x-5 gap-y-2 border-t border-outline-variant pt-3 text-sm text-on-surface-variant">

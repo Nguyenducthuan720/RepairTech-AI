@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
-import { ArrowRight, ChevronLeft, ChevronRight } from 'lucide-react'
+import { ChevronLeft, ChevronRight } from 'lucide-react'
 import { catalogApi } from '@/lib/shop-api'
 import type { Product } from '@/types/domain'
 import { ProductCard } from '@/components/parts/ProductCard'
 
-const arrow = 'grid place-items-center size-10 rounded-full border border-outline-variant bg-white text-primary hover:border-primary disabled:opacity-35'
+const arrow = 'grid place-items-center size-10 rounded-lg border border-outline-variant bg-white text-primary hover:border-primary disabled:opacity-35'
 
 /** One row of parts from a group. It loads when the reader gets near it, so a long page opens fast. */
 export function ProductShelf({ title, category, total, withBrands, without, revision, onSelectProduct, onQuickAdd, onBrowse }: {
@@ -55,15 +55,15 @@ export function ProductShelf({ title, category, total, withBrands, without, revi
 
   if (items && !items.length) return null
   return (
-    <section ref={section} aria-label={title} className="min-w-0 rounded-2xl bg-white p-4 sm:p-5">
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+    <section ref={section} aria-label={title} className="min-w-0 overflow-hidden rounded-2xl border border-outline-variant bg-white pt-4 sm:pt-5">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 sm:px-5">
         <h2 className="shop-heading">{title}</h2>
         {brands.length > 0 && <div className="order-last sm:order-none flex w-full sm:w-auto sm:flex-1 min-w-0 gap-1.5 overflow-x-auto [scrollbar-width:none]">
           {brands.map(b => <button key={b} type="button" onClick={() => onBrowse(category, b)}
             className="shrink-0 min-h-9 rounded-lg bg-surface-container-low px-3 text-sm hover:bg-secondary-container hover:text-primary">{b}</button>)}
         </div>}
         <button type="button" onClick={() => onBrowse(category)} className="ml-auto inline-flex min-h-10 items-center gap-1.5 font-semibold text-primary hover:underline">
-          Xem {total ? total.toLocaleString('vi-VN') + ' sản phẩm' : 'tất cả'}<ArrowRight size={17} aria-hidden="true" />
+          Xem {total ? total.toLocaleString('vi-VN') + ' sản phẩm' : 'tất cả'}
         </button>
         {!(edge.start && edge.end) && <div className="hidden md:flex gap-2">
           <button type="button" className={arrow} aria-label={'Lùi dãy ' + title} disabled={edge.start} onClick={() => slide(-1)}><ChevronLeft size={19} /></button>
@@ -71,8 +71,8 @@ export function ProductShelf({ title, category, total, withBrands, without, revi
         </div>}
       </div>
       {!items ? <div role="status" className="mt-4 grid h-[400px] place-items-center text-on-surface-variant">Đang tải linh kiện…</div>
-        : <ul ref={row} onScroll={measure} className="mt-4 -mx-4 sm:-mx-5 px-4 sm:px-5 scroll-px-4 sm:scroll-px-5 flex gap-3 overflow-x-auto snap-x pb-1 [scrollbar-width:none]">
-          {items.map(p => <li key={p.id} className="w-[168px] sm:w-[218px] shrink-0 snap-start"><ProductCard product={p} onSelect={onSelectProduct} onQuickAdd={onQuickAdd} /></li>)}
+        : <ul ref={row} onScroll={measure} className="part-tray mt-4 flex overflow-x-auto snap-x [scrollbar-width:none]">
+          {items.map(p => <li key={p.id} className="w-[184px] sm:w-[218px] shrink-0 snap-start"><ProductCard product={p} onSelect={onSelectProduct} onQuickAdd={onQuickAdd} /></li>)}
         </ul>}
     </section>
   )

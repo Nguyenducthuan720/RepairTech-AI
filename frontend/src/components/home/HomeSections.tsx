@@ -1,4 +1,3 @@
-import { ArrowRight } from 'lucide-react'
 import type { Category, PageRoute } from '@/types/domain'
 import { Button } from '@/components/ui/button'
 import { PartImage } from '@/components/ui/PartImage'
@@ -12,9 +11,9 @@ export function LaptopParts({ categories, onBrowse }: { categories: Category[]; 
   return (
     <section className="max-w-[1280px] mx-auto px-4 sm:px-6 pt-12">
       <h2 className="shop-heading">Thay thế cho laptop</h2>
-      <div className="mt-5 grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+      <div className="mt-5 grid grid-cols-2 lg:grid-cols-4 part-tray">
         {items.map(c => <button key={c.code} type="button" onClick={() => onBrowse(c.code)}
-          className="group flex flex-col sm:flex-row items-center gap-2 sm:gap-4 rounded-xl bg-white p-3 sm:p-4 text-center sm:text-left font-semibold hover:text-primary">
+          className="group flex flex-col sm:flex-row items-center gap-2 sm:gap-4 bg-white p-3 sm:p-5 text-center sm:text-left font-semibold hover:text-primary">
           <PartImage imageUrl={c.imageUrl} categoryCode={c.code} alt="" className="size-20 object-contain shrink-0" />{c.name}
         </button>)}
       </div>
@@ -31,7 +30,7 @@ const BUDGETS = [
 export function BuildBand({ onBuild }: { onBuild: (purpose: string, budget: number) => void }) {
   return (
     <section className="max-w-[1280px] mx-auto px-4 sm:px-6 pt-14">
-      <div className="rounded-2xl bg-white overflow-hidden grid lg:grid-cols-[1fr_1.15fr]">
+      <div className="rounded-2xl border border-outline-variant bg-white overflow-hidden grid lg:grid-cols-[1fr_1.15fr]">
         <div className="p-6 sm:p-9 flex flex-col justify-center">
           <h2 className="text-2xl sm:text-[32px] leading-tight font-bold tracking-tight">Có ngân sách, chưa có cấu hình?</h2>
           <p className="mt-3 leading-relaxed text-on-surface-variant max-w-[48ch]">
@@ -42,9 +41,9 @@ export function BuildBand({ onBuild }: { onBuild: (purpose: string, budget: numb
           {BUDGETS.map(b => <li key={b.purpose}>
             <button type="button" onClick={() => onBuild(b.purpose, b.budget)}
               className="group w-full flex items-center gap-4 px-6 sm:px-9 py-5 sm:py-6 text-left hover:bg-surface-container-low transition-colors">
-              <span className="flex-1"><span className="block text-xl sm:text-2xl font-bold tabular-nums">{b.budget / 1e6} triệu</span>
+              <span className="flex-1"><span className="block font-display text-2xl sm:text-3xl font-bold tabular-nums">{b.budget / 1e6} triệu</span>
                 <span className="text-on-surface-variant">{b.label}</span></span>
-              <ArrowRight size={22} className="text-primary motion-safe:transition-transform group-hover:translate-x-1" aria-hidden="true" />
+              <span className="font-semibold text-primary group-hover:underline">Xem bộ máy</span>
             </button>
           </li>)}
         </ul>

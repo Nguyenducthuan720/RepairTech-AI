@@ -81,7 +81,7 @@ export function CartCheckoutPage({ shop, onNavigate, onTrack }: {
         </div>
         {completed.payment?.paymentUrl && <a href={completed.payment.paymentUrl}
           className="flex items-center justify-center gap-2 px-4 py-4 mb-3 rounded-xl bg-primary text-white text-lg font-semibold">
-          Thanh toán {money(completed.payment.amount)} <ArrowRight size={19}/></a>}
+          Thanh toán {money(completed.payment.amount)}</a>}
         <Button className="h-13 w-full text-base" variant={online ? 'secondary' : 'default'} onClick={() => onTrack(completed.orders[0]?.id)}>Theo dõi đơn hàng</Button>
         <button className="text-primary font-semibold mt-5 py-2" onClick={() => onNavigate('store')}>Tiếp tục mua sắm</button>
       </section>

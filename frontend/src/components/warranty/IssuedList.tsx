@@ -44,8 +44,8 @@ export function IssuedList({ providerId }: { providerId?: string }) {
       : <ul className="divide-y divide-outline-variant/60 border-t border-outline-variant/60">{data.items.map(w => <li key={w.id} className="px-5 py-3.5 flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0 flex-1 basis-60">
           <p className="font-semibold">{w.subject}</p>
-          <p className="mt-0.5 text-sm text-on-surface-variant">{!providerId && w.shopName + ' · '}{w.code} · {w.customerName}{w.customerPhone && ' · ' + w.customerPhone}</p>
-          <p className="mt-0.5 text-sm text-on-surface-variant">{showDay(w.startsAt)} đến {showDay(w.endsAt)}{w.claims > 0 && ` · Khách đã gửi ${w.claims} yêu cầu`}</p>
+          <p className="mt-0.5 text-sm text-on-surface-variant">{!providerId && w.shopName + ', '}{w.code}, {w.customerName}{w.customerPhone && ', ' + w.customerPhone}</p>
+          <p className="mt-0.5 text-sm text-on-surface-variant">{showDay(w.startsAt)} đến {showDay(w.endsAt)}{w.claims > 0 && `, khách đã gửi ${w.claims} yêu cầu`}</p>
           <details className="mt-0.5"><summary className="cursor-pointer py-1 text-sm font-medium text-primary">Điều kiện bảo hành</summary><p className="text-sm">{w.terms}</p></details>
           {editing === w.id ? <form className="mt-2 flex flex-wrap gap-2" onSubmit={e => {
             e.preventDefault()

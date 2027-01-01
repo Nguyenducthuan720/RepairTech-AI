@@ -10,7 +10,7 @@ export function ShopHero({ categories, onNavigate, onBrowse, onLookup }: {
 }) {
   return (
     <section className="bg-board text-white overflow-hidden">
-      <div className="max-w-[1280px] mx-auto px-4 sm:px-6 pt-10 pb-12 lg:pt-14 lg:pb-16 grid lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-10 lg:gap-14 items-center">
+      <div className="max-w-[1280px] mx-auto px-4 sm:px-6 pt-10 pb-12 lg:pt-14 lg:pb-16 grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-10 lg:gap-14 items-center">
         <div>
           <h1 className="text-[34px] sm:text-5xl lg:text-[54px] leading-[1.12] font-extrabold tracking-tight text-balance">
             Mua linh kiện, sửa laptop và PC

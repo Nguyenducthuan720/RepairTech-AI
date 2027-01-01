@@ -139,7 +139,7 @@ export function PartsStorePage({
               {filters.q && <button className="mt-3 mx-3 min-h-11 text-primary font-semibold hover:underline" onClick={() => onOpenAi(filters.q)}>Hỏi trợ lý “{filters.q}”</button>}
               <button className="mt-3 min-h-11 text-primary font-semibold hover:underline" onClick={() => chooseCategory('')}>Xem tất cả {totalCatalogProducts.toLocaleString('vi-VN')} linh kiện</button>
             </div>
-            : <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-2.5 sm:gap-3">
+            : <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 part-tray">
               {data.items.map(p => <ProductCard key={p.id} product={p} onSelect={onSelectProduct} onQuickAdd={onQuickAdd}
                 compared={chosen.some(c => c.id === p.id)} onCompare={toggle} />)}
             </div>}

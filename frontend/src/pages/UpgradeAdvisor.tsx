@@ -1,5 +1,4 @@
 import { useState, type FormEvent, type ReactNode } from 'react'
-import { ArrowRight } from 'lucide-react'
 import { aiApi, catalogApi, money, type UpgradeAdvice } from '@/lib/shop-api'
 import type { DeviceModel, Product } from '@/types/domain'
 import { useAction } from '@/hooks/useAction'
@@ -63,9 +62,9 @@ export function UpgradeAdvisor({ models, tabs, onSelectProduct, onNavigateRepair
             : <><ul className="divide-y divide-outline-variant">{advice.upgradeOptions.map(o => <li key={o.product.id} className="flex flex-wrap items-center gap-4 p-5 sm:px-6">
               <PartImage categoryCode={o.categoryCode} alt="" className="size-20 shrink-0 object-contain"/>
               <div className="min-w-0 flex-1 basis-56"><p className="text-sm text-on-surface-variant">{o.categoryName}</p><h3 className="font-semibold">{o.product.name}</h3>
-                <p className="mt-1 text-on-surface-variant">Linh kiện {money(o.product.unitPrice)} · {o.installationLaborRange ? 'Công lắp từ ' + money(o.installationLaborRange.min + o.installationLaborRange.fee) : 'Công lắp cần báo giá'}</p>
+                <p className="mt-1 text-on-surface-variant">Linh kiện {money(o.product.unitPrice)}, {o.installationLaborRange ? 'công lắp từ ' + money(o.installationLaborRange.min + o.installationLaborRange.fee) : 'Công lắp cần báo giá'}</p>
                 {o.compatibilityNote && <p className="mt-1">Lưu ý: {o.compatibilityNote}</p>}</div>
-              <Button variant="outline" className="h-12 text-base" disabled={busy} onClick={() => void run(async () => onSelectProduct(await catalogApi.productDetail(o.product.id)))}>Xem và mua<ArrowRight size={18}/></Button>
+              <Button variant="outline" className="h-12 text-base" disabled={busy} onClick={() => void run(async () => onSelectProduct(await catalogApi.productDetail(o.product.id)))}>Xem và mua</Button>
             </li>)}</ul>
               <footer className="grid gap-2 border-t border-outline-variant p-5 sm:p-6">
                 <p className="flex flex-wrap justify-between gap-3 text-lg"><span>{advice.estimatedPackageTotalMin != null ? 'Tổng cả lắp đặt' : 'Tổng linh kiện, chưa gồm công lắp'}</span>

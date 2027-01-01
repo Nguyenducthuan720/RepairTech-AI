@@ -90,9 +90,9 @@ export function PartsAndCostPanel({
               <PartImage {...p} alt="" className="w-[76px] sm:w-24 lg:w-20 aspect-[4/3] object-contain shrink-0 rounded-md" />
               <span className="min-w-0 flex-1">
                 <span className="block leading-snug font-semibold break-words group-hover:text-primary">{p.name}</span>
-                <span className="block text-sm text-on-surface-variant mt-1 break-words">{p.sku} · Còn {p.available}</span>
+                <span className="block text-sm text-on-surface-variant mt-1 break-words">{p.sku}, còn {p.available}</span>
                 <span className="block mt-1 text-lg text-primary font-bold tabular-nums">{money(p.price)}</span>
-                <span className="block text-sm text-on-surface-variant break-words">{p.seller}{p.isDemo && ' · Giá và tồn kho demo'}</span>
+                <span className="block text-sm text-on-surface-variant break-words">{p.seller}{p.isDemo && ', giá và tồn kho demo'}</span>
               </span>
               <ChevronRight size={18} className="shrink-0 self-center text-primary" aria-hidden="true"/>
             </button>
@@ -142,7 +142,7 @@ export function PartsAndCostPanel({
                       <div className="flex flex-col gap-0.5 min-w-0">
                         <span className="text-sm font-semibold text-on-surface break-words">{prod.name}</span>
                         <span className="font-mono text-xs text-on-surface-variant">
-                          SKU: {prod.sku} · Sẵn {rec.availableStock ?? 0} · BH {prod.warrantyMonths} tháng
+                          SKU: {prod.sku}, sẵn {rec.availableStock ?? 0}, bảo hành {prod.warrantyMonths} tháng
                         </span>
                         {rec.priceNote && <span className="text-xs text-tertiary">{rec.priceNote}</span>}
                         {rec.compatibilityNote && <span className="text-sm">{rec.compatibilityNote}</span>}
@@ -188,7 +188,7 @@ export function PartsAndCostPanel({
           )}
 
           {!primaryRec?.product && primaryRec?.laborEstimateMin != null && !references.some(p => p.estimateMin != null) &&
-            <p className="text-sm">Công kỹ thuật tham khảo · <strong>{laborRangeLabel}</strong></p>}
+            <p className="text-sm">Công kỹ thuật tham khảo: <strong>{laborRangeLabel}</strong></p>}
           {primaryRec?.product && (
           <section className="flex flex-col gap-3">
           <h3 className="font-semibold">Ước tính cho {primaryRec.product?.sku ?? primaryRec.categoryName ?? 'phương án kiểm tra'}</h3>
@@ -234,9 +234,9 @@ export function PartsAndCostPanel({
                 .map(r => <div key={r.id} className="text-sm space-y-2">
                   {r.serviceOptions?.length ? r.serviceOptions.map((s, i) => (
                     <div key={s.servicePriceId} className="border-l-2 border-primary pl-3 space-y-1">
-                      <p className="font-semibold">{s.providerName}{s.isDemo && ' · Giá demo'}</p>
-                      <p className="text-on-surface-variant">{s.serviceName} · {s.city}</p>
-                      <p className="tabular-nums">Công {money(s.min)} – {money(s.max)} · Phí kiểm tra {money(s.fee)}</p>
+                      <p className="font-semibold">{s.providerName}{s.isDemo && ', giá demo'}</p>
+                      <p className="text-on-surface-variant">{s.serviceName}, {s.city}</p>
+                      <p className="tabular-nums">Công {money(s.min)} – {money(s.max)}, phí kiểm tra {money(s.fee)}</p>
                       {i === 0 && <p className="text-primary font-medium">Dùng cho ước tính {r.categoryName}</p>}
                     </div>
                   )) : r.laborEstimateMin == null && <p>{r.categoryName} cần cửa hàng báo giá công.</p>}

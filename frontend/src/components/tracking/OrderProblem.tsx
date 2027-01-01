@@ -24,7 +24,7 @@ export function OrderProblem({ target, canReturn = false, canDispute, disputes, 
   const copy = form && COPY[form]
   return <div className="mt-5 grid gap-3">
     {disputes.map(d => <section key={d.id} className="rounded-xl bg-surface-container-low p-4">
-      <h3 className="font-semibold">Khiếu nại · {STATUS[d.status] ?? d.status}</h3>
+      <h3 className="font-semibold">Khiếu nại: {STATUS[d.status] ?? d.status}</h3>
       <p className="mt-1">{d.description}</p>
       {d.resolution && <p className="mt-2"><strong>Phản hồi:</strong> {d.resolution}</p>}
     </section>)}

@@ -51,7 +51,7 @@ function tierSummaryLine(tier: PcBuildTier) {
   if (by.GPU) bits.push(shortPartName('GPU', by.GPU.name))
   if (by.RAM) bits.push(shortPartName('RAM', by.RAM.name))
   if (by.SSD) bits.push(shortPartName('SSD', by.SSD.name))
-  return bits.join(' · ')
+  return bits.join(', ')
 }
 
 export function PcBuildPage({ shop, preset, onOpenCart, tabs }: {
@@ -228,8 +228,8 @@ export function PcBuildPage({ shop, preset, onOpenCart, tabs }: {
           </section> : <>
             <section className="rounded-xl border border-outline-variant bg-white overflow-hidden">
               <header className="p-5 border-b border-outline-variant">
-                <p className="text-xs font-semibold text-primary">{result.mode === 'gemini' ? 'Gemini AI · Đã xếp hạng' : 'Gợi ý tối ưu từ kho linh kiện'}</p>
-                <h2 className="font-bold text-xl mt-1">{result.purposeLabel} · Ngân sách {money(result.budgetVnd)}</h2>
+                <p className="text-xs font-semibold text-primary">{result.mode === 'gemini' ? 'Gemini AI đã xếp hạng' : 'Gợi ý tối ưu từ kho linh kiện'}</p>
+                <h2 className="font-bold text-xl mt-1">{result.purposeLabel}, ngân sách {money(result.budgetVnd)}</h2>
                 <p className="mt-2 text-sm text-on-surface-variant">{result.summary}</p>
                 {result.minimumBudget != null && result.minimumBudget > budgetVnd &&
                   <div className="mt-2 text-sm font-semibold">
@@ -281,7 +281,7 @@ export function PcBuildPage({ shop, preset, onOpenCart, tabs }: {
                 <div className="px-4 sm:px-5">
                   <div className="py-3 flex flex-wrap justify-between items-center gap-2 text-sm font-medium border-b border-outline-variant/60">
                     <span>
-                      Đang xem: <strong className="text-primary">{build.label}</strong> · {build.items.length} linh kiện · {build.sellerCount} nhà bán
+                      Đang xem: <strong className="text-primary">{build.label}</strong>, {build.items.length} linh kiện, {build.sellerCount} nhà bán
                     </span>
                     <span className="tabular-nums text-on-surface-variant">Còn dư {money(build.remainingBudget)}</span>
                   </div>
@@ -368,7 +368,7 @@ export function PcBuildPage({ shop, preset, onOpenCart, tabs }: {
                 <CheckCircle2 size={16} className="text-primary shrink-0 mt-0.5" />{step}
               </p>)}
               {city && !result.assemblyServices.length && <p className="mt-3">Chưa có báo giá lắp ráp được duyệt tại {city}.</p>}
-              {result.assemblyServices.map(s => <p key={s.servicePriceId} className="mt-3">{s.providerName} · {s.city} · {money(s.totalMin)} – {money(s.totalMax)}{s.isDemo && ' · Giá demo'}</p>)}
+              {result.assemblyServices.map(s => <p key={s.servicePriceId} className="mt-3">{s.providerName}, {s.city}, {money(s.totalMin)} – {money(s.totalMax)}{s.isDemo && ', giá demo'}</p>)}
             </div>
           </>}
         </div>

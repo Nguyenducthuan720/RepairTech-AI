@@ -58,7 +58,7 @@ export function ClaimDesk({ providerId, canApprove, refreshKey = 0, onChanged }:
             <div className="min-w-0 flex-1 basis-60">
               <p className="flex flex-wrap items-center gap-2"><strong>{c.subject}</strong><ClaimBadge claim={c}/></p>
               <p className="mt-1">{c.description}</p>
-              <p className="mt-1 text-sm text-on-surface-variant">{!providerId && c.shopName + ' · '}{c.warrantyCode} · {c.customerName}{c.customerPhone && <> · <a className="text-primary underline" href={'tel:' + c.customerPhone}>{c.customerPhone}</a></>}</p>
+              <p className="mt-1 text-sm text-on-surface-variant">{!providerId && c.shopName + ', '}{c.warrantyCode}, {c.customerName}{c.customerPhone && <>, <a className="text-primary underline" href={'tel:' + c.customerPhone}>{c.customerPhone}</a></>}</p>
               <CertificateCheck claim={c}/>
               {c.dueOn && c.status === 'accepted' && <p className="mt-1 text-sm">Hẹn trả <strong>{showDay(c.dueOn)}</strong></p>}
               {c.outcome && <p className="mt-1 text-sm">Kết quả: <strong>{outcomeLabels[c.outcome]}</strong></p>}

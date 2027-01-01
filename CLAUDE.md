@@ -138,6 +138,7 @@ Invariants: the AI never produces SKUs, prices or stock and never writes transac
 - Pages must work from 320 px up. Admin tables use the `admin-table` class, which turns rows into cards on phones; give every cell except the first and the actions a `data-label`, and keep the scroll wrapper `relative`.
 - All requests go through `call()` in `src/lib/shop-api.ts`. The access token stays in memory; the refresh token is an httpOnly cookie handled by `/auth/browser/*`, which requires the `X-RepairTech: web` header.
 - Colours come only from the tokens: board green is the brand surface, `primary` the action colour on white, and `tag` yellow is reserved for the main action on green. Do not add raw `red-*`/`blue-*` classes.
+- The look is a circuit board; keep it free of template habits. `h1`, `h2` and prices use `font-display` (Saira Semi Condensed), body text Be Vietnam Pro. Corners are nearly square through the `--radius-*` tokens. Lists of parts use `.part-tray` (one line between neighbours, no boxes inside boxes). In the storefront do not join text with "·", add "→" to links, or label every part "Còn hàng"; say only when it is sold out.
 - Tailwind v4 is configured in CSS: theme tokens (`primary`, `surface`, `on-surface`, ...) and shared `shop-*` classes are in `src/style.css`. `@/` maps to `src/`.
 
 ### Data conventions

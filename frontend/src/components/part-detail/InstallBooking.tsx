@@ -110,7 +110,7 @@ export function InstallBooking({ product, compatibility, models, shop, onRequest
         <label className="shop-label">Giờ và kỹ thuật viên
           <select className="shop-input" required value={choice} disabled={!slots?.length} onChange={e => setChoice(e.target.value)}>
             <option value="">{!slots ? 'Đang tải giờ trống…' : slots.length ? 'Chọn giờ' : closed ? 'Cửa hàng nghỉ ngày này' : 'Hết giờ trống, chọn ngày khác'}</option>
-            {slots?.map(s => <option key={id(s)} value={id(s)}>{clock.format(new Date(s.startAt))} – {clock.format(new Date(s.endAt))} · {s.technicianName}</option>)}
+            {slots?.map(s => <option key={id(s)} value={id(s)}>{clock.format(new Date(s.startAt))} – {clock.format(new Date(s.endAt))}, {s.technicianName}</option>)}
           </select></label>
         <Field label="Người liên hệ" value={contact.recipient} minLength={2} maxLength={100} required autoComplete="name" onChange={e => setContact(c => ({ ...c, recipient: e.target.value }))}/>
         <Field label="Số điện thoại" type="tel" value={contact.phone} pattern="(0|\+84)[0-9\s.\-]{9,14}" required autoComplete="tel" onChange={e => setContact(c => ({ ...c, phone: e.target.value }))}/>

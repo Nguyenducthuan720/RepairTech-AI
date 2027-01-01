@@ -16,7 +16,7 @@ const vietnamDay = (daysAhead: number) => new Date(Date.now() + 7 * 3_600_000 + 
 function QuoteCard({ quote, shop, children }: { quote: Quotation; shop?: string; children?: ReactNode }) {
   return <section className="rounded-xl border border-slate-200 p-4 sm:p-5 space-y-3">
     <div className="flex flex-wrap justify-between gap-2">
-      <h3 className="font-semibold text-lg">{quote.kind === 'official' ? 'Báo giá chính thức' : 'Báo giá dự kiến'}{shop && ' · ' + shop}</h3>
+      <h3 className="font-semibold text-lg">{quote.kind === 'official' ? 'Báo giá chính thức' : 'Báo giá dự kiến'}{shop && ', ' + shop}</h3>
       <strong className="text-xl text-primary tabular-nums">{quote.total ? money(quote.total) : 'Kiểm tra miễn phí'}</strong>
     </div>
     <ul className="space-y-1">
@@ -25,7 +25,7 @@ function QuoteCard({ quote, shop, children }: { quote: Quotation; shop?: string;
       </li>)}
     </ul>
     <p className="text-on-surface-variant">{quote.terms}</p>
-    <p className="text-on-surface-variant">{/^không bảo hành/i.test(quote.warrantyTerms) ? quote.warrantyTerms : 'Bảo hành: ' + quote.warrantyTerms} · {quote.kind !== 'official' && `Thời gian làm: ${quote.durationMinutes} phút · `}Hiệu lực đến {dateTime.format(new Date(quote.expiresAt))}</p>
+    <p className="text-on-surface-variant">{/^không bảo hành/i.test(quote.warrantyTerms) ? quote.warrantyTerms : 'Bảo hành: ' + quote.warrantyTerms}. {quote.kind !== 'official' && `Thời gian làm: ${quote.durationMinutes} phút. `}Hiệu lực đến {dateTime.format(new Date(quote.expiresAt))}</p>
     {children}
   </section>
 }
@@ -66,7 +66,7 @@ function SlotPicker({ quote, busy, run }: { quote: Quotation; busy: boolean; run
     <label className="shop-label">Giờ và kỹ thuật viên
       <select className="shop-input" value={choice} disabled={!slots?.length} onChange={e => setChoice(e.target.value)}>
         <option value="">{!slots ? 'Đang tải giờ trống…' : slots.length ? 'Chọn giờ' : closed ? 'Cửa hàng nghỉ ngày này' : 'Hết giờ trống, hãy chọn ngày khác'}</option>
-        {slots?.map(s => <option key={id(s)} value={id(s)}>{time.format(new Date(s.startAt))} – {time.format(new Date(s.endAt))} · {s.technicianName}</option>)}
+        {slots?.map(s => <option key={id(s)} value={id(s)}>{time.format(new Date(s.startAt))} – {time.format(new Date(s.endAt))}, {s.technicianName}</option>)}
       </select>
     </label>
     <Button className="h-12 text-base" disabled={busy || !slot} onClick={book}>Đặt lịch</Button>

@@ -1,4 +1,4 @@
-import { ArrowRight, Banknote, QrCode, Truck } from 'lucide-react'
+import { Banknote, QrCode, Truck } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { money, paymentsApi, type Cart, type PaymentMethod } from '@/lib/shop-api'
 import { Button } from '@/components/ui/button'
@@ -53,7 +53,7 @@ export function PaymentSummaryCard({ cart, method, onMethodChange, busy, submitt
       {error && <p role="alert" className="text-error mt-5">{error}</p>}
       {!cart.canCheckout && <p className="text-tertiary mt-4">Kiểm tra giá và số lượng trong giỏ trước khi đặt hàng.</p>}
       <Button type="submit" disabled={busy || !cart.canCheckout} className="mt-6 w-full h-14 rounded-xl text-lg">
-        {submitting ? 'Đang tạo đơn…' : method === 'cod' ? 'Đặt hàng' : 'Đặt hàng với VNPAY'}<ArrowRight size={21}/>
+        {submitting ? 'Đang tạo đơn…' : method === 'cod' ? 'Đặt hàng' : 'Đặt hàng với VNPAY'}
       </Button>
     </aside>
   )

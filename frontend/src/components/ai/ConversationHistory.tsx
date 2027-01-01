@@ -25,7 +25,7 @@ export function ConversationHistory({ onPick, onClose }: { onPick: (detail: Conv
             <button type="button" disabled={busy} className="w-full text-left rounded-lg px-4 py-3 hover:bg-surface-container-low"
               onClick={() => void run(async () => { onPick(await aiApi.conversation(c.id)); ref.current?.close() })}>
               <span className="block font-medium">{c.deviceModel ?? (c.deviceDescription || 'Máy chưa rõ model')}</span>
-              <span className="text-sm text-on-surface-variant">{new Date(c.createdAt).toLocaleString('vi-VN', { dateStyle: 'short', timeStyle: 'short' })} · {c.messageCount} tin nhắn</span>
+              <span className="text-sm text-on-surface-variant">{new Date(c.createdAt).toLocaleString('vi-VN', { dateStyle: 'short', timeStyle: 'short' })}, {c.messageCount} tin nhắn</span>
             </button></li>)}</ul>}
       </div>
     </dialog>

@@ -13,7 +13,11 @@
   }
   .shop-sheet {
     @apply min-w-0 rounded-2xl border border-slate-200 bg-white p-4 sm:p-7;
-    box-shadow: 0 3px 10px rgb(6 48 31 / 4%);
+  }
+  /* Parts lie in one tray: a single line between neighbours, never a box inside a box. */
+  .part-tray {
+    @apply gap-px p-px;
+    > * { outline: 1px solid var(--color-outline-variant); }
   }
   .shop-label {
     @apply flex flex-col gap-2 font-semibold min-w-0;
@@ -77,12 +81,19 @@
   --color-slate-700: #35443B;
 
   --font-sans: "Be Vietnam Pro", system-ui, sans-serif;
-  --font-display: "Be Vietnam Pro", system-ui, sans-serif;
-  --font-headline: "Be Vietnam Pro", system-ui, sans-serif;
-  --font-title: "Be Vietnam Pro", system-ui, sans-serif;
+  /* Headings and prices: narrow and squared like the print on a chip. */
+  --font-display: "Saira Semi Condensed", "Be Vietnam Pro", system-ui, sans-serif;
+  --font-headline: var(--font-display);
+  --font-title: var(--font-display);
   --font-body: "Be Vietnam Pro", system-ui, sans-serif;
   --font-label: "Be Vietnam Pro", system-ui, sans-serif;
   --font-mono: "JetBrains Mono", monospace;
+
+  /* Chip corners: nearly square, so only real pills are round. */
+  --radius-md: 0.1875rem;
+  --radius-lg: 0.25rem;
+  --radius-xl: 0.3125rem;
+  --radius-2xl: 0.5rem;
 }
 
 @layer base {
@@ -99,6 +110,10 @@
     color: var(--color-on-surface);
     font-family: var(--font-body);
     caret-color: var(--color-primary);
+  }
+
+  h1, h2 {
+    font-family: var(--font-display);
   }
 
   ::selection {
@@ -148,6 +163,30 @@
 /* Copper traces between the parts on the home page board. */
 .board-traces {
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='240' fill='none' stroke='%231D5A3F' stroke-width='2'%3E%3Cpath d='M0 40h70l30 30v60l24 24h116M0 60h60l24 24v80l36 36h120M150 0v52l30 30h60M176 0v40l18 18h46M0 190h40l30 30v20M20 240v-24l-12-12H0'/%3E%3Cg fill='%2306301F'%3E%3Ccircle cx='100' cy='100' r='5'/%3E%3Ccircle cx='180' cy='82' r='5'/%3E%3Ccircle cx='40' cy='190' r='5'/%3E%3C/g%3E%3C/svg%3E");
+}
+
+/* The repair steps are joined by one trace with a via at each step. */
+.trace-step {
+  position: relative;
+  padding-left: 2rem;
+}
+.trace-step::before {
+  content: "";
+  position: absolute; top: 0.5rem; bottom: -2rem; left: 0.5rem;
+  border-left: 2px solid var(--color-primary);
+}
+.trace-step:last-child::before { display: none; }
+.trace-step::after {
+  content: "";
+  position: absolute; top: 0.3125rem; left: 0;
+  width: 1.125rem; height: 1.125rem; border-radius: 50%;
+  border: 4px solid var(--color-primary); background: var(--color-surface);
+}
+@media (width >= 64rem) {
+  .trace-step { padding: 2rem 0 0; }
+  .trace-step::before { inset: 0.5rem -1.5rem auto 0; border-left: 0; border-top: 2px solid var(--color-primary); }
+  .trace-step:last-child::before { display: block; right: 0; }
+  .trace-step::after { top: 0; }
 }
 
 @media (prefers-reduced-motion: reduce) {

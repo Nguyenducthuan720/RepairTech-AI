@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { ArrowRight, LogIn, Package, RefreshCw, Search, ShieldCheck, Wrench } from 'lucide-react'
+import { LogIn, Package, RefreshCw, Search, ShieldCheck, Wrench } from 'lucide-react'
 import { ApiError, trackingApi, type Dispute, type Order } from '@/lib/shop-api'
 import type { PageRoute, RepairOrderSummary, RepairRequestSummary, WarrantyItem } from '@/types/domain'
 import type { ShopController } from '@/hooks/useShop'
@@ -188,7 +188,7 @@ export function OrderTrackingPage({ shop, onNavigate, initialTab, initialOrderId
                 <Package className="mx-auto text-primary mb-4" size={48} strokeWidth={1.5}/>
                 <h2 className="shop-heading">{orders.length ? 'Không tìm thấy đơn phù hợp' : 'Bạn chưa có đơn linh kiện'}</h2>
                 <Button className="mt-5 h-12 text-base" onClick={() => { if (orders.length) { setStatus(''); setQuery('') } else onNavigate('store') }}>
-                  {orders.length ? 'Xóa bộ lọc' : 'Khám phá linh kiện'}<ArrowRight size={18}/>
+                  {orders.length ? 'Xóa bộ lọc' : 'Khám phá linh kiện'}
                 </Button>
               </section>}
             </> : tab === 'repairs' ? <>

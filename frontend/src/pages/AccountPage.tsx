@@ -121,7 +121,7 @@ function AddressTab() {
       {!rows ? <p role="status">{error ? '' : 'Đang tải địa chỉ…'}</p> : !rows.length && !editing
         ? <p className="py-6 text-on-surface-variant">Chưa có địa chỉ. Thêm một địa chỉ để điền nhanh khi thanh toán.</p>
         : <ul className="divide-y divide-outline-variant">{rows.map(a => <li key={a.id} className="py-4 flex flex-wrap items-start justify-between gap-3">
-          <div className="min-w-0"><p className="font-semibold">{a.recipient} · {a.phone}{a.isDefault && <span className="ml-2 rounded bg-secondary-container px-2 py-0.5 text-sm text-on-secondary-container">Mặc định</span>}</p>
+          <div className="min-w-0"><p className="font-semibold">{a.recipient}, {a.phone}{a.isDefault && <span className="ml-2 rounded bg-secondary-container px-2 py-0.5 text-sm text-on-secondary-container">Mặc định</span>}</p>
             <p className="mt-1 text-on-surface-variant">{a.addressLine}, {a.city}</p></div>
           <div className="flex gap-1">
             <Button variant="ghost" className="h-11" onClick={() => setEditing(a)}>Sửa</Button>
@@ -141,7 +141,7 @@ function FavoriteTab({ shop, onSelect, onBrowse }: { shop: ShopController; onSel
     {!loaded ? <p role="status">Đang tải…</p> : !items.length ? <div className="py-6">
       <p className="text-on-surface-variant">Bấm hình trái tim ở sản phẩm để lưu vào đây.</p>
       <Button className="mt-4 h-11" onClick={onBrowse}>Xem linh kiện</Button>
-    </div> : <div className="grid grid-cols-2 xl:grid-cols-3 gap-3">
+    </div> : <div className="grid grid-cols-2 xl:grid-cols-3 part-tray">
       {items.map(p => <ProductCard key={p.id} product={p} onSelect={p => onSelect?.(p)} onQuickAdd={p => shop.add({ id: p.id, price: p.price })} />)}
     </div>}
   </section>
@@ -196,7 +196,7 @@ function StoreTab({ canOpen, onOpen, onRefresh }: { canOpen: boolean; onOpen: ()
       {!!rows?.length && <ul className="divide-y divide-outline-variant">
         {rows.map(s => <li key={s.providerId} className="py-4 flex flex-wrap items-center justify-between gap-3">
           <div><p className="font-semibold text-lg">{s.name}</p><p className="text-on-surface-variant">{shopAddress(s)}</p>
-            <p className="mt-1 text-sm">{[s.isSeller && 'Bán linh kiện', s.isServiceProvider && 'Sửa chữa'].filter(Boolean).join(' · ')}</p></div>
+            <p className="mt-1 text-sm">{[s.isSeller && 'Bán linh kiện', s.isServiceProvider && 'Sửa chữa'].filter(Boolean).join(', ')}</p></div>
           <div className="flex items-center gap-3"><span className={'rounded px-2.5 py-1 text-sm font-medium ' + (s.status === 'verified' ? 'bg-secondary-container text-on-secondary-container' : 'bg-tertiary-container text-on-tertiary-container')}>{STORE_STATUS[s.status] ?? s.status}</span>
             {s.status === 'verified' && canOpen && <Button className="h-11" onClick={onOpen}>Vào bảng điều hành</Button>}</div>
         </li>)}

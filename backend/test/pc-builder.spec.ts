@@ -1,5 +1,5 @@
 import { buildNeeds } from '../src/modules/services/build-request';
-import { checkFit, createBuilder, matchesWords, readCpu, readGpu, swapOptions, threeBuilds, type BuildRules, type Part } from '../src/modules/services/pc-builder';
+import { checkFit, createBuilder, gpuUse, matchesWords, readCpu, readGpu, swapOptions, threeBuilds, type BuildRules, type Part } from '../src/modules/services/pc-builder';
 
 const part = (categoryCode: string, name: string, price: number, specs: Record<string, string> = {}): Part =>
   ({ id: name, categoryCode, name, price: price * 1e6, specs, warrantyMonths: 12 });
@@ -93,6 +93,19 @@ describe('pc builder', () => {
         if (pc) expect(checkFit(pc)).toEqual({ psuWatts: pc.psuWatts });
       }
     }
+  });
+
+  it('calls a card fit for 4K only when it has the speed and the memory (BR-114)', () => {
+    const use = (name: string, vram: string) => gpuUse(readGpu(name, { VRAM: vram })!);
+    for (const [name, vram, text] of [['RTX 5070', '12', '1440p mức cao'], ['RTX 4070 Ti', '12', '1440p mức cao'], ['RTX 3080', '10', '1440p mức vừa'],
+      ['RTX 4060 Ti', '16', '1440p mức vừa'], ['RTX 3060', '12', '1080p'], ['RTX 5070 Ti', '16', '4K'], ['RX 7900 XT', '20', '4K'], ['RTX 5090', '32', '4K']]) {
+      expect(use(name, vram)).toBe('hợp chơi game ' + text);
+    }
+  });
+
+  it('keeps Mini ITX boards for small machines', () => {
+    const itx = part('MAINBOARD', 'Gigabyte B660I AORUS PRO DDR4 Mini ITX LGA1700 Motherboard', 1.5, { socket: 'LGA 1700', 'Memory Type': 'DDR4' });
+    expect(builder({}, [...stock, itx]).cheapest()!.board.name).toContain('B660M');
   });
 
   it('searches swap options by whole words', () => {

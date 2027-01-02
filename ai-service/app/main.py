@@ -5,8 +5,6 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, Header, HTTPException
 
 from .rag import (
-    BuildRequest,
-    rank_builds,
     DiagnoseRequest,
     EmbedRequest,
     IntentRequest,
@@ -60,12 +58,6 @@ def diagnose_conversation(req: DiagnoseRequest, x_service_token: str = Header(de
         return diagnose(req)
     except Exception as exc:
         raise HTTPException(503, "Chưa thể phân tích hội thoại có căn cứ") from exc
-
-
-@app.post("/internal/pc-build")
-def pc_build(req: BuildRequest, x_service_token: str = Header(default="")) -> dict:
-    _verify_token(x_service_token)
-    return rank_builds(req)
 
 
 @app.post("/internal/embed")

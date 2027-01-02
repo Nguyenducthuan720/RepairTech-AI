@@ -256,8 +256,7 @@ export function PcBuildPage({ shop, preset, onOpenCart, tabs }: {
           </section> : <>
             <section className="rounded-xl border border-outline-variant bg-white overflow-hidden">
               <header className="p-5 border-b border-outline-variant">
-                <p className="text-xs font-semibold text-primary">{result.mode === 'gemini' ? 'Gemini AI đã xếp hạng' : 'Ghép từ kho linh kiện'}</p>
-                <h2 className="font-bold text-xl mt-1">{result.purposeLabel}, ngân sách {money(result.budgetVnd)}</h2>
+                <h2 className="font-bold text-xl">{result.purposeLabel}, ngân sách {money(result.budgetVnd)}</h2>
                 <p className="mt-2 text-sm text-on-surface-variant">{result.summary}</p>
                 {result.minimumBudget != null && result.minimumBudget > budgetVnd &&
                   <div className="mt-2 text-sm font-semibold">

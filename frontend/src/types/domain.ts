@@ -240,7 +240,6 @@ export type PcSwapOptions = {
 }
 
 export type PcBuildSuggestionResponse = {
-  mode: 'catalog' | 'gemini'
   minimumBudget: number | null
   recommendedIndex?: number
   purpose: string

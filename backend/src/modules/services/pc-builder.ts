@@ -1,4 +1,4 @@
-import type { BuildNeeds } from './build-request';
+import { GAME_4K, type BuildNeeds } from './build-request';
 import type { PcBuildPurpose } from './services.dto';
 
 /** Joins live stock into whole PCs (BR-110, BR-111). Pure functions: no database, no AI. */
@@ -68,6 +68,11 @@ export function readGpu(name: string, specs: Record<string, string> = {}) {
   const vram = number(specs.VRAM) || number(name.match(/\b\d{1,2} ?GB\b/i)?.[0]);
   return found && vram ? { speed: found[1], watts: found[2], vram, psu: number(specs['Minimum PSU']), nvidia: /RTX/i.test(name) } : null;
 }
+
+/** What a card is good for in games. Fast is not enough: 4K also needs the memory. */
+export const gpuUse = ({ speed, vram }: { speed: number; vram: number }) =>
+  speed >= GAME_4K.gpuSpeed && vram >= GAME_4K.vramGb ? 'hợp chơi game 4K' : speed >= 190 && vram >= 12 ? 'hợp chơi game 1440p mức cao'
+  : speed >= 130 ? 'hợp chơi game 1440p mức vừa' : speed >= 90 ? 'hợp chơi game 1080p' : 'game nhẹ, 1080p mức thấp';
 
 const capacity = (p: Part) => {
   const m = (p.specs.Capacity || p.name).match(/(\d+(?:\.\d+)?)\s*(GB|TB)\b/i);
@@ -175,7 +180,8 @@ export function createBuilder(stock: Part[], rules: BuildRules) {
 
   const readBoards = parts('MAINBOARD').flatMap(part => {
     const board = readBoard(part);
-    return board && (memoryType === 'any' || memoryType === board.ddr) ? [board] : [];
+    // A Mini ITX board has two RAM slots and one expansion slot: only for small machines.
+    return board && (board.size > 1 || psuForm === 'SFX') && (memoryType === 'any' || memoryType === board.ddr) ? [board] : [];
   }).sort((a, b) => a.part.price - b.part.price);
   const boards = new Map(sockets.map(s => [s, spread(readBoards.filter(b => b.socket === s), Math.ceil(KEEP / sockets.length))]));
 

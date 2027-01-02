@@ -16,6 +16,9 @@ export interface BuildRequest {
   task: string;
 }
 
+/** Reviews call 12 GB cards such as the RTX 5070 too small for 4K, whatever their speed. */
+export const GAME_4K = { gpuSpeed: 245, vramGb: 16 };
+
 /** Read concrete needs from the customer's own words. Works without Gemini. */
 export function buildNeeds(task = '', purpose?: PcBuildPurpose): BuildNeeds {
   const text = fold(task).replace(/\b(?:khong|ko) (?:can|dung|choi|chay|lam)(?: [a-z0-9]+){1,2}/g, ' ');
@@ -43,7 +46,7 @@ export function buildNeeds(task = '', purpose?: PcBuildPurpose): BuildNeeds {
   }
   if (ssd) add(`SSD từ ${ssd[1]} TB`, { ssdGb: Number(ssd[1]) * 1000 });
   if (purpose === 'gaming' || /\b(?:choi|game|gaming)\b/.test(text)) {
-    if (/\b(?:4k|2160p)\b/.test(text)) add('Chơi game 4K', { gpuSpeed: 230 });
+    if (/\b(?:4k|2160p)\b/.test(text)) add('Chơi game 4K', GAME_4K);
     else if (/\b(?:2k|1440p|qhd)\b/.test(text)) add('Chơi game 1440p', { gpuSpeed: 130 });
   }
   return needs;

@@ -29,14 +29,14 @@ describe('PC build requests in the customer\'s own words', () => {
   });
 
   it.each([
-    ['Docker và máy ảo', { ramGb: 32 }], ['chơi game 1440p', { gpuSpeed: 130 }], ['chơi game 4K', { gpuSpeed: 230 }],
+    ['Docker và máy ảo', { ramGb: 32 }], ['chơi game 1440p', { gpuSpeed: 130 }], ['chơi game 4K', { gpuSpeed: 245, vramGb: 16 }],
     ['edit video 4K bằng Premiere', { gpuSpeed: 0, ramGb: 32 }], ['chạy Stable Diffusion', { vramGb: 16, ramGb: 32, nvidia: true }],
     ['RAM 64GB, SSD 2TB', { ramGb: 64, ssdGb: 2000 }], ['12GB VRAM', { vramGb: 12, ramGb: 0 }],
     ['không cần docker', { ramGb: 0 }], ['', { ramGb: 0, labels: [] }],
   ])('needs: %s', (task, needs) => expect(buildNeeds(task)).toMatchObject(needs));
 
   it('reads a bare resolution through the chosen purpose', () => {
-    expect(buildNeeds('4K', 'gaming').gpuSpeed).toBe(230);
+    expect(buildNeeds('4K', 'gaming').gpuSpeed).toBe(245);
     expect(buildNeeds('4K', 'workstation').gpuSpeed).toBe(0);
   });
 });

@@ -126,7 +126,7 @@ Invariants: the AI never produces SKUs, prices or stock and never writes transac
 
 ### Build PC
 
-`suggestPcBuild` reads stock and hands it to `modules/services/pc-builder.ts`, pure functions with no database (BR-110, BR-111). It keeps up to 20 good-value parts per group, joins CPU, mainboard, RAM, GPU, SSD, PSU, case and cooler, and returns the fastest, balanced and cheapest builds; Gemini only recommends one of them.
+`suggestPcBuild` reads stock and hands it to `modules/services/pc-builder.ts`, pure functions with no database (BR-110, BR-111). It keeps up to 20 good-value parts per group, joins CPU, mainboard, RAM, GPU, SSD, PSU, case and cooler, and returns the fastest, balanced and cheapest builds. No AI takes part (BR-114): the purpose alone decides which build is recommended. Keep it that way.
 
 - It reads product names before imported specifications, because several imported figures are wrong. A part whose fit is not confirmed is left out.
 - Every build is complete. When the budget is too small, the answer names the cheapest working build instead of loose parts.

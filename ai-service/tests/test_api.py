@@ -11,9 +11,7 @@ from fastapi.testclient import TestClient
 from app.main import app
 from app.rag import (
     BACKUP_MODEL,
-    BuildRequest,
     detect_user_intent,
-    rank_builds,
     topic_for,
     DiagnoseRequest,
     HistoryTurn,
@@ -115,18 +113,6 @@ class ApiTests(unittest.TestCase):
             res = diagnose(DiagnoseRequest(device_kind=kind, messages=[HistoryTurn(
                 sender="user", content="Máy không lên nguồn")]))
             self.assertEqual(res["possibleFaults"][0]["faultCode"], expected)
-
-    @patch.dict(os.environ, {"AI_INTERNAL_TOKEN":"test", "GEMINI_API_KEY":"test", "GEMINI_MODEL":"test"})
-    @patch("app.rag.genai.Client")
-    def test_pc_selection_rejects_unavailable_option(self, client):
-        body = {"purpose":"gaming", "task":"4K", "budget":30000000, "options":["A","B"]}
-        path = "/internal/pc-build"
-        self.assertEqual(self.client.post(path, json=body).status_code, 401)
-        for index, expected in [(1, "gemini"), (2, "catalog")]:
-            client.return_value.models.generate_content.return_value.text = (
-                '{"index":%d,"priorities":["gpu"]}' % index)
-            response = self.client.post(path, json=body, headers={"X-Service-Token":"test"})
-            self.assertEqual(response.json()["mode"], expected)
 
     def test_pii_redaction_and_hazard_detection(self):
         cleaned = redact_pii("Liên hệ test@example.com hoặc 0912345678 với mã eyJhbGciOiJIUzI1NiJ9.payload12345.sig1234567890")
@@ -314,7 +300,6 @@ class ApiTests(unittest.TestCase):
         valid = {
             "intent": dict(text="máy nóng"), "diagnose": dict(messages=[dict(sender="user", content="x")]),
             "analyze": self.payload, "embed": dict(texts=["abc"]),
-            "pc-build": dict(purpose="coding", budget=500000, options=["A"]),
         }
         def post(path, data, token="test"):
             return self.client.post("/internal/" + path, headers={"X-Service-Token": token}, json=data)
@@ -324,8 +309,8 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(post("embed", valid["embed"]).status_code, 503)
         for path, change in (
             ("intent", {"text": " "}), ("intent", {"text": 123}), ("embed", {"texts": [" "]}),
-            ("embed", {"texts": ["x"] * 33}), ("pc-build", {"budget": 499999}), ("pc-build", {"options": [" "]}),
-            ("pc-build", {"options": ["x"] * 4}), ("diagnose", {"messages": []}), ("diagnose", {"top_k": 11}),
+            ("embed", {"texts": ["x"] * 33}),
+            ("diagnose", {"messages": []}), ("diagnose", {"top_k": 11}),
             ("diagnose", {"messages": [dict(sender="assistant", content="test")]}),
             ("diagnose", {"messages": [dict(sender="user", content=" ")]}),
             ("diagnose", {"messages": [dict(sender="user", content="x" * 4001)]}),
@@ -441,19 +426,6 @@ class ApiTests(unittest.TestCase):
     def test_questions_share_one_client(self, sdk):
         self.assertIs(gemini_client("key", 1), gemini_client("key", 1))
         sdk.assert_called_once()
-
-    @patch.dict(os.environ, {"GEMINI_API_KEY": "test", "GEMINI_MODEL": "main"}, clear=True)
-    @patch("app.rag.genai.Client")
-    def test_ranker_invalid_outputs_use_catalog(self, sdk):
-        model = sdk.return_value.models
-        req = BuildRequest(purpose="office", budget=5000000, options=["PC A"], task="Gọi 0901 234 567")
-        for raw in ("", "{}", "null", '{"index":false,"priorities":["gpu"]}',
-                    '{"index":0,"priorities":[]}', '{"index":0,"priorities":["fake"]}'):
-            model.generate_content.return_value.text = raw
-            self.assertEqual(rank_builds(req), {"mode": "catalog"})
-            self.assertNotIn("0901", model.generate_content.call_args.kwargs["contents"])
-        model.generate_content.side_effect = TimeoutError()
-        self.assertEqual(rank_builds(req), {"mode": "catalog"})
 
     @patch.dict(os.environ, {"AI_DATABASE_URL": "mock", "GEMINI_API_KEY": "test", "GEMINI_MODEL": "main",
                              "GEMINI_EMBEDDING_MODEL": "emb"}, clear=True)

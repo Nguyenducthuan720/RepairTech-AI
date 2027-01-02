@@ -3,8 +3,7 @@ import {
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { buildNeeds } from './build-request';
-import { createBuilder, matchesWords, readCpu, readGpu, spread, swapOptions, threeBuilds, type Part, type PcBuild } from './pc-builder';
-import { AttemptLimiter } from '../auth/attempt-limiter';
+import { createBuilder, gpuUse, matchesWords, readCpu, readGpu, spread, swapOptions, threeBuilds, type Part, type PcBuild } from './pc-builder';
 import { recommendationsOf } from '../../middleware/lines';
 import { PrismaService } from '../../prisma/prisma.module';
 import { asMoney, mapDbError, withActor } from '../../middleware/transaction.helper';
@@ -106,14 +105,13 @@ const PC_EXTRAS: Record<string, { fits: RegExp; reason: string }> = {
   SCREEN: { fits: /desktop|monitor|màn hình rời/i, reason: 'Phụ kiện máy bàn' },
   KEYBOARD: { fits: /desktop|bàn phím usb/i, reason: 'Phụ kiện máy bàn' },
 };
-const gpuUse = (speed: number) => speed >= 230 ? 'hợp chơi game 4K' : speed >= 130 ? 'hợp chơi game 1440p' : speed >= 90 ? 'hợp chơi game 1080p' : 'game nhẹ, 1080p mức thấp';
 /** One line on why a part is in the machine. */
 function partReason(p: Part, integrated: boolean): string {
   const { name, specs } = p;
   switch (p.categoryCode) {
     case 'CPU': return `${specs.socket}, ${readCpu(name, specs)!.cores} nhân${integrated ? ', có đồ họa tích hợp nên không cần card rời' : ''}`;
     case 'MAINBOARD': return `${specs.socket}, ${/\bD4\b/.test(name) ? 'DDR4' : name.match(/DDR[45]/i)?.[0] ?? specs['Memory Type']}. Kiểm tra BIOS trước khi lắp`;
-    case 'GPU': { const gpu = readGpu(name, specs)!; return `${gpu.vram} GB VRAM, ${gpuUse(gpu.speed)}`; }
+    case 'GPU': { const gpu = readGpu(name, specs)!; return `${gpu.vram} GB VRAM, ${gpuUse(gpu)}`; }
     case 'RAM': return `${name.match(/\d+ GB/i)![0]} ${name.match(/DDR[45]/i)![0]}, bộ 2 thanh chạy kênh đôi`;
     case 'SSD': return `${name.match(/\d+(?:\.\d+)? [GT]B/i)![0]}, M.2 NVMe PCIe ${name.match(/PCIe (\d)/i)![1]}.0`;
     case 'PSU': return `${name.match(/\d{3,4}\s*W\b/i)?.[0] ?? specs.Wattage}, 80+ ${name.match(/Bronze|Silver|Gold|Platinum|Titanium/i)![0]}${/\bSFX\b/i.test(name + specs['Form Factor']) ? '. Cần khung chuyển sang ATX' : ''}`;
@@ -372,9 +370,6 @@ export class ServicesCatalogService {
     };
   }
 
-  // This route is public. Past the limit it still answers, without spending Gemini quota.
-  private readonly rankings = new AttemptLimiter(20, 60_000);
-
   private pcStock(categories: string[], ids: string[] = []) {
     type Row = {
       id: string; sku: string; name: string; imageUrl: string | null; categoryCode: string;
@@ -483,42 +478,9 @@ export class ServicesCatalogService {
       ...(chosen.saver ? [bundle('BUDGET_SAVER', 'Tiết kiệm', chosen.saver)] : []),
     ];
 
-    let mode: 'gemini' | 'catalog' = 'catalog';
-    let priorities: string[] = [];
-    let recommendedIndex = builds.length > 1 && purpose === 'office' ? builds.length - 1
+    const recommendedIndex = builds.length > 1 && purpose === 'office' ? builds.length - 1
       : builds.length >= 2 && purpose === 'coding' ? 1 : 0;
-    const aiUrl = process.env.AI_SERVICE_URL;
-    const token = process.env.AI_INTERNAL_TOKEN;
-    if (aiUrl && token && builds[0]?.complete && !this.rankings.blocked('all')) {
-      this.rankings.add('all');
-      try {
-        const response = await fetch(aiUrl + '/internal/pc-build', {
-          method: 'POST', signal: AbortSignal.timeout(17500),
-          headers: { 'Content-Type': 'application/json', 'X-Service-Token': token },
-          body: JSON.stringify({ purpose, budget: budgetVnd, task: dto.task?.trim() ?? '',
-            options: builds.map(b => [b.label, b.partsTotal + ' VND', ...b.items.map(i => i.name)].join(' | ')) }),
-        });
-        if (response.ok) {
-          const ranking = await response.json() as { mode: string; index: number; priorities: string[] };
-          const reasons: Record<string, string> = {
-            cpu: 'hiệu năng CPU', gpu: 'xử lý đồ họa và VRAM', memory: 'dung lượng RAM',
-            storage: 'tốc độ và dung lượng SSD', saving: 'tiết kiệm chi phí', platform: 'khả năng nâng cấp nền tảng',
-          };
-          if (ranking.mode === 'gemini' && Number.isInteger(ranking.index) && builds[ranking.index]
-            && Array.isArray(ranking.priorities)) {
-            priorities = ranking.priorities.map(key => reasons[key]).filter(v => typeof v === 'string');
-            recommendedIndex = ranking.index;
-            mode = 'gemini';
-          }
-        }
-      } catch { /* The validated options remain usable during an AI outage. */ }
-    }
-    if (builds[recommendedIndex]) {
-      builds[recommendedIndex].recommended = true;
-    } else if (builds[0]) {
-      recommendedIndex = 0;
-      builds[0].recommended = true;
-    }
+    if (builds[0]) builds[recommendedIndex].recommended = true;
     const needsText = !needs.labels.length || !builds.length && !needsBudget ? '' : needsMet ? ` Đáp ứng: ${needs.labels.join(', ')}.`
       : ` Chưa đáp ứng được: ${needs.labels.join(', ')}.` + (needsBudget
         ? ` Cần khoảng ${needsBudget.toLocaleString('vi-VN')} đ trở lên.` : ' Kho chưa có linh kiện phù hợp.');
@@ -526,7 +488,6 @@ export class ServicesCatalogService {
       ? minimumBudget ? 'Ngân sách này chưa đủ cho một bộ máy chạy được.'
         : 'Chưa có bộ linh kiện đủ thông số cho lựa chọn này. Hãy thử đổi chuẩn RAM hoặc nguồn.'
       : !builds[0].complete ? 'Còn thiếu phụ kiện đã yêu cầu. Xem các nhóm chưa có hàng bên dưới.'
-      : priorities.length ? `Gemini khuyên dùng gói ${builds[recommendedIndex].label} — ưu tiên ${priorities.join(', ')}.`
       : `Ghép từ ${rows.length.toLocaleString('vi-VN')} linh kiện còn hàng và chấm điểm theo nhu cầu ${labels[purpose].toLowerCase()}.`) + needsText;
 
     const assemblyServices = await assemblyRates(this.db, dto.city);
@@ -534,7 +495,6 @@ export class ServicesCatalogService {
     return {
       purpose: dto.purpose,
       purposeLabel: labels[purpose],
-      mode,
       minimumBudget,
       needs: { labels: needs.labels, met: needsMet, requiredBudget: needsBudget },
       budgetVnd: dto.budgetVnd,

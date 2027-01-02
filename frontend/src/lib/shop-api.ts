@@ -1,5 +1,5 @@
 import type { ChatAction, IntakeMatch, RepairGroup, RepairShop, StartedTask,
-  AiMessageResponse, BookingSlot, Category, DeviceModel, PcBuildSuggestionResponse,
+  AiMessageResponse, BookingSlot, Category, DeviceModel, PcBuildSuggestionResponse, PcSwapOptions,
   Product, ProductCompatibility, ProductPage, QuoteItem, RepairOrderSummary, RepairRequestSummary,
   ServiceItem, ServiceTypeDef, WarrantyItem, Review,
 } from '@/types/domain'
@@ -148,6 +148,8 @@ export const servicesApi = {
     includePeripherals?: boolean
     city?: string
   }) => call<PcBuildSuggestionResponse>('services/pc-build/suggest', 'POST', payload),
+  swapPcPart: (payload: { productIds: string[]; categoryCode: string; q?: string }) =>
+    call<PcSwapOptions>('services/pc-build/swap', 'POST', payload),
   addBuildToCart: (items: { productId: string; quantity: number; price: number }[]) =>
     call<Cart>('services/pc-build/add-to-cart', 'POST', { items }),
 }

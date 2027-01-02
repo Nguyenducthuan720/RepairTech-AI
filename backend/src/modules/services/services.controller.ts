@@ -2,7 +2,7 @@ import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Post, Query, Use
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { AuthGuard, AuthUser, CurrentUser, Roles } from '../../middleware/auth.guard';
 import {
-  BookServiceDto, InstallOfferQueryDto, PcBuildAddToCartDto, PcBuildPlanDto, PcBuildSuggestDto,
+  BookServiceDto, InstallOfferQueryDto, PcBuildAddToCartDto, PcBuildPlanDto, PcBuildSuggestDto, PcBuildSwapDto,
   ServicesCatalogQueryDto, StructuredInspectionReportDto,
 } from './services.dto';
 import { ServicesCatalogService } from './services.service';
@@ -36,6 +36,11 @@ export class ServicesController {
   @Post('services/pc-build/suggest') @HttpCode(200)
   suggestPcBuild(@Body() dto: PcBuildSuggestDto) {
     return this.services.suggestPcBuild(dto);
+  }
+
+  @Post('services/pc-build/swap') @HttpCode(200)
+  swapPcPart(@Body() dto: PcBuildSwapDto) {
+    return this.services.swapPcPart(dto);
   }
 
   @Post('services/pc-build/plan') @HttpCode(200)

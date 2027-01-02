@@ -1,10 +1,11 @@
-import { useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { Fragment, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { CheckCircle2, Code2, Gamepad2, GraduationCap, Layers, ShoppingBag, Sparkles } from 'lucide-react'
 import { ApiError, money, servicesApi } from '@/lib/shop-api'
-import type { PcBuildSuggestionResponse, PcBuildTier } from '@/types/domain'
+import type { PcBuildSuggestionResponse, PcBuildTier, PcSwapOptions } from '@/types/domain'
 import type { ShopController } from '@/hooks/useShop'
 import { Button } from '@/components/ui/button'
 import { PartImage } from '@/components/ui/PartImage'
+import { SwapPart } from '@/components/pc-build/SwapPart'
 
 const purposes = {
   gaming: { name: 'Chơi game', icon: Gamepad2, budget: 40000000, hint: 'Chơi game 1440p, ưu tiên FPS ổn định' },
@@ -16,6 +17,7 @@ const names: Record<string, string> = {
   CPU: 'Bộ xử lý', MAINBOARD: 'Bo mạch chủ', GPU: 'Card đồ họa', RAM: 'Bộ nhớ RAM', SSD: 'Ổ SSD',
   PSU: 'Bộ nguồn', CASE: 'Vỏ máy', FAN: 'Tản nhiệt CPU', HDD: 'Ổ HDD', SCREEN: 'Màn hình', KEYBOARD: 'Bàn phím',
 }
+const inText = (code: string) => names[code][0].toLowerCase() + names[code].slice(1)
 const field = 'w-full min-w-0 rounded-lg border border-slate-300 bg-white p-3 text-base font-normal text-on-surface focus:ring-1 focus:ring-primary'
 
 /** What a build holds and what is checked for each part, shown before there is a result. */
@@ -70,6 +72,9 @@ export function PcBuildPage({ shop, preset, onOpenCart, tabs }: {
   const [includePeripherals, setIncludePeripherals] = useState(false)
   const [city, setCity] = useState('')
   const [result, setResult] = useState<PcBuildSuggestionResponse>()
+  /** The builds as suggested, to undo swapped parts. */
+  const [suggested, setSuggested] = useState<PcBuildTier[]>([])
+  const [swapping, setSwapping] = useState<string>()
   const [active, setActive] = useState(0)
   const [busy, setBusy] = useState<'build' | 'cart'>()
   const [error, setError] = useState('')
@@ -77,11 +82,14 @@ export function PcBuildPage({ shop, preset, onOpenCart, tabs }: {
   const output = useRef<HTMLDivElement>(null)
   const build = result?.builds[active] ?? result?.builds[0]
   const budgetVnd = Number(budget)
+  const original = suggested.find(b => b.tier === build?.tier)
+  const changed = build?.items.filter(i => !original?.items.some(o => o.productId === i.productId)) ?? []
 
   function invalidate() {
     setResult(undefined)
     setError('')
     setActive(0)
+    setSwapping(undefined)
   }
 
   async function suggest(budgetVnd: number) {
@@ -95,6 +103,7 @@ export function PcBuildPage({ shop, preset, onOpenCart, tabs }: {
         task: task.trim() || undefined, city: city.trim() || undefined,
       })
       setResult(res)
+      setSuggested(res.builds)
       const initialIdx = typeof res.recommendedIndex === 'number' && res.builds[res.recommendedIndex]
         ? res.recommendedIndex
         : Math.max(0, res.builds.findIndex(b => b.recommended))
@@ -107,6 +116,25 @@ export function PcBuildPage({ shop, preset, onOpenCart, tabs }: {
     } finally {
       setBusy(undefined)
     }
+  }
+
+  function setBuild(next: PcBuildTier) {
+    setResult(r => r && { ...r, builds: r.builds.map(b => b.tier === next.tier ? next : b) })
+  }
+  function swap(from: PcBuildTier, oldId: string, { psuWatts, ...part }: PcSwapOptions['options'][number]) {
+    const items = from.items.map(i => i.productId === oldId ? part : i)
+    const partsTotal = items.reduce((sum, i) => sum + i.unitPrice, 0)
+    const remainingBudget = result!.budgetVnd - partsTotal
+    setBuild({
+      ...from, items, partsTotal, remainingBudget, withinBudget: remainingBudget >= 0, psuWatts: psuWatts ?? from.psuWatts,
+      sellerCount: new Set(items.map(i => i.seller)).size,
+      addToCartPayload: { items: items.map(i => ({ productId: i.productId, quantity: 1, price: i.unitPrice })) },
+    })
+    closeSwap(part.categoryCode)
+  }
+  function closeSwap(code: string) {
+    setSwapping(undefined)
+    requestAnimationFrame(() => document.getElementById('swap-' + code)?.focus())
   }
 
   async function handleAddBuild(selected: PcBuildTier) {
@@ -252,7 +280,7 @@ export function PcBuildPage({ shop, preset, onOpenCart, tabs }: {
                         key={b.tier}
                         aria-pressed={isSelected}
                         disabled={!!busy}
-                        onClick={() => { setActive(i); setError('') }}
+                        onClick={() => { setActive(i); setError(''); setSwapping(undefined) }}
                         className={`text-left flex flex-col gap-1 rounded-lg border p-3 transition-colors ${
                           isSelected
                             ? 'border-primary bg-primary/[0.06] ring-1 ring-primary'
@@ -284,8 +312,12 @@ export function PcBuildPage({ shop, preset, onOpenCart, tabs }: {
                     <span>
                       Đang xem: <strong className="text-primary">{build.label}</strong>, {build.items.length} linh kiện, {build.sellerCount} nhà bán
                     </span>
-                    <span className="tabular-nums text-on-surface-variant">Còn dư {money(build.remainingBudget)}</span>
+                    <span className={'tabular-nums ' + (build.withinBudget ? 'text-on-surface-variant' : 'text-error')}>
+                      {build.withinBudget ? `Còn dư ${money(build.remainingBudget)}` : `Vượt ngân sách ${money(-build.remainingBudget)}`}</span>
                   </div>
+                  {original && original !== build && <p className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm">
+                    Bạn đã đổi {changed.length ? changed.map(i => inText(i.categoryCode)).join(', ') : 'linh kiện'}.
+                    <button type="button" className="min-h-11 font-semibold text-primary underline" onClick={() => { setBuild(original); setSwapping(undefined) }}>Trả về bộ gợi ý</button></p>}
                   {build.integrated && <p className="text-sm py-3 text-on-surface-variant">CPU có đồ họa tích hợp, nên bộ này không cần card rời.</p>}
                   {!build.complete && <p className="text-sm p-3 my-2 rounded bg-tertiary-container text-on-tertiary-container">
                     Chưa đủ bộ. Còn thiếu {build.missingCategories.map(c => names[c] || c).join(', ')}.
@@ -293,7 +325,8 @@ export function PcBuildPage({ shop, preset, onOpenCart, tabs }: {
                   {build.items.map(p => {
                     const isChanged = variedCategories.has(p.categoryCode)
                     return (
-                      <div key={`${build.tier}-${p.categoryCode}-${p.productId}`} className="flex items-center gap-3 py-3 border-t border-outline-variant/70 first:border-t-0">
+                      <Fragment key={`${build.tier}-${p.categoryCode}`}>
+                      <div className="flex items-center gap-3 py-3 border-t border-outline-variant/70 first:border-t-0">
                         <PartImage imageUrl={p.imageUrl} categoryCode={p.categoryCode} alt="" className="size-14 sm:size-20 shrink-0 object-contain" />
                         <div className="flex-1 min-w-0">
                           <div className="flex items-center gap-2 flex-wrap">
@@ -305,11 +338,16 @@ export function PcBuildPage({ shop, preset, onOpenCart, tabs }: {
                             )}
                           </div>
                           <h3 className="text-sm font-semibold break-words my-1">{p.name}</h3>
-                          <p className="text-xs leading-5 text-on-surface-variant">{p.reason}</p>
+                          <p className="text-xs leading-5 text-on-surface-variant">{p.reason}{p.categoryCode === 'PSU' && `. Cả máy cần từ ${build.psuWatts} W`}</p>
                           <p className="sm:hidden text-sm font-semibold tabular-nums mt-1">{money(p.unitPrice)}</p>
                         </div>
                         <strong className="hidden sm:block text-sm tabular-nums whitespace-nowrap">{money(p.unitPrice)}</strong>
+                        <Button id={'swap-' + p.categoryCode} type="button" variant="outline" className="h-11 shrink-0" disabled={!!busy} aria-expanded={swapping === p.categoryCode}
+                          aria-label={`Đổi ${inText(p.categoryCode)}`} onClick={() => setSwapping(swapping === p.categoryCode ? undefined : p.categoryCode)}>Đổi</Button>
                       </div>
+                      {swapping === p.categoryCode && <SwapPart build={build} part={p} label={inText(p.categoryCode)}
+                        onPick={option => swap(build, p.productId, option)} onClose={() => closeSwap(p.categoryCode)} />}
+                      </Fragment>
                     )
                   })}
                   <div className="border-t border-outline-variant py-4 flex flex-wrap items-center justify-between gap-4">

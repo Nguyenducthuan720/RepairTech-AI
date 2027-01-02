@@ -147,6 +147,22 @@ export class PcBuildSuggestDto {
   city?: string;
 }
 
+export const PC_PART_CODES = ['CPU', 'MAINBOARD', 'GPU', 'RAM', 'SSD', 'PSU', 'CASE', 'FAN', 'HDD', 'SCREEN', 'KEYBOARD'] as const;
+
+export class PcBuildSwapDto {
+  @ApiProperty({ type: [String], description: 'Mã các linh kiện đang có trong bộ máy' })
+  @IsArray() @ArrayMinSize(7) @ArrayMaxSize(11) @IsUUID(undefined, { each: true })
+  productIds!: string[];
+
+  @ApiProperty({ enum: PC_PART_CODES, description: 'Món muốn đổi' })
+  @IsIn(PC_PART_CODES)
+  categoryCode!: (typeof PC_PART_CODES)[number];
+
+  @ApiPropertyOptional({ description: 'Từ khóa trong tên, hãng hoặc mã' })
+  @IsOptional() @IsString() @Length(0, 80)
+  q?: string;
+}
+
 export class PcBuildCartLineDto {
   @ApiProperty() @IsUUID()
   productId!: string;

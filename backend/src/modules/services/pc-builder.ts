@@ -17,7 +17,7 @@ const KEEP = 20;
 const number = (value?: string) => Number(value?.match(/\d+(?:\.\d+)?/)?.[0] ?? 0);
 
 /** Evenly spaced picks from a list sorted by price, always with the cheapest and the dearest. */
-function spread<T>(items: T[], count: number) {
+export function spread<T>(items: T[], count: number) {
   return items.length <= count ? items
     : Array.from({ length: count }, (_, i) => items[Math.round(i * (items.length - 1) / (count - 1))]);
 }
@@ -84,6 +84,75 @@ const COOLERS: [RegExp, number][] = [
   [/A40PRO|AK400|Hyper 212 (?:Halo|Spectrum V3)/i, 150],
 ];
 
+const coolerWatts = (p: Part, socket: string) => {
+  const known = COOLERS.find(([family]) => family.test(p.name))?.[1];
+  return known ?? (p.specs.socket?.includes(socket) ? 150 : 0);
+};
+
+// What each part is, and null when its fit cannot be confirmed (BR-111). Suggesting and swapping share these.
+type Cpu = NonNullable<ReturnType<typeof readCpu>>;
+type Gpu = NonNullable<ReturnType<typeof readGpu>>;
+function readBoard(part: Part) {
+  const named = part.name.match(/\bDDR[45]\b/i)?.[0].toUpperCase() ?? (/\bD4\b/.test(part.name) ? 'DDR4' : undefined);
+  const ddr = named ?? part.specs['Memory Type'];
+  const { socket } = part.specs;
+  // LGA 1700 boards exist in both kinds and the DDR4 ones say so in their name.
+  return !socket || !ddr || (socket === 'LGA 1700' && ddr === 'DDR4' && !named) ? null : { part, socket, ddr, size: boardSize(part) };
+}
+const ramSpeed = (p: Part) => number(p.name.match(/DDR[45]-(\d+)/i)?.[1]);
+function readRam(part: Part) {
+  const ddr = part.specs['Memory Type'] ?? part.name.match(/DDR[45]/i)?.[0].toUpperCase();
+  const speed = ramSpeed(part);
+  const ok = /\(2 x /i.test(part.name) && !/so-?\s?dimm|laptop|notebook|registered|\bECC\b/i.test(part.name + ' ' + part.specs['Form Factor'])
+    && (ddr === 'DDR4' ? speed >= 3000 && speed <= 3600 : ddr === 'DDR5' && speed >= 5200 && speed <= 6000);
+  return ok ? { part, ddr: ddr!, gb: capacity(part) } : null;
+}
+function readSsd(part: Part) {
+  const gen = number(part.name.match(/PCIe ([345])\./i)?.[1]);
+  return gen && /M\.2-2280/i.test(part.name) && /NVME/i.test(part.name) && !/heat ?sink/i.test(part.name) ? { part, gb: capacity(part), gen } : null;
+}
+const isGold = (p: Part) => /\b(?:Gold|Platinum|Titanium)\b/i.test(p.name);
+function readPsu(part: Part) {
+  const watts = number((part.specs.Wattage || part.name).match(/(\d{3,4})\s*W\b/i)?.[1]);
+  return !/\b(?:Flex|TFX)\b/i.test(part.name) && /\b(?:Bronze|Silver|Gold|Platinum|Titanium)\b/i.test(part.name)
+    ? { part, watts, gold: isGold(part), form: part.specs['Form Factor'] ?? part.name.match(/\b(ATX|SFX)\b/i)?.[0] } : null;
+}
+const readCase = (part: Part) => /Power Supply/i.test(part.name) ? null : { part, size: boardSize(part), full: /Full Tower|XL/i.test(part.name) };
+const psuNeed = (cpu: Cpu, gpu: Gpu | null) => ({
+  watts: Math.max(450, gpu?.psu ?? 0, Math.ceil((cpu.watts + (gpu?.watts ?? 0) + 100) / 0.75 / 50) * 50), gold: !!gpu && gpu.watts >= 200,
+});
+const caseFits = (box: { size: number; full: boolean }, board: number, liquid: boolean, gpu: Gpu | null) =>
+  box.size >= board && (!liquid || box.full) && (!gpu || gpu.watts < 200 || box.size === 3);
+
+type Slots = Pick<PcBuild, 'cpu' | 'board' | 'ram' | 'gpu' | 'ssd' | 'psu' | 'pcCase' | 'cooler'>;
+/** The power supply a whole machine needs, or null when one part does not fit the others. */
+export function checkFit(pc: Slots): { psuWatts: number } | null {
+  const cpu = readCpu(pc.cpu.name, pc.cpu.specs), board = readBoard(pc.board), ram = readRam(pc.ram), psu = readPsu(pc.psu), box = readCase(pc.pcCase);
+  const gpu = pc.gpu && readGpu(pc.gpu.name, pc.gpu.specs);
+  if (!cpu || !board || !ram || !psu || !box || !readSsd(pc.ssd) || (pc.gpu ? !gpu : !cpu.graphics)) return null;
+  const need = psuNeed(cpu, gpu);
+  const cooling = coolerWatts(pc.cooler, board.socket);
+  return pc.cpu.specs.socket === board.socket && ram.ddr === board.ddr && psu.watts >= need.watts && (psu.gold || !need.gold)
+    && cooling >= cpu.watts && caseFits(box, board.size, cooling === 300, gpu) ? { psuWatts: need.watts } : null;
+}
+// "32 GB" is one word, so it does not match a 3200 MHz kit of 8 GB.
+const wordsOf = (text: string) => text.toLowerCase().replace(/(\d)\s+(?=(?:gb|tb|w)\b)/g, '$1').split(/[^\p{L}\p{N}.]+/u).filter(Boolean);
+/** Whether every typed word starts a word of the text. */
+export function matchesWords(text: string, query = '') {
+  const words = wordsOf(text);
+  return wordsOf(query).every(q => words.some(w => w.startsWith(q)));
+}
+const SLOT: Record<string, keyof Slots> = { CPU: 'cpu', MAINBOARD: 'board', RAM: 'ram', GPU: 'gpu', SSD: 'ssd', PSU: 'psu', CASE: 'pcCase', FAN: 'cooler' };
+/** Parts that can replace one part while all the others stay (BR-113), cheapest first. */
+export function swapOptions(stock: Part[], current: Part[], code: string) {
+  const pc = Object.fromEntries(Object.entries(SLOT).map(([c, slot]) => [slot, current.find(p => p.categoryCode === c) ?? null])) as unknown as Slots;
+  if (!SLOT[code] || !pc[SLOT[code]] || Object.entries(pc).some(([slot, part]) => !part && slot !== 'gpu')) return [];
+  const form = readPsu(pc.psu)?.form;
+  return stock.filter(p => p.categoryCode === code && p.id !== pc[SLOT[code]]!.id && (code !== 'PSU' || readPsu(p)?.form === form))
+    .flatMap(part => { const fit = checkFit({ ...pc, [SLOT[code]]: part }); return fit ? [{ part, ...fit }] : []; })
+    .sort((a, b) => cheapest(() => 0)(a.part, b.part));
+}
+
 const RAM_GAIN: Record<PcBuildPurpose, Record<number, number>> = {
   gaming: { 16: 1, 32: 1.05, 64: 1.05 }, office: { 16: 1, 32: 1.06 },
   coding: { 16: 1, 32: 1.25, 64: 1.35 }, workstation: { 32: 1, 64: 1.15 },
@@ -94,7 +163,7 @@ export function createBuilder(stock: Part[], rules: BuildRules) {
   const discrete = purpose === 'gaming' || purpose === 'workstation' || needs.vramGb > 0 || needs.gpuSpeed > 0 || needs.nvidia;
   const parts = (code: string) => stock.filter(p => p.categoryCode === code);
   // Real work stops gaining from more cores, so spare money is left with the customer.
-  const cpuWorth = (c: NonNullable<ReturnType<typeof readCpu>>) => purpose === 'gaming' ? c.game : Math.min(c.multi, purpose === 'office' ? 700 : 2000);
+  const cpuWorth = (c: Cpu) => purpose === 'gaming' ? c.game : Math.min(c.multi, purpose === 'office' ? 700 : 2000);
 
   // Step 2: per group, keep the best value at every price level.
   const readCpus = parts('CPU').flatMap(part => {
@@ -105,21 +174,15 @@ export function createBuilder(stock: Part[], rules: BuildRules) {
   const cpus = sockets.flatMap(socket => spread(bestValue(readCpus.filter(c => c.socket === socket), cpuWorth), Math.ceil(KEEP / sockets.length)));
 
   const readBoards = parts('MAINBOARD').flatMap(part => {
-    const named = part.name.match(/\bDDR[45]\b/i)?.[0].toUpperCase() ?? (/\bD4\b/.test(part.name) ? 'DDR4' : undefined);
-    const ddr = named ?? part.specs['Memory Type'];
-    const { socket } = part.specs;
-    // LGA 1700 boards exist in both kinds and the DDR4 ones say so in their name.
-    if (!socket || !ddr || (socket === 'LGA 1700' && ddr === 'DDR4' && !named)) return [];
-    return memoryType === 'any' || memoryType === ddr ? [{ part, socket, ddr, size: boardSize(part) }] : [];
+    const board = readBoard(part);
+    return board && (memoryType === 'any' || memoryType === board.ddr) ? [board] : [];
   }).sort((a, b) => a.part.price - b.part.price);
   const boards = new Map(sockets.map(s => [s, spread(readBoards.filter(b => b.socket === s), Math.ceil(KEEP / sockets.length))]));
 
-  const speed = (p: Part) => number(p.name.match(/DDR[45]-(\d+)/i)?.[1]);
-  const kits = parts('RAM').filter(p => /\(2 x /i.test(p.name) && !/so-?\s?dimm|laptop|notebook|registered|\bECC\b/i.test(p.name + ' ' + p.specs['Form Factor']));
+  const kits = parts('RAM').flatMap(p => readRam(p) ?? []);
   const rams = ['DDR4', 'DDR5'].flatMap(ddr => [16, 32, 64].flatMap(gb => {
     if (gb < needs.ramGb || !RAM_GAIN[purpose][gb]) return [];
-    const part = kits.filter(p => (p.specs['Memory Type'] ?? p.name.match(/DDR[45]/i)?.[0].toUpperCase()) === ddr && capacity(p) === gb
-      && (ddr === 'DDR4' ? speed(p) >= 3000 && speed(p) <= 3600 : speed(p) >= 5200 && speed(p) <= 6000)).sort(cheapest(speed))[0];
+    const part = kits.filter(k => k.ddr === ddr && k.gb === gb).map(k => k.part).sort(cheapest(ramSpeed))[0];
     return part ? [{ part, ddr, gb, gain: RAM_GAIN[purpose][gb] }] : [];
   }));
 
@@ -129,35 +192,28 @@ export function createBuilder(stock: Part[], rules: BuildRules) {
       && (!needs.nvidia || info.nvidia) && (!modernOnly || /RTX 50\d\d/i.test(part.name)) ? [{ part, ...info }] : [];
   }), g => g.speed), KEEP);
 
-  const pcie = (p: Part) => number(p.name.match(/PCIe ([345])\./i)?.[1]);
+  const drives = parts('SSD').flatMap(p => readSsd(p) ?? []);
   const ssds = bestValue([500, 1000, 2000].flatMap(gb => {
     if (gb < needs.ssdGb || (purpose === 'workstation' && gb < 1000) || (purpose === 'office' && gb > 1000 && needs.ssdGb < 2000)) return [];
     return [3, 4, 5].flatMap(gen => {
-      const part = parts('SSD').filter(p => /M\.2-2280/i.test(p.name) && /NVME/i.test(p.name) && !/heat ?sink/i.test(p.name)
-        && capacity(p) === gb && pcie(p) === gen).sort(cheapest(() => 0))[0];
+      const part = drives.filter(d => d.gb === gb && d.gen === gen).map(d => d.part).sort(cheapest(() => 0))[0];
       return part ? [{ part, gain: { 500: 1, 1000: 1.06, 2000: 1.09 }[gb]! * { 3: 0.985, 4: 1, 5: purpose === 'workstation' ? 1.005 : 1 }[gen]! }] : [];
     });
   }), s => s.gain);
 
-  const wattsOf = (p: Part) => number((p.specs.Wattage || p.name).match(/(\d{3,4})\s*W\b/i)?.[1]);
-  const gold = (p: Part) => /\b(?:Gold|Platinum|Titanium)\b/i.test(p.name);
-  const psus = parts('PSU').filter(p => (p.specs['Form Factor'] ?? p.name.match(/\b(ATX|SFX)\b/i)?.[0]) === psuForm
-    && !/\b(?:Flex|TFX)\b/i.test(p.name) && /\b(?:Bronze|Silver|Gold|Platinum|Titanium)\b/i.test(p.name))
-    .sort(cheapest(p => +gold(p) * 2 + +/Fully Modular/i.test(p.name)));
+  const quality = cheapest(p => +isGold(p) * 2 + +/Fully Modular/i.test(p.name));
+  const psus = parts('PSU').flatMap(p => readPsu(p) ?? []).filter(p => p.form === psuForm).sort((a, b) => quality(a.part, b.part));
 
-  const readCases = parts('CASE').filter(p => !/Power Supply/i.test(p.name)).sort((a, b) => a.price - b.price)
-    .map(part => ({ part, size: boardSize(part), full: /Full Tower|XL/i.test(part.name) }));
+  const readCases = parts('CASE').flatMap(p => readCase(p) ?? []).sort((a, b) => a.part.price - b.part.price);
   const cases = [readCases.filter(c => c.size < 3), readCases.filter(c => c.size === 3 && !c.full), readCases.filter(c => c.full)]
     .flatMap(group => spread(group, Math.floor(KEEP / 3)));
-  const coolers = parts('FAN').flatMap(part => {
-    const watts = COOLERS.find(([family]) => family.test(part.name))?.[1] ?? (part.specs.socket ? 150 : 0);
-    return watts ? [{ part, watts }] : [];
-  }).sort((a, b) => cheapest(() => 0)(a.part, b.part));
+  const coolers = parts('FAN').filter(p => p.specs.socket || COOLERS.some(([family]) => family.test(p.name)))
+    .sort(cheapest(() => 0)).map(part => ({ part }));
 
   // The least that the steps still to come can cost; a partial build above it can stop at once.
   const least = (items: ({ part: Part } | null)[]) => Math.min(...items.map(i => i?.part.price ?? 0));
   const after = { psu: least(cases), ssd: 0, gpu: 0, ram: 0 };
-  after.ssd = after.psu + least(psus.map(part => ({ part }))) + least(coolers);
+  after.ssd = after.psu + least(psus) + least(coolers);
   after.gpu = after.ssd + least(ssds);
   after.ram = after.gpu + least(gpus);
 
@@ -168,10 +224,9 @@ export function createBuilder(stock: Part[], rules: BuildRules) {
     const psuFor = new Map<string, Part | undefined>();
     let bestWorth = -Infinity;
     for (const cpu of cpus) {
-      const cooling = coolers.find(c => c.watts >= cpu.watts
-        && (COOLERS.some(([family]) => family.test(c.part.name)) || c.part.specs.socket.includes(cpu.socket)));
+      const cooling = coolers.find(c => coolerWatts(c.part, cpu.socket) >= cpu.watts);
       if (!cooling) continue;
-      const liquid = cooling.watts === 300;
+      const liquid = coolerWatts(cooling.part, cpu.socket) === 300;
       for (const board of boards.get(cpu.socket) ?? []) {
         // Board prices follow their power stages: a dear CPU on the cheapest board throttles.
         if (board.part.price < cpu.part.price / 3) continue;
@@ -183,10 +238,10 @@ export function createBuilder(stock: Part[], rules: BuildRules) {
             const withGpu = withRam + (gpu?.part.price ?? 0);
             // A card far faster than the CPU waits for it in games.
             if (withGpu + after.gpu > budget || (gpu && purpose === 'gaming' && gpu.speed > (cpu.game - 50) * 5.5)) continue;
-            const psuWatts = Math.max(450, gpu?.psu ?? 0, Math.ceil((cpu.watts + (gpu?.watts ?? 0) + 100) / 0.75 / 50) * 50);
-            const needGold = !!gpu && gpu.watts >= 200;
-            const key = psuWatts + ':' + needGold;
-            if (!psuFor.has(key)) psuFor.set(key, psus.find(p => wattsOf(p) >= psuWatts && (gold(p) || !needGold)));
+            const need = psuNeed(cpu, gpu);
+            const psuWatts = need.watts;
+            const key = psuWatts + ':' + need.gold;
+            if (!psuFor.has(key)) psuFor.set(key, psus.find(p => p.watts >= psuWatts && (p.gold || !need.gold))?.part);
             const psu = psuFor.get(key);
             if (!psu) continue;
             const base = gpu ? purpose === 'gaming' ? gpu.speed ** 0.62 * cpuWorth(cpu) ** 0.38 : gpu.speed ** 0.45 * cpuWorth(cpu) ** 0.55 : cpuWorth(cpu) ** 0.8;
@@ -200,7 +255,7 @@ export function createBuilder(stock: Part[], rules: BuildRules) {
               for (const box of cases) {
                 const total = withPsu + box.part.price;
                 if (total > budget) continue;
-                if (box.size < board.size || (liquid && !box.full) || (gpu && gpu.watts >= 200 && box.size < 3)) continue;
+                if (!caseFits(box, board.size, liquid, gpu)) continue;
                 const score = before * ssd.gain * Math.min(box.part.price, caseCap) ** 0.02;
                 const value = worth(score, total);
                 if (value < bestWorth || (value === bestWorth && best && total >= best.total)) continue;

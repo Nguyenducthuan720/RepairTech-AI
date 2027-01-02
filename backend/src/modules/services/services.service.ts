@@ -3,7 +3,7 @@ import {
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { buildNeeds } from './build-request';
-import { createBuilder, readCpu, readGpu, threeBuilds, type Part, type PcBuild } from './pc-builder';
+import { createBuilder, matchesWords, readCpu, readGpu, spread, swapOptions, threeBuilds, type Part, type PcBuild } from './pc-builder';
 import { AttemptLimiter } from '../auth/attempt-limiter';
 import { recommendationsOf } from '../../middleware/lines';
 import { PrismaService } from '../../prisma/prisma.module';
@@ -13,7 +13,7 @@ import { RepairService } from '../repair/repair.service';
 import { ASSEMBLY_TERMS, assemblyRates, serviceRates, supportsDevice } from './service-pricing';
 import { CartService } from '../commerce/cart.service';
 import {
-  BookServiceDto, PcBuildAddToCartDto, PcBuildPlanDto, PcBuildPurpose, PcBuildSuggestDto,
+  BookServiceDto, PcBuildAddToCartDto, PcBuildPlanDto, PcBuildPurpose, PcBuildSuggestDto, PcBuildSwapDto,
   SERVICE_TYPES, ServiceTypeCode, ServicesCatalogQueryDto, StructuredInspectionReportDto,
 } from './services.dto';
 
@@ -100,6 +100,27 @@ const SERVICE_TYPE_CATALOG: ServiceTypeDefinition[] = [
     ],
   },
 ];
+
+const PC_EXTRAS: Record<string, { fits: RegExp; reason: string }> = {
+  HDD: { fits: /2 TB.*3\.5".*7200 RPM/i, reason: 'Ổ dữ liệu SATA 3,5 inch' },
+  SCREEN: { fits: /desktop|monitor|màn hình rời/i, reason: 'Phụ kiện máy bàn' },
+  KEYBOARD: { fits: /desktop|bàn phím usb/i, reason: 'Phụ kiện máy bàn' },
+};
+const gpuUse = (speed: number) => speed >= 230 ? 'hợp chơi game 4K' : speed >= 130 ? 'hợp chơi game 1440p' : speed >= 90 ? 'hợp chơi game 1080p' : 'game nhẹ, 1080p mức thấp';
+/** One line on why a part is in the machine. */
+function partReason(p: Part, integrated: boolean): string {
+  const { name, specs } = p;
+  switch (p.categoryCode) {
+    case 'CPU': return `${specs.socket}, ${readCpu(name, specs)!.cores} nhân${integrated ? ', có đồ họa tích hợp nên không cần card rời' : ''}`;
+    case 'MAINBOARD': return `${specs.socket}, ${/\bD4\b/.test(name) ? 'DDR4' : name.match(/DDR[45]/i)?.[0] ?? specs['Memory Type']}. Kiểm tra BIOS trước khi lắp`;
+    case 'GPU': { const gpu = readGpu(name, specs)!; return `${gpu.vram} GB VRAM, ${gpuUse(gpu.speed)}`; }
+    case 'RAM': return `${name.match(/\d+ GB/i)![0]} ${name.match(/DDR[45]/i)![0]}, bộ 2 thanh chạy kênh đôi`;
+    case 'SSD': return `${name.match(/\d+(?:\.\d+)? [GT]B/i)![0]}, M.2 NVMe PCIe ${name.match(/PCIe (\d)/i)![1]}.0`;
+    case 'PSU': return `${name.match(/\d{3,4}\s*W\b/i)?.[0] ?? specs.Wattage}, 80+ ${name.match(/Bronze|Silver|Gold|Platinum|Titanium/i)![0]}${/\bSFX\b/i.test(name + specs['Form Factor']) ? '. Cần khung chuyển sang ATX' : ''}`;
+    case 'FAN': return /Liquid/i.test(name) ? 'Tản nước 360 mm cho CPU tải nặng' : 'Tản khí, lắp vừa socket của CPU';
+    default: return /Full Tower|XL/i.test(name) ? 'Vỏ lớn, đủ chỗ cho tản nước 360 mm' : 'Vừa cỡ mainboard';
+  }
+}
 
 @Injectable()
 export class ServicesCatalogService {
@@ -354,6 +375,50 @@ export class ServicesCatalogService {
   // This route is public. Past the limit it still answers, without spending Gemini quota.
   private readonly rankings = new AttemptLimiter(20, 60_000);
 
+  private pcStock(categories: string[], ids: string[] = []) {
+    type Row = {
+      id: string; sku: string; name: string; imageUrl: string | null; categoryCode: string;
+      category: string; brand: string; seller: string; providerId: string; price: bigint;
+      available: number; warrantyMonths: number; isDemo: boolean; specs: Record<string, string>;
+    };
+    // No global lowest-price limit: that drops entire categories from a large store.
+    return this.db.$queryRaw<Row[]>`
+      SELECT c.id,c.sku,c.name,c.image_url AS "imageUrl",c.category_code AS "categoryCode",
+        c.category,c.brand,c.seller,p.provider_id AS "providerId",c.price,c.available,
+        c.warranty_months AS "warrantyMonths",c.is_demo AS "isDemo",
+        coalesce((SELECT jsonb_object_agg(s.key,s.value) FROM jsonb_each_text(c.specifications) s
+          WHERE s.key IN ('socket','Memory Type','Form Factor','Capacity','Wattage','Efficiency',
+            'VRAM','Minimum PSU','Length','size','Cooling Type','coreCount','power','Nguồn')), '{}'::jsonb) AS specs
+      FROM catalog c JOIN products p ON c.id=p.id
+      WHERE (c.category_code=ANY(${categories}::text[]) OR c.id=ANY(${ids}::uuid[])) AND c.price>0 AND c.available>0
+      ORDER BY c.price,c.warranty_months DESC,c.sku,c.id`;
+  }
+
+  /** Parts that can replace one part of a suggested PC while the others stay (BR-113). */
+  async swapPcPart(dto: PcBuildSwapDto) {
+    const rows = await this.pcStock([dto.categoryCode], dto.productIds);
+    const parts = rows.map(r => ({ ...r, price: asMoney(r.price)! }));
+    const current = dto.productIds.flatMap(id => parts.find(p => p.id === id) ?? []);
+    if (current.length !== dto.productIds.length) throw new ConflictException('Một món trong bộ vừa hết hàng hoặc đổi giá. Hãy bấm Gợi ý cấu hình lại.');
+    const old = current.find(p => p.categoryCode === dto.categoryCode);
+    if (!old) throw new BadRequestException('Bộ máy không có món này');
+    const extra = PC_EXTRAS[dto.categoryCode];
+    const fitting = extra
+      ? parts.filter(p => p.categoryCode === dto.categoryCode && p.id !== old.id && extra.fits.test(p.name)).map(part => ({ part, psuWatts: null }))
+      : swapOptions(parts, current, dto.categoryCode);
+    const found = fitting.filter(({ part }) => {
+      const { name, sku, brand } = part as (typeof parts)[number];
+      return matchesWords(`${name} ${sku} ${brand}`, dto.q);
+    });
+    return {
+      total: found.length,
+      options: spread(found, 20).map(({ part, psuWatts }) => {
+        const { price, ...details } = part as (typeof parts)[number];
+        return { ...details, productId: part.id, quantity: 1, unitPrice: price, reason: extra?.reason ?? partReason(part, !current.some(p => p.categoryCode === 'GPU')), psuWatts };
+      }),
+    };
+  }
+
   /** Build only from catalog stock. Choose complete combinations before considering upgrades. */
   async suggestPcBuild(dto: PcBuildSuggestDto) {
     const labels: Record<PcBuildPurpose, string> = {
@@ -368,22 +433,7 @@ export class ServicesCatalogService {
     if (dto.needStorageHdd) categories.push('HDD');
     if (dto.includePeripherals) categories.push('SCREEN', 'KEYBOARD');
 
-    type Row = {
-      id: string; sku: string; name: string; imageUrl: string | null; categoryCode: string;
-      category: string; brand: string; seller: string; providerId: string; price: bigint;
-      available: number; warrantyMonths: number; isDemo: boolean; specs: Record<string, string>;
-    };
-    // No global lowest-price limit: that drops entire categories from a large store.
-    const rows = await this.db.$queryRaw<Row[]>`
-      SELECT c.id,c.sku,c.name,c.image_url AS "imageUrl",c.category_code AS "categoryCode",
-        c.category,c.brand,c.seller,p.provider_id AS "providerId",c.price,c.available,
-        c.warranty_months AS "warrantyMonths",c.is_demo AS "isDemo",
-        coalesce((SELECT jsonb_object_agg(s.key,s.value) FROM jsonb_each_text(c.specifications) s
-          WHERE s.key IN ('socket','Memory Type','Form Factor','Capacity','Wattage','Efficiency',
-            'VRAM','Minimum PSU','Length','size','Cooling Type','coreCount','power','Nguồn')), '{}'::jsonb) AS specs
-      FROM catalog c JOIN products p ON c.id=p.id
-      WHERE c.category_code=ANY(${categories}::text[]) AND c.price>0 AND c.available>0
-      ORDER BY c.price,c.warranty_months DESC,c.sku,c.id`;
+    const rows = await this.pcStock(categories);
     const stock = new Map(rows.map(r => [r.id, r]));
     const parts = rows.map(r => ({ ...r, price: asMoney(r.price)! }));
     const item = (p: Part, reason: string) => {
@@ -393,13 +443,9 @@ export class ServicesCatalogService {
     // Extras take their share of the budget before the PC itself is chosen.
     const extras: ReturnType<typeof item>[] = [];
     const missingCategories: string[] = [];
-    for (const [code, wanted, reason] of [
-      ['HDD', dto.needStorageHdd && /2 TB.*3\.5".*7200 RPM/i, 'Ổ dữ liệu SATA 3,5 inch'],
-      ['SCREEN', dto.includePeripherals && /desktop|monitor|màn hình rời/i, 'Phụ kiện máy bàn'],
-      ['KEYBOARD', dto.includePeripherals && /desktop|bàn phím usb/i, 'Phụ kiện máy bàn'],
-    ] as const) {
-      if (!wanted) continue;
-      const extra = parts.find(p => p.categoryCode === code && wanted.test(p.name));
+    for (const [code, { fits, reason }] of Object.entries(PC_EXTRAS)) {
+      if (!categories.includes(code)) continue;
+      const extra = parts.find(p => p.categoryCode === code && fits.test(p.name));
       if (extra) extras.push(item(extra, reason)); else missingCategories.push(code);
     }
     const extrasTotal = extras.reduce((total, p) => total + p.unitPrice, 0);
@@ -416,26 +462,15 @@ export class ServicesCatalogService {
     const minimumBudget = lowest(plain);
     const needsBudget = needsMet || plain === wanted ? null : lowest(wanted);
 
-    const gpuUse = (speed: number) => speed >= 230 ? 'hợp chơi game 4K' : speed >= 130 ? 'hợp chơi game 1440p' : speed >= 90 ? 'hợp chơi game 1080p' : 'game nhẹ, 1080p mức thấp';
     const bundle = (tier: 'PERFORMANCE' | 'BALANCED' | 'BUDGET_SAVER', label: string, pc: PcBuild) => {
-      const { cpu, gpu, ssd, psu } = pc;
-      const { socket } = cpu.specs;
-      const ddr = pc.ram.name.match(/DDR[45]/i)![0];
-      const info = gpu && readGpu(gpu.name, gpu.specs)!;
+      const { gpu } = pc;
       const items = [
-        item(cpu, `${socket}, ${readCpu(cpu.name, cpu.specs)!.cores} nhân${gpu ? '' : ', có đồ họa tích hợp nên không cần card rời'}`),
-        item(pc.board, `${socket}, ${ddr}. Kiểm tra BIOS trước khi lắp`),
-        ...(gpu ? [item(gpu, `${info!.vram} GB VRAM, ${gpuUse(info!.speed)}`)] : []),
-        item(pc.ram, `${pc.ram.name.match(/\d+ GB/i)![0]} ${ddr}, bộ 2 thanh chạy kênh đôi`),
-        item(ssd, `${ssd.name.match(/\d+ [GT]B/i)![0]}, M.2 NVMe PCIe ${ssd.name.match(/PCIe (\d)/i)![1]}.0`),
-        item(psu, `Cả máy cần nguồn từ ${pc.psuWatts} W${dto.psuFormFactor === 'SFX' ? '. Cần khung chuyển sang ATX' : ''}`),
-        item(pc.cooler, /Liquid/i.test(pc.cooler.name) ? 'Tản nước 360 mm cho CPU tải nặng' : `Tản khí, hợp socket ${socket}`),
-        item(pc.pcCase, /Full Tower|XL/i.test(pc.pcCase.name) ? 'Vỏ lớn, đủ chỗ cho tản nước 360 mm' : 'Vừa cỡ mainboard'),
+        ...[pc.cpu, pc.board, gpu, pc.ram, pc.ssd, pc.psu, pc.cooler, pc.pcCase].flatMap(p => p ? [item(p, partReason(p, !gpu))] : []),
         ...extras,
       ];
       const partsTotal = pc.total + extrasTotal;
       return {
-        tier, label, complete: !missingCategories.length, integrated: !gpu, recommended: false, missingCategories, partsTotal, items,
+        tier, label, complete: !missingCategories.length, integrated: !gpu, psuWatts: pc.psuWatts, recommended: false, missingCategories, partsTotal, items,
         withinBudget: true, remainingBudget: budgetVnd - partsTotal,
         sellerCount: new Set(items.map(p => p.providerId)).size,
         addToCartPayload: { items: items.map(p => ({ productId: p.productId, quantity: 1, price: p.unitPrice })) },

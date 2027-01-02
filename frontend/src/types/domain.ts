@@ -206,6 +206,7 @@ export type PcBuildTier = {
   integrated: boolean
   recommended?: boolean
   tier: 'BALANCED' | 'BUDGET_SAVER' | 'PERFORMANCE'
+  psuWatts: number
   label: string
   partsTotal: number
   withinBudget: boolean
@@ -231,6 +232,11 @@ export type PcBuildTier = {
   addToCartPayload: {
     items: { productId: string; quantity: number; price: number }[]
   }
+}
+
+export type PcSwapOptions = {
+  total: number
+  options: (PcBuildTier['items'][number] & { psuWatts: number | null })[]
 }
 
 export type PcBuildSuggestionResponse = {

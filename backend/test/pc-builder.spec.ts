@@ -1,5 +1,5 @@
 import { buildNeeds } from '../src/modules/services/build-request';
-import { createBuilder, readCpu, readGpu, threeBuilds, type BuildRules, type Part } from '../src/modules/services/pc-builder';
+import { checkFit, createBuilder, matchesWords, readCpu, readGpu, swapOptions, threeBuilds, type BuildRules, type Part } from '../src/modules/services/pc-builder';
 
 const part = (categoryCode: string, name: string, price: number, specs: Record<string, string> = {}): Part =>
   ({ id: name, categoryCode, name, price: price * 1e6, specs, warrantyMonths: 12 });
@@ -84,5 +84,42 @@ describe('pc builder', () => {
       ram: { name: expect.stringContaining('32 GB') }, ssd: { name: expect.stringContaining('1 TB') } });
     expect(builder({ memoryType: 'DDR5' }).cheapest()!.cpu.specs.socket).toBe('AM5');
     expect(builder({ modernOnly: true }).cheapest()).toBeNull();
+  });
+
+  it('suggests only machines that pass the same check as a swapped part', () => {
+    for (const purpose of ['gaming', 'office', 'coding', 'workstation'] as const) {
+      for (const budget of [12, 20, 30, 80, 150]) {
+        const pc = builder({ purpose }).best(budget * 1e6);
+        if (pc) expect(checkFit(pc)).toEqual({ psuWatts: pc.psuWatts });
+      }
+    }
+  });
+
+  it('searches swap options by whole words', () => {
+    const kit = 'G.Skill Ripjaws V 16 GB (2 x 8 GB) DDR4-3200 CL16 Memory';
+    for (const q of ['', '16 GB', '16gb g.skill', 'ripjaws ddr4', 'DDR4-3200']) expect(matchesWords(kit, q)).toBe(true);
+    for (const q of ['32 GB', '6GB', 'corsair', 'ddr5']) expect(matchesWords(kit, q)).toBe(false);
+    expect(matchesWords('Nguồn PC 650W 80+ Gold', 'nguồn 650 w')).toBe(true);
+  });
+
+  it('offers only parts that fit the rest of the machine (BR-113)', () => {
+    const pc = builder().cheapest()!; // 12400F, B660M DDR4, RTX 3060, 650 W Gold, Micro ATX case, AK400
+    const current = [pc.cpu, pc.board, pc.ram, pc.gpu!, pc.ssd, pc.psu, pc.pcCase, pc.cooler];
+    const offered = (code: string, from = current) => swapOptions(stock, from, code).map(o => o.part.name);
+    expect(offered('CPU')).toEqual(['Intel Core i5-12400 2.5 GHz 6-Core Processor']); // no AM5
+    expect(offered('MAINBOARD')).toEqual([]); // the Z690-P is unconfirmed, the B650 has another socket
+    expect(offered('RAM')).toEqual(['Kingston 32 GB (2 x 16 GB) DDR4-3200 CL16 Memory']);
+    expect(offered('PSU')).toEqual(['Corsair RM1200 1200 W 80+ Gold Certified ATX Power Supply']); // 450 W is too weak, 700 W has no rating
+    expect(offered('FAN')).toEqual([]);
+    expect(offered('GPU')).toEqual([]); // 200 W cards need the larger case
+    const roomy = current.map(p => p.categoryCode === 'CASE' ? stock.find(s => /Nova Mesh/.test(s.name))! : p);
+    expect(offered('GPU', roomy)).toEqual(['Asus GeForce RTX 3060 Ti 8 GB Video Card']); // the 4090 needs more watts
+    const strong = roomy.map(p => p.categoryCode === 'PSU' ? stock.find(s => /RM1200/.test(s.name))! : p);
+    expect(offered('GPU', strong)).toHaveLength(2);
+    expect(offered('CASE', strong)).toHaveLength(1);
+    expect(offered('CPU', current.slice(1))).toEqual([]);
+    // Without a card the CPU must have its own graphics.
+    const office = builder({ purpose: 'office' }).cheapest()!;
+    expect(swapOptions(stock, [office.cpu, office.board, office.ram, office.ssd, office.psu, office.pcCase, office.cooler], 'CPU')).toEqual([]);
   });
 });

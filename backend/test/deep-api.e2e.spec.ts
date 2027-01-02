@@ -700,6 +700,16 @@ describe('Deep API Audit & New Services E2E', () => {
     expect(primaryBuild.items.map((i: { categoryCode: string }) => i.categoryCode).sort())
       .toEqual(['CASE', 'CPU', 'FAN', 'MAINBOARD', 'PSU', 'RAM', 'SSD']);
 
+    // Swapping one part: only parts that fit, and the swapped machine stays valid
+    const swap = (body: object) => api().post('/api/v1/services/pc-build/swap').send(body);
+    const productIds = primaryBuild.items.map((i: { productId: string }) => i.productId);
+    const options = (await swap({ productIds, categoryCode: 'RAM' }).expect(200)).body;
+    expect(options.options.every((o: { productId: string; name: string }) => o.name.includes('DDR4') && !productIds.includes(o.productId))).toBe(true);
+    expect((await swap({ productIds, categoryCode: 'RAM', q: 'khong-co-mon-nay' }).expect(200)).body).toEqual({ total: 0, options: [] });
+    await swap({ productIds, categoryCode: 'GPU' }).expect(400);
+    await swap({ productIds: [...productIds.slice(1), randomUUID()], categoryCode: 'RAM' }).expect(409);
+    await swap({ productIds: ['x'], categoryCode: 'RAM' }).expect(400);
+
     // Alias under /ai/pc-build-suggest works identically
     await api().post('/api/v1/ai/pc-build-suggest').send({ purpose: 'coding', budgetVnd: 4500000 }).expect(200);
 

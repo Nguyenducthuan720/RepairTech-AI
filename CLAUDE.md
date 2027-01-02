@@ -130,6 +130,7 @@ Invariants: the AI never produces SKUs, prices or stock and never writes transac
 
 - It reads product names before imported specifications, because several imported figures are wrong. A part whose fit is not confirmed is left out.
 - Every build is complete. When the budget is too small, the answer names the cheapest working build instead of loose parts.
+- Customers can swap one part (`POST services/pc-build/swap`, BR-113): `swapOptions` keeps the other parts and offers only what passes `checkFit`. Suggesting and swapping share the same `read*` and fit helpers, so change a rule there once.
 - GPU and CPU speeds are a reference table in that file, so a new chip family needs a row there.
 - Shops enter these specifications in the product form (`ProductsSection.tsx`). `GET /products?specs=` takes a JSON object and matches all of its values.
 

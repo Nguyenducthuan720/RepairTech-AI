@@ -3,6 +3,7 @@ import {
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { buildNeeds } from './build-request';
+import { createBuilder, readCpu, readGpu, threeBuilds, type Part, type PcBuild } from './pc-builder';
 import { AttemptLimiter } from '../auth/attempt-limiter';
 import { recommendationsOf } from '../../middleware/lines';
 import { PrismaService } from '../../prisma/prisma.module';
@@ -363,10 +364,6 @@ export class ServicesCatalogService {
       throw new BadRequestException('Ryzen 9000 yêu cầu DDR5. Bỏ bộ lọc đời mới để chọn DDR4.');
     }
     const needs = buildNeeds(dto.task, purpose);
-    const discrete = purpose === 'gaming' || purpose === 'workstation' || needs.vramGb > 0 || needs.gpuRank > 0 || needs.nvidia;
-    const minRam = purpose === 'workstation' ? 32 : 16;
-    const minWatts = purpose === 'workstation' ? 750 : discrete ? 650 : 550;
-    const form = dto.psuFormFactor === 'SFX' ? 'SFX' : 'ATX';
     const categories = ['CPU', 'MAINBOARD', 'GPU', 'RAM', 'SSD', 'PSU', 'CASE', 'FAN'];
     if (dto.needStorageHdd) categories.push('HDD');
     if (dto.includePeripherals) categories.push('SCREEN', 'KEYBOARD');
@@ -386,255 +383,70 @@ export class ServicesCatalogService {
             'VRAM','Minimum PSU','Length','size','Cooling Type','coreCount','power','Nguồn')), '{}'::jsonb) AS specs
       FROM catalog c JOIN products p ON c.id=p.id
       WHERE c.category_code=ANY(${categories}::text[]) AND c.price>0 AND c.available>0
-        AND (c.category_code <> 'FAN' OR c.name ~* 'Peerless Assassin 120 SE|Liquid Freezer II (240|360)|A40PRO|Hyper 212|AK400|AK620')
-        AND (c.category_code <> 'HDD' OR c.name ~* 'Barracuda Compute 2 TB')
       ORDER BY c.price,c.warranty_months DESC,c.sku,c.id`;
-    const group = new Map<string, Row[]>();
-    for (const row of rows) {
-      if (!group.has(row.categoryCode)) group.set(row.categoryCode, []);
-      group.get(row.categoryCode)!.push(row);
+    const stock = new Map(rows.map(r => [r.id, r]));
+    const parts = rows.map(r => ({ ...r, price: asMoney(r.price)! }));
+    const item = (p: Part, reason: string) => {
+      const { id, price: _, ...details } = stock.get(p.id)!;
+      return { ...details, productId: id, reason, quantity: 1, unitPrice: p.price };
+    };
+    // Extras take their share of the budget before the PC itself is chosen.
+    const extras: ReturnType<typeof item>[] = [];
+    const missingCategories: string[] = [];
+    for (const [code, wanted, reason] of [
+      ['HDD', dto.needStorageHdd && /2 TB.*3\.5".*7200 RPM/i, 'Ổ dữ liệu SATA 3,5 inch'],
+      ['SCREEN', dto.includePeripherals && /desktop|monitor|màn hình rời/i, 'Phụ kiện máy bàn'],
+      ['KEYBOARD', dto.includePeripherals && /desktop|bàn phím usb/i, 'Phụ kiện máy bàn'],
+    ] as const) {
+      if (!wanted) continue;
+      const extra = parts.find(p => p.categoryCode === code && wanted.test(p.name));
+      if (extra) extras.push(item(extra, reason)); else missingCategories.push(code);
     }
-    const parts = (category: string) => group.get(category) ?? [];
-    const capacity = (p: Row) => {
-      const m = (p.specs.Capacity || p.name).match(/(\d+(?:\.\d+)?)\s*(GB|TB)\b/i);
-      return m ? Number(m[1]) * (m[2].toUpperCase() === 'TB' ? 1000 : 1) : 0;
-    };
-    const watts = (p: Row) => Number((p.specs.Wattage || p.name).match(/(\d{3,4})\s*W\b/i)?.[1] ?? 0);
-    const desktopRam = parts('RAM').filter(p => !/so[- ]?dimm|laptop|notebook|registered|\bECC\b/i.test(
-      [p.name, p.specs['Form Factor']].join(' ')) && capacity(p) >= minRam);
-    const memory = (p: Row) => p.specs['Memory Type'] || p.name.match(/DDR[45]/i)?.[0]?.toUpperCase();
-    const psus = parts('PSU').filter(p => (p.specs['Form Factor'] ?? p.name.match(/\b(ATX|SFX)\b/i)?.[0]) === form);
-    const drives = parts('SSD').filter(p => /M\.2-2280/i.test(p.name) && /NVME/i.test(p.name)
-      && /PCIe [45]\./i.test(p.name) && !/heatsink/i.test(p.name));
-    const hdd = parts('HDD').find(p => /3\.5".*7200 RPM/i.test(p.name));
-    const select = (cat: string, pattern: RegExp) => parts(cat).find(p => pattern.test(p.name));
-    const cooler = select('FAN', /Peerless Assassin 120 SE 66/i) ?? select('FAN', /Peerless Assassin 120/i);
-    const entryCooler = select('FAN', /A40PRO|Hyper 212|AK400/i) ?? cooler;
-    const aio240 = select('FAN', /Liquid Freezer II 240\b/i) ?? cooler;
-    const aio = select('FAN', /Liquid Freezer II 360 56/i) ?? aio240 ?? cooler;
-    const tower = select('CASE', /Fractal Design Pop Air ATX/i);
-    const entryTower = select('CASE', /Montech X3 Mesh|Nova Mesh SE|Eclipse P300/i) ?? tower;
-    const midTower = select('CASE', /Fractal Design North|PC-O11 Dynamic|iCUE 5000X/i) ?? tower;
-    const largeTower = select('CASE', /Fractal Design Meshify 2 XL ATX/i) ?? midTower ?? tower;
-    const price = (p: Row) => asMoney(p.price)!;
-    const item = (p: Row, reason: string) => {
-      const { id, price: _, ...details } = p;
-      return { ...details, productId: id, reason, quantity: 1, unitPrice: price(p) };
-    };
-    type Item = ReturnType<typeof item>;
-    type Tier = 'BALANCED' | 'PERFORMANCE' | 'BUDGET_SAVER';
-    function bundle(tier: Tier, items: Item[], missingCategories: string[], integrated = false, recommended = false) {
-      const partsTotal = items.reduce((total, p) => total + p.unitPrice, 0);
-      const complete = missingCategories.length === 0;
+    const extrasTotal = extras.reduce((total, p) => total + p.unitPrice, 0);
+    const builderFor = (wanted: typeof needs) => createBuilder(parts, {
+      purpose, needs: wanted, memoryType: dto.memoryType, modernOnly: dto.modernOnly, psuForm: dto.psuFormFactor === 'SFX' ? 'SFX' : 'ATX',
+    });
+    const wanted = builderFor(needs);
+    const plain = needs.labels.length ? builderFor(buildNeeds()) : wanted;
+    let chosen = threeBuilds(wanted, budgetVnd - extrasTotal);
+    // A build that misses the stated need is still shown, but never described as meeting it.
+    const needsMet = !!chosen.fastest;
+    if (!needsMet && plain !== wanted) chosen = threeBuilds(plain, budgetVnd - extrasTotal);
+    const lowest = (from: typeof wanted) => { const pc = from.cheapest(); return pc && pc.total + extrasTotal; };
+    const minimumBudget = lowest(plain);
+    const needsBudget = needsMet || plain === wanted ? null : lowest(wanted);
+
+    const gpuUse = (speed: number) => speed >= 230 ? 'hợp chơi game 4K' : speed >= 130 ? 'hợp chơi game 1440p' : speed >= 90 ? 'hợp chơi game 1080p' : 'game nhẹ, 1080p mức thấp';
+    const bundle = (tier: 'PERFORMANCE' | 'BALANCED' | 'BUDGET_SAVER', label: string, pc: PcBuild) => {
+      const { cpu, gpu, ssd, psu } = pc;
+      const { socket } = cpu.specs;
+      const ddr = pc.ram.name.match(/DDR[45]/i)![0];
+      const info = gpu && readGpu(gpu.name, gpu.specs)!;
+      const items = [
+        item(cpu, `${socket}, ${readCpu(cpu.name, cpu.specs)!.cores} nhân${gpu ? '' : ', có đồ họa tích hợp nên không cần card rời'}`),
+        item(pc.board, `${socket}, ${ddr}. Kiểm tra BIOS trước khi lắp`),
+        ...(gpu ? [item(gpu, `${info!.vram} GB VRAM, ${gpuUse(info!.speed)}`)] : []),
+        item(pc.ram, `${pc.ram.name.match(/\d+ GB/i)![0]} ${ddr}, bộ 2 thanh chạy kênh đôi`),
+        item(ssd, `${ssd.name.match(/\d+ [GT]B/i)![0]}, M.2 NVMe PCIe ${ssd.name.match(/PCIe (\d)/i)![1]}.0`),
+        item(psu, `Cả máy cần nguồn từ ${pc.psuWatts} W${dto.psuFormFactor === 'SFX' ? '. Cần khung chuyển sang ATX' : ''}`),
+        item(pc.cooler, /Liquid/i.test(pc.cooler.name) ? 'Tản nước 360 mm cho CPU tải nặng' : `Tản khí, hợp socket ${socket}`),
+        item(pc.pcCase, /Full Tower|XL/i.test(pc.pcCase.name) ? 'Vỏ lớn, đủ chỗ cho tản nước 360 mm' : 'Vừa cỡ mainboard'),
+        ...extras,
+      ];
+      const partsTotal = pc.total + extrasTotal;
       return {
-        tier, complete, integrated, recommended, missingCategories, partsTotal, items,
-        label: !complete ? 'Gói nâng cấp' : tier === 'BALANCED' ? 'Cân bằng' :
-          tier === 'PERFORMANCE' ? 'Hiệu năng cao' : 'Tiết kiệm',
-        withinBudget: partsTotal <= budgetVnd, remainingBudget: budgetVnd - partsTotal,
+        tier, label, complete: !missingCategories.length, integrated: !gpu, recommended: false, missingCategories, partsTotal, items,
+        withinBudget: true, remainingBudget: budgetVnd - partsTotal,
         sellerCount: new Set(items.map(p => p.providerId)).size,
         addToCartPayload: { items: items.map(p => ({ productId: p.productId, quantity: 1, price: p.unitPrice })) },
       };
-    }
-    type Build = ReturnType<typeof bundle>;
-    type Candidate = {
-      build: Build; score: number; platformRank: number; gpuRank: number; ramGb: number; ssdGb: number;
     };
-    const all: Candidate[] = [];
-    // Explicit verified platform pairs across Intel LGA 1700, AMD AM4, and AMD AM5 (Ryzen 7000 & 9000).
-    const platforms = [
-      { cpu: /Core i3-12100\b/i, board: /B660M D2H DDR4/i, socket: 'LGA 1700', ddr: 'DDR4', rank: 1, modern: false, iGpu: true },
-      { cpu: /Core i5-12400\b(?!F)/i, board: /PRO B660M-A WIFI DDR4/i, socket: 'LGA 1700', ddr: 'DDR4', rank: 2, modern: false, iGpu: true },
-      { cpu: /Core i5-12400F\b/i, board: /PRO B660M-A WIFI DDR4/i, socket: 'LGA 1700', ddr: 'DDR4', rank: 2, modern: false, iGpu: false },
-      { cpu: /Ryzen 7 5800X\b(?!3D)/i, board: /B550-A PRO/i, socket: 'AM4', ddr: 'DDR4', rank: 2, modern: false, iGpu: false },
-      { cpu: /Core i5-13500\b/i, board: /MAG B660 TOMAHAWK/i, socket: 'LGA 1700', ddr: 'DDR4', rank: 3, modern: false, iGpu: true },
-      { cpu: /Core i5-13600K\b/i, board: /PRIME Z690-P/i, socket: 'LGA 1700', ddr: 'DDR4', rank: 4, modern: false, iGpu: true },
-      { cpu: /Ryzen 7 5800X3D\b/i, board: /MPG X570 GAMING PLUS/i, socket: 'AM4', ddr: 'DDR4', rank: 4, modern: false, iGpu: false },
-      { cpu: /Core i7-13700\b(?!K)/i, board: /PRIME Z690-P/i, socket: 'LGA 1700', ddr: 'DDR4', rank: 5, modern: false, iGpu: true },
-      { cpu: /Ryzen 5 7600X\b/i, board: /PRIME B650M-A AX II/i, socket: 'AM5', ddr: 'DDR5', rank: 3, modern: false, iGpu: true },
-      { cpu: /Ryzen 7 7700X\b/i, board: /B650 TOMAHAWK WIFI/i, socket: 'AM5', ddr: 'DDR5', rank: 5, modern: false, iGpu: true },
-      { cpu: /Ryzen 7 7800X3D\b/i, board: /B650E PG RIPTIDE WIFI/i, socket: 'AM5', ddr: 'DDR5', rank: 6, modern: false, iGpu: true },
-      { cpu: /Ryzen 9 7900X\b/i, board: /B650E PG RIPTIDE WIFI/i, socket: 'AM5', ddr: 'DDR5', rank: 6, modern: false, iGpu: true },
-      { cpu: /Core i7-13700K\b/i, board: /ROG STRIX Z790-E/i, socket: 'LGA 1700', ddr: 'DDR5', rank: 6, modern: false, iGpu: true },
-      { cpu: /Ryzen 9 7950X3D\b/i, board: /X870 TOMAHAWK WIFI/i, socket: 'AM5', ddr: 'DDR5', rank: 7, modern: false, iGpu: true },
-      { cpu: /Ryzen 5 9600X\b/i, board: /PRIME B650M-A AX II/i, socket: 'AM5', ddr: 'DDR5', rank: 4, modern: true, iGpu: true },
-      { cpu: /Ryzen 5 9600X\b/i, board: /B850 TOMAHAWK MAX WIFI/i, socket: 'AM5', ddr: 'DDR5', rank: 4, modern: true, iGpu: true },
-      { cpu: /Ryzen 7 9700X\b/i, board: /B650 TOMAHAWK WIFI/i, socket: 'AM5', ddr: 'DDR5', rank: 5, modern: true, iGpu: true },
-      { cpu: /Ryzen 7 9700X\b/i, board: /B850 TOMAHAWK MAX WIFI/i, socket: 'AM5', ddr: 'DDR5', rank: 5, modern: true, iGpu: true },
-      { cpu: /Ryzen 7 9850X3D\b/i, board: /B850 TOMAHAWK MAX WIFI/i, socket: 'AM5', ddr: 'DDR5', rank: 7, modern: true, iGpu: true },
-      { cpu: /Ryzen 7 9850X3D\b/i, board: /X870 TOMAHAWK WIFI/i, socket: 'AM5', ddr: 'DDR5', rank: 7, modern: true, iGpu: true },
-      { cpu: /Ryzen 9 9950X3D2\b/i, board: /X870 TOMAHAWK WIFI/i, socket: 'AM5', ddr: 'DDR5', rank: 8, modern: true, iGpu: true },
+    // Dearest first, so the three columns always read from fast to cheap.
+    const builds = [
+      ...(chosen.fastest ? [bundle('PERFORMANCE', 'Hiệu năng cao', chosen.fastest)] : []),
+      ...(chosen.balanced ? [bundle('BALANCED', 'Cân bằng', chosen.balanced)] : []),
+      ...(chosen.saver ? [bundle('BUDGET_SAVER', 'Tiết kiệm', chosen.saver)] : []),
     ];
-    const cards = [
-      { pattern: /RTX 3060 12GB/i, min: 550, rank: 1, modern: false },
-      { pattern: /RTX 3060 Ti/i, min: 600, rank: 2, modern: false },
-      { pattern: /RTX 3070\b(?! Ti)/i, min: 650, rank: 3, modern: false },
-      { pattern: /ProArt OC GeForce RTX 4060 Ti 16 GB/i, min: 650, rank: 4, modern: false },
-      { pattern: /RTX 4070\b(?! Ti)/i, min: 650, rank: 5, modern: false },
-      { pattern: /RTX 5070 Founders Edition/i, min: 650, rank: 6, modern: true },
-      { pattern: /EAGLE GeForce RTX 4070 Ti/i, min: 750, rank: 7, modern: false },
-      { pattern: /RX 7900 XT/i, min: 750, rank: 8, modern: false },
-      { pattern: /RTX 4080 16 GB/i, min: 850, rank: 9, modern: false },
-      { pattern: /RTX 5080 Founders Edition/i, min: 850, rank: 10, modern: true },
-      { pattern: /RTX 4090 24 GB/i, min: 1000, rank: 11, modern: false },
-      { pattern: /RTX 5090 Founders Edition/i, min: 1000, rank: 12, modern: true },
-    ];
-    for (const platform of platforms) {
-      if (dto.modernOnly && !platform.modern) continue;
-      const cpu = select('CPU', platform.cpu);
-      const board = select('MAINBOARD', platform.board);
-      const { socket, ddr } = platform;
-      if (dto.memoryType && dto.memoryType !== 'any' && dto.memoryType !== ddr) continue;
-      if (!cpu || !board || cpu.specs.socket !== socket || board.specs.socket !== socket) continue;
-      if (board.specs['Memory Type'] && board.specs['Memory Type'] !== ddr) continue;
-      const integrated = !discrete && platform.iGpu;
-      if (purpose === 'office' && platform.rank > 5) continue;
-      if (purpose === 'gaming' && platform.rank === 8) continue;
-      for (const card of integrated ? [null] : cards) {
-        if (dto.modernOnly && card && !card.modern) continue;
-        const gpu = card ? select('GPU', card.pattern) : null;
-        if (card && !gpu) continue;
-        const gpuRank = card?.rank ?? 0;
-        if ((gpuRank >= 7 && platform.rank < 3) || (gpuRank >= 10 && platform.rank < 4) || (gpuRank === 12 && platform.rank < 7)) continue;
-        if (purpose === 'workstation' && card && Number(gpu?.specs.VRAM) < 16) continue;
-        const highEnd = platform.rank >= 7 || gpuRank >= 10;
-        const midHigh = platform.rank >= 5 || gpuRank >= 6;
-        const entryTier = platform.rank <= 2 && gpuRank <= 3;
-        const cooling = highEnd ? aio : midHigh ? (platform.rank >= 6 ? aio240 : cooler) : entryTier ? entryCooler : cooler;
-        const pcCase = highEnd ? largeTower : midHigh ? midTower : entryTier ? entryTower : tower;
-        if (!cooling || !pcCase) continue;
-        const required = Math.max(minWatts, card?.min ?? 0, card && highEnd && gpuRank >= 11 ? 1200 : 0);
-        const psu = psus.find(p => watts(p) >= required && /Gold|Platinum|Titanium/i.test(p.name)
-          && (form === 'SFX' || /VERTEX GX|RM\d+[ex]|FOCUS|Straight Power|Hydro|MEG Ai1300P/i.test(p.name)));
-        if (!psu) continue;
-        for (const gb of [16, 32, 64]) {
-          if (gb < minRam || (gb > 32 && purpose === 'office')) continue;
-          const ram = desktopRam.find(p => memory(p) === ddr && capacity(p) === gb && /\(2 x /i.test(p.name)
-            && (ddr === 'DDR5' ? /DDR5-(5600|6000)/i : /DDR4-(3000|3200|3600)/i).test(p.name));
-          if (!ram) continue;
-          for (const size of [500, 1000, 2000]) {
-            if ((purpose === 'workstation' && size < 1000) || (purpose === 'office' && size > 1000)) continue;
-            const gen = platform.modern && size >= 1000 && (highEnd || midHigh) ? 5 : 4;
-            const ssd = drives.find(p => capacity(p) === size && p.name.includes('PCIe ' + gen + '.'))
-              ?? drives.find(p => capacity(p) === size && p.name.includes('PCIe 4.'));
-            if (!ssd) continue;
-            const isLiquid = /Liquid|AIO|Freezer/i.test(cooling.name);
-            const chosen = [
-              item(cpu, socket + (integrated ? ' · Đồ họa tích hợp, không cần card rời' : ' · ' + (cpu.specs.coreCount || 'đa') + ' nhân')),
-              item(board, socket + ' · ' + ddr + ' · Kiểm tra BIOS trước khi lắp'),
-              ...(gpu ? [item(gpu, gpu.specs.VRAM + ' GB VRAM · Khuyến nghị nguồn từ ' + required + ' W')] : []),
-              item(ram, gb + ' GB ' + ddr + ' · Bộ 2 thanh chạy Dual-Channel'),
-              item(ssd, (size >= 1000 ? size / 1000 + ' TB' : size + ' GB') + ' · M.2 NVMe PCIe ' + (ssd.name.includes('PCIe 5.') ? '5.0' : '4.0')),
-              item(psu, watts(psu) + ' W · ' + form + (form === 'SFX' ? ' · Cần khung chuyển sang ATX' : ' · Chuẩn 80+ Gold/Platinum')),
-              item(cooling, isLiquid ? 'Tản nước AIO · Tối ưu cho CPU tải nặng' : 'Tản khí tháp cho socket ' + socket),
-              item(pcCase, highEnd ? 'Full tower rộng rãi · Hỗ trợ rad 360 mm & GPU dài' : 'Mid tower mặt lưới thoáng khí'),
-            ];
-            const missing: string[] = [];
-            if (dto.needStorageHdd) {
-              if (hdd) chosen.push(item(hdd, 'Ổ dữ liệu SATA 3,5 inch'));
-              else missing.push('HDD');
-            }
-            if (dto.includePeripherals) {
-              for (const code of ['SCREEN', 'KEYBOARD']) {
-                const external = parts(code).find(p => /desktop|monitor|màn hình rời|bàn phím usb/i.test(p.name));
-                if (external) chosen.push(item(external, 'Phụ kiện máy bàn'));
-                else missing.push(code);
-              }
-            }
-            const build = bundle('BALANCED', chosen, missing, integrated);
-            const underSpecPenalty = budgetVnd >= 30_000_000 && (gb < 32 || size < 1000) ? 18 : 0;
-            const score = platform.rank * (purpose === 'gaming' ? 9 : 15)
-              + gpuRank * (purpose === 'gaming' ? 18 : 16)
-              + (platform.modern ? 4 : 0)
-              + (gb >= 32 ? 12 : 0) + (gb >= 64 ? (purpose === 'gaming' ? 1 : 7) : 0)
-              + (size >= 1000 ? 9 : 0) + (size >= 2000 ? 4 : 0)
-              - underSpecPenalty
-              - (dto.preferSingleSeller === false ? 0 : 2 * (build.sellerCount - 1));
-            all.push({ build, score, platformRank: platform.rank, gpuRank, ramGb: gb, ssdGb: size });
-          }
-        }
-      }
-    }
-    all.sort((a, b) => a.build.partsTotal - b.build.partsTotal || b.score - a.score);
-    const meetsNeeds = (x: Candidate) => {
-      const gpu = x.build.items.find(i => i.categoryCode === 'GPU');
-      return x.ramGb >= needs.ramGb && x.ssdGb >= needs.ssdGb && x.gpuRank >= needs.gpuRank
-        && Number(gpu?.specs.VRAM ?? 0) >= needs.vramGb && (!needs.nvidia || /\b(?:geforce|rtx|nvidia|quadro)\b/i.test(gpu?.name ?? ''));
-    };
-    const inBudget = all.filter(x => x.build.withinBudget);
-    const suitable = inBudget.filter(meetsNeeds);
-    // A build that misses the stated need is still shown, but never described as meeting it.
-    const affordable = suitable.length ? suitable : inBudget;
-    const needsMet = !needs.labels.length || suitable.length > 0;
-    const needsBudget = needsMet ? null : all.find(meetsNeeds)?.build.partsTotal ?? null;
-    const diffCount = (a: Build, b: Build) => {
-      const ids = new Set(b.items.map(i => i.productId));
-      return a.items.filter(i => !ids.has(i.productId)).length;
-    };
-    const coreDiff = (a: Build, b: Build) => {
-      const byA = Object.fromEntries(a.items.map(i => [i.categoryCode, i.productId]));
-      const byB = Object.fromEntries(b.items.map(i => [i.categoryCode, i.productId]));
-      return (byA.CPU !== byB.CPU ? 2 : 0) + (byA.GPU !== byB.GPU ? 3 : 0)
-        + (byA.MAINBOARD !== byB.MAINBOARD ? 1.5 : 0) + (byA.CASE !== byB.CASE ? 1 : 0)
-        + (byA.FAN !== byB.FAN ? 1 : 0) + (byA.PSU !== byB.PSU ? 1 : 0);
-    };
-    const pickPerf = [...affordable].sort((a, b) => b.score - a.score || b.build.partsTotal - a.build.partsTotal)[0];
-    const pickBal = pickPerf ? affordable
-      .filter(x => x.build.partsTotal < pickPerf.build.partsTotal
-        && x.gpuRank <= pickPerf.gpuRank
-        && x.ramGb <= Math.max(pickPerf.ramGb, 32)
-        && x.build.partsTotal <= Math.round(pickPerf.build.partsTotal * 0.92))
-      .sort((a, b) => {
-        const target = pickPerf.build.partsTotal * 0.80;
-        const valA = a.score + diffCount(a.build, pickPerf.build) * 4 + coreDiff(a.build, pickPerf.build) * 3
-          - Math.abs(a.build.partsTotal - target) / 1_200_000;
-        const valB = b.score + diffCount(b.build, pickPerf.build) * 4 + coreDiff(b.build, pickPerf.build) * 3
-          - Math.abs(b.build.partsTotal - target) / 1_200_000;
-        return valB - valA;
-      })[0] : undefined;
-    const upperForBudget = pickBal ?? pickPerf;
-    const saverPool = upperForBudget ? affordable
-      .filter(x => x.build.partsTotal < upperForBudget.build.partsTotal
-        && x.gpuRank <= upperForBudget.gpuRank
-        && x.build.partsTotal <= Math.round(upperForBudget.build.partsTotal * 0.90)) : [];
-    const saverLean = saverPool.filter(x => (purpose === 'workstation' ? true : x.ramGb <= 32 && x.ssdGb <= 1000));
-    const pickSaver = upperForBudget ? (saverLean.length ? saverLean : saverPool)
-      .sort((a, b) => {
-        const target = (pickPerf?.build.partsTotal ?? budgetVnd) * 0.60;
-        const valA = diffCount(a.build, upperForBudget.build) * 5 + coreDiff(a.build, upperForBudget.build) * 4
-          + a.score * 0.4 - Math.abs(a.build.partsTotal - target) / 900_000;
-        const valB = diffCount(b.build, upperForBudget.build) * 5 + coreDiff(b.build, upperForBudget.build) * 4
-          + b.score * 0.4 - Math.abs(b.build.partsTotal - target) / 900_000;
-        return valB - valA;
-      })[0] ?? affordable.find(x => x.build.partsTotal < upperForBudget.build.partsTotal) : undefined;
-
-    const builds: Build[] = [];
-    const add = (tier: Tier, cand?: Candidate) => {
-      if (!cand) return;
-      const sig = cand.build.items.map(p => p.productId).sort().join('|');
-      if (builds.some(prev => prev.items.map(p => p.productId).sort().join('|') === sig)) return;
-      builds.push(bundle(tier, cand.build.items, cand.build.missingCategories, cand.build.integrated, false));
-    };
-    // Always keep consistent visual & price hierarchy: PERFORMANCE > BALANCED > BUDGET_SAVER
-    add('PERFORMANCE', pickPerf);
-    add('BALANCED', pickBal);
-    add('BUDGET_SAVER', pickSaver);
-    if (!builds.length) {
-      // An upgrade kit is explicitly partial and does not claim to be a bootable machine.
-      const chosen: Item[] = [];
-      for (const candidate of [
-        desktopRam.find(p => (dto.memoryType && dto.memoryType !== 'any' ? memory(p) === dto.memoryType : memory(p) === 'DDR5')),
-        psus.find(p => watts(p) >= minWatts && /Gold|Platinum|Titanium/i.test(p.name)),
-        drives.find(p => capacity(p) >= 500),
-        cooler,
-        dto.needStorageHdd ? hdd : undefined,
-      ]) {
-        if (candidate && chosen.reduce((n, p) => n + p.unitPrice, 0) + price(candidate) <= budgetVnd) {
-          chosen.push(item(candidate, 'Kiểm tra thông số máy hiện tại trước khi nâng cấp'));
-        }
-      }
-      const missing = categories.filter(code => !chosen.some(i => i.categoryCode === code));
-      if (chosen.length) builds.push(bundle('BUDGET_SAVER', chosen, missing, false, true));
-    }
 
     let mode: 'gemini' | 'catalog' = 'catalog';
     let priorities: string[] = [];
@@ -672,16 +484,15 @@ export class ServicesCatalogService {
       recommendedIndex = 0;
       builds[0].recommended = true;
     }
-    const minimumBudget = all[0]?.build.partsTotal ?? null;
-    const needsText = !needs.labels.length ? '' : needsMet ? ` Đáp ứng: ${needs.labels.join(', ')}.`
+    const needsText = !needs.labels.length || !builds.length && !needsBudget ? '' : needsMet ? ` Đáp ứng: ${needs.labels.join(', ')}.`
       : ` Chưa đáp ứng được: ${needs.labels.join(', ')}.` + (needsBudget
         ? ` Cần khoảng ${needsBudget.toLocaleString('vi-VN')} đ trở lên.` : ' Kho chưa có linh kiện phù hợp.');
-    const summary = (!affordable.length
-      ? minimumBudget ? 'Cấu hình rẻ nhất tìm được vượt ngân sách. Linh kiện lẻ chỉ dùng để tham khảo khi nâng cấp.'
+    const summary = (!builds.length
+      ? minimumBudget ? 'Ngân sách này chưa đủ cho một bộ máy chạy được.'
         : 'Chưa có bộ linh kiện đủ thông số cho lựa chọn này. Hãy thử đổi chuẩn RAM hoặc nguồn.'
       : !builds[0].complete ? 'Còn thiếu phụ kiện đã yêu cầu. Xem các nhóm chưa có hàng bên dưới.'
       : priorities.length ? `Gemini khuyên dùng gói ${builds[recommendedIndex].label} — ưu tiên ${priorities.join(', ')}.`
-      : `Đã sắp xếp ${builds.length} gói (${builds.map(b => b.label).join(', ')}) theo ngân sách, nền tảng CPU, GPU và tồn kho thực tế.`) + needsText;
+      : `Ghép từ ${rows.length.toLocaleString('vi-VN')} linh kiện còn hàng và chấm điểm theo nhu cầu ${labels[purpose].toLowerCase()}.`) + needsText;
 
     const assemblyServices = await assemblyRates(this.db, dto.city);
 

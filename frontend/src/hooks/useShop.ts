@@ -217,6 +217,10 @@ export function useShop() {
     })
   }
 
+  function clearCart() {
+    void run(async () => setCart(await call<Cart>('cart', 'DELETE')))
+  }
+
   async function placeOrder(input: {
     recipient: string
     phone: string
@@ -282,7 +286,7 @@ export function useShop() {
   return {
     ready, profile, cart, screen, message, toast, busy,
     resetEmail, signUpEmail: signUp.email, confirmCode, resendCode, signInWithGoogle, verifyEmail, forgotPassword, resetPassword, reload: loadUser,
-    open, switchTo, add, syncCart, dismissToast, authenticate, change, placeOrder, refreshCart, signOut,
+    open, switchTo, add, syncCart, dismissToast, authenticate, change, clearCart, placeOrder, refreshCart, signOut,
   }
 }
 

@@ -26,7 +26,7 @@ The Docker stack uses its own ports (web and `/docs` on :8080, PostgreSQL on 127
 
 ### Backend tests (Jest)
 
-`connection`, `vnpay`, `shopping-query`, `sales-help`, `product-search`, `build-request`, `chat-task` and `booking-window` (`*.spec.ts` without `e2e`) need no database. The `*.e2e.spec.ts` suites write to a real, seeded `repairtech_test` database and require `DEV_AUTO_ACTIVATE=true`. Under `NODE_ENV=test` Nest ignores `.env`, so load it explicitly and override the URL. From `backend/`:
+`connection`, `vnpay`, `shopping-query`, `sales-help`, `product-search`, `build-request`, `pc-builder`, `chat-task` and `booking-window` (`*.spec.ts` without `e2e`) need no database. The `*.e2e.spec.ts` suites write to a real, seeded `repairtech_test` database and require `DEV_AUTO_ACTIVATE=true`. Under `NODE_ENV=test` Nest ignores `.env`, so load it explicitly and override the URL. From `backend/`:
 
 ```powershell
 $env:DATABASE_URL = node --env-file=../.env -p "process.env.DATABASE_URL.replace('/repairtech_ai','/repairtech_test')"
@@ -123,6 +123,15 @@ Invariants: the AI never produces SKUs, prices or stock and never writes transac
 ### Catalog search
 
 `GET /products?q=` matches in memory through `modules/catalog/product-search.ts` (synonyms, accents, units, typos). The index holds text only and is rebuilt when the `catalog` view changes; price, stock and visibility always come from SQL. Add synonyms to `SYNONYMS` there, with a case in `test/product-search.spec.ts`. The AI's price lookup uses `shopping-query.ts` instead.
+
+### Build PC
+
+`suggestPcBuild` reads stock and hands it to `modules/services/pc-builder.ts`, pure functions with no database (BR-110, BR-111). It keeps up to 20 good-value parts per group, joins CPU, mainboard, RAM, GPU, SSD, PSU, case and cooler, and returns the fastest, balanced and cheapest builds; Gemini only recommends one of them.
+
+- It reads product names before imported specifications, because several imported figures are wrong. A part whose fit is not confirmed is left out.
+- Every build is complete. When the budget is too small, the answer names the cheapest working build instead of loose parts.
+- GPU and CPU speeds are a reference table in that file, so a new chip family needs a row there.
+- Shops enter these specifications in the product form (`ProductsSection.tsx`). `GET /products?specs=` takes a JSON object and matches all of its values.
 
 ### Frontend
 

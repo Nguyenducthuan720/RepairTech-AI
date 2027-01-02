@@ -1,6 +1,6 @@
 import { Transform, Type } from 'class-transformer';
 import {
-  ArrayMaxSize, IsArray, IsBoolean, IsIn, IsInt, IsOptional, IsString, IsUrl,
+  ArrayMaxSize, IsArray, IsBoolean, IsIn, IsInt, IsJSON, IsOptional, IsString, IsUrl,
   IsUUID, Length, Matches, Max, MaxLength, Min, ValidateNested,
 } from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
@@ -18,13 +18,9 @@ export class CatalogQuery {
   @IsOptional() @IsString() @MaxLength(80)
   brand?: string;
 
-  @ApiPropertyOptional()
-  @IsOptional() @IsString() @MaxLength(80)
-  specName?: string;
-
-  @ApiPropertyOptional()
-  @IsOptional() @IsString() @MaxLength(150)
-  specValue?: string;
+  @ApiPropertyOptional({ description: 'Các thông số phải cùng khớp, dạng JSON', example: '{"Memory Type":"DDR5","Capacity":"32 GB"}' })
+  @IsOptional() @IsString() @MaxLength(1000) @Matches(/^(?!.*\\u0000)\{.*\}$/) @IsJSON()
+  specs?: string;
 
   @ApiPropertyOptional()
   @IsOptional() @Type(() => Number) @IsInt() @Min(0)

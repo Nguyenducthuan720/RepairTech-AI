@@ -3,10 +3,11 @@ import { money, type CartLine } from '@/lib/shop-api'
 import { PartImage } from '@/components/ui/PartImage'
 import { Button } from '@/components/ui/button'
 
-export function CartItemsSection({ items, busy, onChangeQty, onBrowseStore }: {
+export function CartItemsSection({ items, busy, onChangeQty, onClear, onBrowseStore }: {
   items: CartLine[]
   busy: boolean
   onChangeQty: (line: CartLine, qty?: number) => void
+  onClear: () => void
   onBrowseStore: () => void
 }) {
   if (!items.length) return (
@@ -21,9 +22,13 @@ export function CartItemsSection({ items, busy, onChangeQty, onBrowseStore }: {
     <section className="shop-sheet">
       <header className="flex items-center justify-between gap-3 flex-wrap mb-2">
         <h2 className="shop-heading">Giỏ hàng <span className="font-medium text-on-surface-variant">({items.reduce((sum,p) => sum+p.quantity,0)})</span></h2>
-        <button type="button" onClick={onBrowseStore} className="font-semibold text-primary inline-flex items-center gap-1 hover:underline">
-          <Plus size={18}/> Thêm sản phẩm
-        </button>
+        <div className="flex flex-wrap gap-x-5">
+          <button type="button" onClick={onBrowseStore} className="min-h-11 font-semibold text-primary inline-flex items-center gap-1 hover:underline">
+            <Plus size={18}/> Thêm sản phẩm
+          </button>
+          <button type="button" disabled={busy} onClick={() => { if (confirm('Xóa tất cả sản phẩm trong giỏ?')) onClear() }}
+            className="min-h-11 text-on-surface-variant hover:text-error hover:underline">Xóa tất cả</button>
+        </div>
       </header>
       <ul className="divide-y divide-slate-200">
         {items.map(p => <li key={p.id} className="flex items-start gap-3 sm:gap-5 py-5 last:pb-0">

@@ -118,7 +118,7 @@ describe('Deep API Audit & New Services E2E', () => {
           if (by.RAM) expect(by.RAM.name).not.toContain('SO-DIMM');
           if (by.PSU) expect(by.PSU.name).toContain(psuFormFactor + ' 850 W');
           // A full build states the drive size, which must be the one in the product name.
-          const drive = by.SSD?.reason.match(/^\d+ [GT]B(?= · )/)?.[0];
+          const drive = by.SSD?.reason.match(/^\d+ [GT]B(?=,)/)?.[0];
           if (drive) expect(by.SSD.name).toContain(drive);
           if (!build.complete) continue;
           expect(by.CPU.specs.socket).toBe(by.MAINBOARD.specs.socket);
@@ -663,29 +663,23 @@ describe('Deep API Audit & New Services E2E', () => {
     const maint = (await api().get('/api/v1/services/maintenance-advisor?city=Can%20Tho').set(cust.auth).expect(200)).body;
     expect(Array.isArray(maint.availableMaintenanceServices)).toBe(true);
 
-    // PC Build Suggester: excludes laptop SO-DIMM RAM, selects Desktop DIMM + SSD + PSU + FAN within budget, transfers to cart
-    const psuCat = cats.find((c: { code: string }) => c.code === 'PSU');
-    const fanCat = cats.find((c: { code: string }) => c.code === 'FAN');
-    const pcRam = (await api().post('/api/v1/products').set(owner.auth).send({
-      providerId: prov.id, categoryId: ramCat.id, brand,
-      sku: 'PC-DIMM-' + randomUUID().slice(0, 5), name: 'RAM Desktop 16GB DDR4 DIMM 3200MHz',
-      price: 900000, warrantyMonths: 36, status: 'pending',
-      specifications: [{ name: 'Form Factor', value: 'DIMM' }, { name: 'Memory Type', value: 'DDR4' }],
-    }).expect(201)).body;
-    const pcPsu = (await api().post('/api/v1/products').set(owner.auth).send({
-      providerId: prov.id, categoryId: psuCat.id, brand,
-      sku: 'PC-PSU-' + randomUUID().slice(0, 5), name: 'Nguồn PC 650W 80+ Gold ATX',
-      price: 1450000, warrantyMonths: 60, status: 'pending',
-      specifications: [{ name: 'Form Factor', value: 'ATX' }, { name: 'Wattage', value: '650 W' }],
-    }).expect(201)).body;
-    const pcFan = (await api().post('/api/v1/products').set(owner.auth).send({
-      providerId: prov.id, categoryId: fanCat.id, brand,
-      sku: 'PC-FAN-' + randomUUID().slice(0, 5), name: 'Quạt tản nhiệt khí PC 120mm PWM',
-      price: 250000, warrantyMonths: 12, status: 'pending',
-    }).expect(201)).body;
-    for (const p of [pcRam, pcPsu, pcFan]) {
-      await api().post(`/api/v1/admin/products/${p.id}/approve`).set(admin.auth).expect(200);
-      await api().patch(`/api/v1/products/${p.id}/inventory`).set(owner.auth).send({ onHand: 4 }).expect(200);
+    // Build PC: a full machine of fitting parts from the database, never laptop SO-DIMM RAM, added to the cart in one step
+    for (const [code, name, price, specs] of [
+      ['CPU', 'Intel Core i5-12400 2.5 GHz 6-Core Processor', 2900000, { socket: 'LGA 1700' }],
+      ['MAINBOARD', 'Gigabyte B660M D2H DDR4 Micro ATX LGA1700 Motherboard', 1900000, { socket: 'LGA 1700', 'Memory Type': 'DDR4' }],
+      ['RAM', 'Kingston 16 GB (2 x 8 GB) DDR4-3200 CL16 Memory', 900000, { 'Memory Type': 'DDR4' }],
+      ['SSD', 'Lexar NM710 500 GB M.2-2280 PCIe 4.0 X4 NVME', 1000000, {}],
+      ['PSU', 'Corsair CX450 450 W 80+ Bronze Certified ATX Power Supply', 1000000, {}],
+      ['CASE', 'GameMax Expedition MicroATX Mini Tower Case', 800000, {}],
+      ['FAN', 'Deepcool AK400 66.47 CFM CPU Cooler', 500000, {}],
+    ] as const) {
+      const category = await db.categories.upsert({ where: { code }, update: {}, create: { code, name: code } });
+      const added = (await api().post('/api/v1/products').set(owner.auth).send({
+        providerId: prov.id, categoryId: category.id, brand, sku: 'PC-' + randomUUID().slice(0, 8), name, price,
+        warrantyMonths: 36, status: 'pending', specifications: Object.entries(specs).map(([name, value]) => ({ name, value })),
+      }).expect(201)).body;
+      await api().post(`/api/v1/admin/products/${added.id}/approve`).set(admin.auth).expect(200);
+      await api().patch(`/api/v1/products/${added.id}/inventory`).set(owner.auth).send({ onHand: 4 }).expect(200);
     }
 
     await api().post('/api/v1/services/pc-build/suggest').send({
@@ -695,16 +689,16 @@ describe('Deep API Audit & New Services E2E', () => {
       purpose: 'gaming', budgetVnd: 40000000, task: 'a'.repeat(351),
     }).expect(400);
     const suggested = (await api().post('/api/v1/services/pc-build/suggest').send({
-      purpose: 'gaming', budgetVnd: 5000000, memoryType: 'DDR4', psuFormFactor: 'ATX', city: 'Can Tho',
+      purpose: 'office', budgetVnd: 12000000, memoryType: 'DDR4', psuFormFactor: 'ATX', city: 'Can Tho',
     }).expect(200)).body;
     expect(suggested.builds.length).toBeGreaterThanOrEqual(1);
     const primaryBuild = suggested.builds[0];
     expect(primaryBuild.withinBudget).toBe(true);
-    expect(primaryBuild.partsTotal).toBeLessThanOrEqual(5000000);
+    expect(primaryBuild.partsTotal).toBeLessThanOrEqual(12000000);
     // Must NEVER pick laptop SO-DIMM RAM (ram.id was SO-DIMM!)
     expect(primaryBuild.items.some((i: { productId: string }) => i.productId === ram.id)).toBe(false);
-    expect(primaryBuild.items.some((i: { categoryCode: string }) => i.categoryCode === 'RAM')).toBe(true);
-    expect(primaryBuild.items.some((i: { categoryCode: string }) => i.categoryCode === 'PSU')).toBe(true);
+    expect(primaryBuild.items.map((i: { categoryCode: string }) => i.categoryCode).sort())
+      .toEqual(['CASE', 'CPU', 'FAN', 'MAINBOARD', 'PSU', 'RAM', 'SSD']);
 
     // Alias under /ai/pc-build-suggest works identically
     await api().post('/api/v1/ai/pc-build-suggest').send({ purpose: 'coding', budgetVnd: 4500000 }).expect(200);
@@ -718,8 +712,7 @@ describe('Deep API Audit & New Services E2E', () => {
       .send({ items: invalidLines }).expect(409);
     const untouched = (await api().get('/api/v1/cart').set(buildBuyer.auth).expect(200)).body;
     expect(untouched.items).toHaveLength(0);
-    expect(primaryBuild.complete).toBe(false);
-    expect(primaryBuild.missingCategories).toContain('CPU');
+    expect(primaryBuild.complete).toBe(true);
     expect(primaryBuild.partsTotal).toBe(primaryBuild.items.reduce(
       (sum: number, item: { unitPrice: number }) => sum + item.unitPrice, 0));
 

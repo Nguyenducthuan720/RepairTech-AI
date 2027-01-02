@@ -22,6 +22,9 @@ export class CommerceController {
   @Get('cart')
   read(@CustomerId() customer: string) { return this.cart.read(customer); }
 
+  @Delete('cart')
+  clear(@CustomerId() customer: string) { return this.cart.clear(customer); }
+
   @Post('cart/items')
   add(@CustomerId() customer: string, @Body() dto: AddItemDto) { return this.cart.add(customer, dto); }
 

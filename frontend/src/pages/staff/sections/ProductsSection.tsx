@@ -6,10 +6,22 @@ import { useAction } from '@/hooks/useAction'
 import { Button } from '@/components/ui/button'
 import { Field, Message } from '@/components/ui/Field'
 import { PartImage } from '@/components/ui/PartImage'
+import { specLabels } from '@/components/parts/FilterPanel'
 import { Panel, EmptyState, SkeletonRows } from '@/components/portal/Primitives'
 
 const STATUS: Record<string, string> = { published: 'Đang bán', pending: 'Chờ duyệt', draft: 'Bản nháp', rejected: 'Bị từ chối', archived: 'Ngừng bán' }
 const PAGE = 20
+/** What the store filters and Build PC read for each group. Other details belong in the description. */
+const SPECS: Record<string, string[]> = {
+  CPU: ['socket', 'coreCount', 'threadCount', 'power'], MAINBOARD: ['socket', 'Memory Type', 'size'], GPU: ['VRAM', 'power', 'Minimum PSU'],
+  RAM: ['Capacity', 'Memory Type', 'Form Factor'], SSD: ['Capacity', 'Form Factor', 'Interface/Type'], HDD: ['Capacity', 'Form Factor'],
+  PSU: ['Wattage', 'Form Factor', 'Efficiency'], CASE: ['size'], FAN: ['Cooling Type', 'socket'],
+}
+const EXAMPLES: Record<string, string> = {
+  CPU: 'Intel Core i5-12400F 2.5 GHz 6-Core', MAINBOARD: 'Gigabyte B660M D2H DDR4 Micro ATX', GPU: 'Asus DUAL GeForce RTX 4060 8 GB',
+  RAM: 'Kingston FURY Beast 32 GB (2 x 16 GB) DDR5-6000', SSD: 'Crucial P5 Plus 1 TB M.2-2280 PCIe 4.0 NVME',
+  PSU: 'Corsair RM650 650 W 80+ Gold ATX', CASE: 'Fractal Design Pop Air ATX Mid Tower',
+}
 const text = (form: FormData, name: string) => String(form.get(name) ?? '').trim()
 
 export function ProductsSection({ providerId }: { providerId: string }) {
@@ -20,7 +32,18 @@ export function ProductsSection({ providerId }: { providerId: string }) {
   const [status, setStatus] = useState('')
   const [limit, setLimit] = useState(PAGE)
   const [editing, setEditing] = useState<SellerProduct | 'new'>()
+  const [group, setGroup] = useState('')
+  const [used, setUsed] = useState<{ name: string; value: string }[]>([])
   const { busy, error, notice, run } = useAction()
+  const code = editing && editing !== 'new' ? editing.categoryCode : categories.find(c => c.id === group)?.code ?? ''
+  // Values already in use are offered, so "32GB" does not become a second choice beside "32 GB".
+  useEffect(() => {
+    setUsed([])
+    if (!SPECS[code]) return
+    let active = true
+    catalogApi.filters(code).then(f => { if (active) setUsed(f.specs) }).catch(() => {})
+    return () => { active = false }
+  }, [code])
 
   const load = async () => setRows(await sellerApi.products(providerId))
   useEffect(() => {
@@ -45,6 +68,10 @@ export function ProductsSection({ providerId }: { providerId: string }) {
     const common = {
       name: text(form, 'name'), description: text(form, 'description'),
       price: price ? Number(price) : null, warrantyMonths: Number(text(form, 'warrantyMonths') || 0),
+      specifications: [
+        ...(value?.specifications.filter(s => !SPECS[code]?.includes(s.name)) ?? []),
+        ...(SPECS[code] ?? []).map(name => ({ name, value: text(form, 'spec:' + name) })).filter(s => s.value),
+      ],
     }
     const onHand = Number(text(form, 'onHand') || 0)
     const photo = form.get('photo')
@@ -76,14 +103,19 @@ export function ProductsSection({ providerId }: { providerId: string }) {
           <Button variant="ghost" size="icon" aria-label="Đóng biểu mẫu" onClick={() => setEditing(undefined)}><X size={20} /></Button>
         </div>
         <form key={value?.id ?? 'new'} className="mt-5 grid sm:grid-cols-2 lg:grid-cols-4 gap-5" onSubmit={e => { e.preventDefault(); void save(new FormData(e.currentTarget)) }}>
-          <Field label="Tên sản phẩm" name="name" required minLength={2} maxLength={200} defaultValue={value?.name} className="sm:col-span-2 lg:col-span-4" />
+          <Field label="Tên sản phẩm" name="name" required minLength={2} maxLength={200} defaultValue={value?.name} className="sm:col-span-2 lg:col-span-4"
+            hint={EXAMPLES[code] && `Ghi đủ như: ${EXAMPLES[code]}. Build PC đọc tên này để ghép máy.`} />
           {!value && <>
-            <label className="shop-label">Nhóm linh kiện<select name="categoryId" required className="shop-input" defaultValue=""><option value="" disabled>Chọn nhóm</option>
+            <label className="shop-label">Nhóm linh kiện<select name="categoryId" required className="shop-input" value={group} onChange={e => setGroup(e.target.value)}><option value="" disabled>Chọn nhóm</option>
               {categories.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
             <Field label="Hãng" name="brand" required maxLength={80} pattern=".*\S.*" list="product-brands" autoComplete="off" hint="Chọn hãng có sẵn hoặc gõ hãng mới" />
             <datalist id="product-brands">{brands.map(b => <option key={b.name} value={b.name} />)}</datalist>
             <Field label="Mã sản phẩm (SKU)" name="sku" required minLength={2} maxLength={64} pattern="[A-Za-z0-9._\-]+" title="Chỉ dùng chữ không dấu, số, dấu chấm, gạch dưới và gạch ngang" className="lg:col-span-2" />
           </>}
+          {SPECS[code]?.map(name => <Field key={code + name} label={code === 'FAN' && name === 'socket' ? 'Socket lắp được' : specLabels[name] ?? name} name={'spec:' + name}
+            maxLength={200} list={'spec-' + name} autoComplete="off" defaultValue={value?.specifications.find(s => s.name === name)?.value}
+            hint={code === 'FAN' && name === 'socket' ? 'Ví dụ: AM4, AM5, LGA 1700' : undefined} />)}
+          {SPECS[code]?.map(name => <datalist key={name} id={'spec-' + name}>{used.filter(u => u.name === name).map(u => <option key={u.value} value={u.value} />)}</datalist>)}
           <Field label="Giá bán (đồng)" name="price" type="number" min={0} step={1} defaultValue={value?.price ?? ''} hint="Để trống nếu cần báo giá" />
           <Field label="Số lượng trong kho" name="onHand" type="number" min={value?.reserved ?? 0} max={1000000} required defaultValue={value?.onHand ?? 0}
             hint={value?.reserved ? `Đang giữ ${value.reserved} cho đơn hàng` : undefined} />
@@ -99,7 +131,7 @@ export function ProductsSection({ providerId }: { providerId: string }) {
       </section>}
 
       <Panel title={`Sản phẩm${rows ? ` (${shown.length.toLocaleString('vi-VN')})` : ''}`}
-        toolbar={<Button className="h-11" onClick={() => setEditing('new')}><Plus size={18} />Thêm sản phẩm</Button>}>
+        toolbar={<Button className="h-11" onClick={() => { setGroup(''); setEditing('new') }}><Plus size={18} />Thêm sản phẩm</Button>}>
         <div className="flex flex-col sm:flex-row gap-3 p-4 border-b border-outline-variant">
           <label className="relative flex-1"><Search size={18} className="absolute left-4 top-1/2 -translate-y-1/2 text-on-surface-variant" />
             <input type="search" aria-label="Tìm sản phẩm của cửa hàng" className="shop-input pl-11" placeholder="Tên, SKU hoặc hãng" value={query} onChange={e => { setQuery(e.target.value); setLimit(PAGE) }} /></label>

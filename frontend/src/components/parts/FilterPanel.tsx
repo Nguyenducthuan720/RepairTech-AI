@@ -19,6 +19,16 @@ const PRICES: [string, string][] = [
 ]
 const SHORT = 6
 
+/** `filters.spec` holds the chosen specifications as JSON, one value per name. */
+const chosenSpecs = (filters: Filters): Record<string, string> => filters.spec ? JSON.parse(filters.spec) : {}
+function withSpec(filters: Filters, name: string, value: string) {
+  const { [name]: _, ...rest } = chosenSpecs(filters)
+  const next = value ? { ...rest, [name]: value } : rest
+  return Object.keys(next).length ? JSON.stringify(next) : ''
+}
+export const countFilters = (filters: Filters) =>
+  [filters.stock, filters.price, filters.brand, filters.model].filter(Boolean).length + Object.keys(chosenSpecs(filters)).length
+
 type Option = { value: string; label: string; count?: number }
 
 function Group({ title, open, children }: { title: string; open?: boolean; children: ReactNode }) {
@@ -81,9 +91,9 @@ export function FilterPanel({ category, models, filters, onChange }: {
         <Options title="Thương hiệu" value={filters.brand} onPick={brand => update({ brand })}
           options={options.brands.map(b => ({ value: b.brand, label: b.brand, count: b.count }))} />
       </Group>}
-      {specs.map((name, i) => <Group key={name} title={specLabels[name] || name} open={i === 0}>
-        <Options title={specLabels[name] || name} value={filters.spec} onPick={spec => update({ spec })}
-          options={options!.specs.filter(s => s.name === name).map(s => ({ value: JSON.stringify([name, s.value]), label: s.value, count: s.count }))} />
+      {specs.map((name, i) => <Group key={name} title={specLabels[name] || name} open={i === 0 || !!chosenSpecs(filters)[name]}>
+        <Options title={specLabels[name] || name} value={chosenSpecs(filters)[name] ?? ''} onPick={value => update({ spec: withSpec(filters, name, value) })}
+          options={options!.specs.filter(s => s.name === name).map(s => ({ value: s.value, label: s.value, count: s.count }))} />
       </Group>)}
       {verified.length > 0 && <Group title="Hợp với máy của bạn">
         <select aria-label="Máy đã xác minh tương thích" className="h-11 w-full min-w-0 rounded-lg border border-slate-300 bg-white px-3 text-sm focus:border-primary"
@@ -100,17 +110,16 @@ export function FilterPanel({ category, models, filters, onChange }: {
 /** What is being filtered, each removable without looking for it in the panel. */
 export function ActiveFilters({ filters, models, onChange }: { filters: Filters; models: DeviceModel[]; onChange: (filters: Filters) => void }) {
   const model = models.find(m => m.id === filters.model)
-  const [specName, specValue] = filters.spec ? JSON.parse(filters.spec) as string[] : []
-  const chips: [keyof Filters, string][] = []
+  const chips: [keyof Filters, string, Partial<Filters>?][] = []
   if (filters.stock) chips.push(['stock', 'Còn hàng'])
   if (filters.price) chips.push(['price', PRICES.find(([value]) => value === filters.price)?.[1] ?? 'Khoảng giá'])
   if (filters.brand) chips.push(['brand', filters.brand])
-  if (specName) chips.push(['spec', `${specLabels[specName] || specName}: ${specValue}`])
+  for (const [name, value] of Object.entries(chosenSpecs(filters))) chips.push(['spec', `${specLabels[name] || name}: ${value}`, { spec: withSpec(filters, name, '') }])
   if (filters.model) chips.push(['model', model ? `${model.brand} ${model.model}` : 'Dòng máy'])
   if (!chips.length) return null
   return (
     <div className="flex flex-wrap items-center gap-2">
-      {chips.map(([key, label]) => <button key={key} type="button" aria-label={'Bỏ lọc ' + label} onClick={() => onChange({ ...filters, [key]: emptyFilters[key] })}
+      {chips.map(([key, label, without]) => <button key={key + label} type="button" aria-label={'Bỏ lọc ' + label} onClick={() => onChange({ ...filters, ...(without ?? { [key]: emptyFilters[key] }) })}
         className="inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-secondary-container px-3 text-sm font-medium text-on-secondary-container hover:bg-surface-container">
         {label}<X size={15} aria-hidden="true" /></button>)}
       <button type="button" onClick={() => onChange({ ...emptyFilters, q: filters.q })} className="min-h-9 px-1 text-sm font-semibold text-primary hover:underline">Xóa bộ lọc</button>

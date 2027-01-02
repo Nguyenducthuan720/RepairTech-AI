@@ -137,8 +137,7 @@ export class CatalogService {
     const compatible = model ? Prisma.sql`AND EXISTS (
       SELECT FROM public.product_compatibility c WHERE c.product_id=p.id
       AND c.device_model_id=${model}::uuid AND c.status='verified')` : Prisma.empty;
-    const spec = query.specName && query.specValue ? Prisma.sql`AND p.specifications @>
-      ${JSON.stringify({ [query.specName]: query.specValue })}::jsonb` : Prisma.empty;
+    const spec = query.specs ? Prisma.sql`AND p.specifications @> ${query.specs}::jsonb` : Prisma.empty;
     const ranked = (rank: number) => hits!.filter(h => h.rank === rank).map(h => h.id);
     const orderBy = hits && sort === 'relevance'
       ? Prisma.sql`ORDER BY ${among(ranked(0))} DESC, ${among(ranked(1))} DESC,

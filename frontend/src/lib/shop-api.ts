@@ -367,9 +367,10 @@ export const reviewsApi = {
 export type SellerProduct = {
   id: string; sku: string; name: string; description: string | null; imageUrl: string | null; price: number | null
   warrantyMonths: number; status: string; brand: string; categoryCode: string; category: string
-  onHand: number; reserved: number; available: number
+  onHand: number; reserved: number; available: number; specifications: Spec[]
 }
-type ProductInput = { name: string; description: string; price: number | null; warrantyMonths: number }
+type Spec = { name: string; value: string }
+type ProductInput = { name: string; description: string; price: number | null; warrantyMonths: number; specifications: Spec[] }
 type PriceInput = { serviceName: string; laborMin: number; laborMax: number; inspectionFee: number }
 export type OpeningHours = { start: string; end: string; days?: string }
 export type StaffMember = { userId: string; fullName: string; email: string; memberRole: 'owner' | 'manager' | 'staff'; isTechnician: boolean; skills: string[] }

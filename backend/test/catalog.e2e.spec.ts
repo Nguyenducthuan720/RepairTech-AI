@@ -66,6 +66,24 @@ describe('PostgreSQL demo API', () => {
       .expect(({ body }) => { expect(body.total).toBe(0); });
   });
 
+  it('filters by several specifications at once', async () => {
+    const find = async (specs: object) => (await api().get('/api/v1/products').query({ specs: JSON.stringify(specs), pageSize: 100 }).expect(200)).body.total;
+    const db = app.get(PrismaService);
+    const [product] = await db.$queryRaw<{ id: string }[]>`SELECT id FROM catalog LIMIT 1`;
+    const { specifications } = await db.products.findUniqueOrThrow({ where: { id: product.id }, select: { specifications: true } });
+    const set = (value: object) => db.products.update({ where: { id: product.id }, data: { specifications: value } });
+    const mark = randomUUID();
+    try {
+      await set({ 'Memory Type': 'DDR5', Capacity: mark });
+      expect(await find({ Capacity: mark })).toBe(1);
+      expect(await find({ Capacity: mark, 'Memory Type': 'DDR5' })).toBe(1);
+      expect(await find({ Capacity: mark, 'Memory Type': 'DDR4' })).toBe(0);
+    } finally {
+      await set(specifications as object);
+    }
+    for (const specs of ['[]', '{', '{"a":"\\u0000"}']) await api().get('/api/v1/products').query({ specs }).expect(400);
+  });
+
   it('requires authentication before AI requests', async () => {
     await api().post('/api/v1/ai/preview')
       .send({ deviceModel: 'Laptop', symptoms: 'Pin không sạc' }).expect(401);

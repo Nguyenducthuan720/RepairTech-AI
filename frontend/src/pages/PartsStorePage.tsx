@@ -5,7 +5,7 @@ import type { Category, DeviceModel, Product, ProductPage } from '@/types/domain
 import { ProductCard } from '@/components/parts/ProductCard'
 import { CategoryStrip } from '@/components/parts/CategoryStrip'
 import { categoryLabels } from '@/components/parts/categories'
-import { ActiveFilters, FilterPanel, emptyFilters, specLabels, type Filters } from '@/components/parts/FilterPanel'
+import { ActiveFilters, FilterPanel, countFilters, emptyFilters, specLabels, type Filters } from '@/components/parts/FilterPanel'
 import { Breadcrumbs } from '@/components/ui/Breadcrumbs'
 import { PartImage } from '@/components/ui/PartImage'
 
@@ -59,9 +59,8 @@ export function PartsStorePage({
     const timer = setTimeout(() => {
       const params = new URLSearchParams({ page: String(page), pageSize: String(pageSize), sort })
       const [minPrice, maxPrice] = filters.price.split(',')
-      const [specName, specValue] = filters.spec ? JSON.parse(filters.spec) : []
       const fields = { categoryCode: category, q: filters.q.trim(), brand: filters.brand, minPrice, maxPrice,
-        specName, specValue, inStock: filters.stock ? 'true' : '' }
+        specs: filters.spec, inStock: filters.stock ? 'true' : '' }
       for (const [key, value] of Object.entries(fields)) if (value) params.set(key, value)
       catalogApi.products(params, filters.model || undefined)
         .then(res => { if (active) setData(res) })
@@ -98,7 +97,7 @@ export function PartsStorePage({
   }
 
   const update = (next: Filters) => { setFilters(next); setPage(1) }
-  const count = Object.entries(filters).filter(([key, value]) => key !== 'q' && value).length
+  const count = countFilters(filters)
 
   return (
     <div className="mx-auto max-w-[1280px] px-4 sm:px-6 pt-3 pb-28">

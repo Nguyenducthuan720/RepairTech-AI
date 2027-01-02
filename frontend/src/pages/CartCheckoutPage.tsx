@@ -104,10 +104,10 @@ export function CartCheckoutPage({ shop, onNavigate, onTrack }: {
         <Button className="h-12 text-base px-6" onClick={() => shop.open('login')}><LogIn size={19}/>Đăng nhập</Button>
       </section> : !cart ? <section role="status" className="shop-sheet">{shop.message || 'Đang tải giỏ hàng…'}
         {!busy && <button className="text-primary ml-2 font-semibold" onClick={shop.refreshCart}>Tải lại</button>}</section>
-      : !cart.items.length ? <CartItemsSection items={[]} busy={busy} onChangeQty={shop.change} onBrowseStore={browse}/>
+      : !cart.items.length ? <CartItemsSection items={[]} busy={busy} onChangeQty={shop.change} onClear={shop.clearCart} onBrowseStore={browse}/>
       : <form onSubmit={handleSubmit} onChange={() => setValidation('')} className="grid gap-6 lg:gap-7 lg:grid-cols-[minmax(0,1fr)_minmax(380px,36%)] items-start">
         <fieldset disabled={submitting} className="min-w-0 grid gap-6">
-          <CartItemsSection items={cart.items} busy={busy} onChangeQty={shop.change} onBrowseStore={browse}/>
+          <CartItemsSection items={cart.items} busy={busy} onChangeQty={shop.change} onClear={shop.clearCart} onBrowseStore={browse}/>
           <ReceiverInfoSection saved={saved} onPick={useAddress} recipient={recipient} onRecipientChange={setRecipient} phone={phone} onPhoneChange={setPhone}
             address={address} onAddressChange={setAddress} needInvoice={needInvoice} onNeedInvoiceChange={setNeedInvoice}/>
         </fieldset>

@@ -21,7 +21,7 @@ const field = 'w-full min-w-0 rounded-lg border border-slate-300 bg-white p-3 te
 /** What a build holds and what is checked for each part, shown before there is a result. */
 const SLOTS = [
   ['CPU', 'Hợp nhu cầu'], ['MAINBOARD', 'Đúng socket với CPU'], ['RAM', 'Đúng loại DDR4 hoặc DDR5'], ['GPU', 'Khi chơi game, đồ họa'],
-  ['SSD', 'Đủ dung lượng'], ['PSU', 'Đủ công suất'], ['FAN', 'Theo mức tỏa nhiệt của CPU'], ['CASE', 'Mặt lưới, thoáng khí'],
+  ['SSD', 'Đủ dung lượng'], ['PSU', 'Đủ công suất'], ['FAN', 'Theo mức tỏa nhiệt của CPU'], ['CASE', 'Vừa mainboard và tản nhiệt'],
 ]
 
 function shortPartName(cat: string, name: string) {
@@ -84,9 +84,9 @@ export function PcBuildPage({ shop, preset, onOpenCart, tabs }: {
     setActive(0)
   }
 
-  async function handleSuggest(e: FormEvent) {
-    e.preventDefault()
+  async function suggest(budgetVnd: number) {
     if (busy) return
+    setBudget(String(budgetVnd))
     invalidate()
     setBusy('build')
     try {
@@ -137,9 +137,9 @@ export function PcBuildPage({ shop, preset, onOpenCart, tabs }: {
     <section className="max-w-[1280px] mx-auto px-4 sm:px-6 py-6 sm:py-9">
       {tabs}
       <h1 className="shop-title">Build PC theo ngân sách</h1>
-      <p className="mt-2 mb-6 text-on-surface-variant max-w-[70ch]">Chọn việc cần làm và mức chi. Hệ thống ghép tối đa ba bộ từ linh kiện còn hàng, đã đối chiếu socket, RAM, nguồn và tản nhiệt.</p>
+      <p className="mt-2 mb-6 text-on-surface-variant max-w-[70ch]">Chọn việc cần làm và mức chi. Hệ thống lọc hàng còn trong kho, ghép từng món cho khớp rồi đưa ba bộ tốt nhất trong ngân sách.</p>
       <div className="grid items-start gap-5 lg:grid-cols-[340px_minmax(0,1fr)]">
-        <form ref={inputForm} onSubmit={handleSuggest} onChange={invalidate}
+        <form ref={inputForm} onSubmit={(e: FormEvent) => { e.preventDefault(); void suggest(budgetVnd) }} onChange={invalidate}
           className="min-w-0 rounded-xl bg-white p-5 border border-outline-variant">
           <fieldset disabled={!!busy} className="min-w-0 flex flex-col gap-5 text-sm font-semibold">
             <legend className="mb-3 text-base">Bạn dùng PC để làm gì?</legend>
@@ -167,7 +167,7 @@ export function PcBuildPage({ shop, preset, onOpenCart, tabs }: {
             <label className="grid gap-2">Nhu cầu cụ thể (tùy chọn)
               <textarea className={field} rows={3} maxLength={350} placeholder={purposes[purpose].hint}
                 value={task} onChange={e => setTask(e.target.value)} />
-              <span className="text-xs text-on-surface-variant font-normal">AI nhận mô tả để chọn gói phù hợp nhất. Tránh nhập thông tin cá nhân.</span>
+              <span className="text-xs text-on-surface-variant font-normal">Ghi rõ RAM, SSD hoặc độ phân giải nếu cần. Tránh nhập thông tin cá nhân.</span>
             </label>
             <div className="grid grid-cols-2 gap-3">
               <label className="grid gap-2 min-w-0">Chuẩn RAM
@@ -228,12 +228,13 @@ export function PcBuildPage({ shop, preset, onOpenCart, tabs }: {
           </section> : <>
             <section className="rounded-xl border border-outline-variant bg-white overflow-hidden">
               <header className="p-5 border-b border-outline-variant">
-                <p className="text-xs font-semibold text-primary">{result.mode === 'gemini' ? 'Gemini AI đã xếp hạng' : 'Gợi ý tối ưu từ kho linh kiện'}</p>
+                <p className="text-xs font-semibold text-primary">{result.mode === 'gemini' ? 'Gemini AI đã xếp hạng' : 'Ghép từ kho linh kiện'}</p>
                 <h2 className="font-bold text-xl mt-1">{result.purposeLabel}, ngân sách {money(result.budgetVnd)}</h2>
                 <p className="mt-2 text-sm text-on-surface-variant">{result.summary}</p>
                 {result.minimumBudget != null && result.minimumBudget > budgetVnd &&
                   <div className="mt-2 text-sm font-semibold">
                     <p>Bộ máy rẻ nhất tìm được có giá {money(result.minimumBudget)}. Cần thêm {money(result.minimumBudget - budgetVnd)}.</p>
+                    <Button type="button" className="mt-3 h-11" onClick={() => suggest(result.minimumBudget!)}>Xem bộ {money(result.minimumBudget)}</Button>
                     {modernOnly && <button type="button" className="mt-2 text-primary underline" onClick={() => {
                       setModernOnly(false)
                       requestAnimationFrame(() => inputForm.current?.requestSubmit())
@@ -325,7 +326,7 @@ export function PcBuildPage({ shop, preset, onOpenCart, tabs }: {
             </section>
 
             {result.builds.length > 1 && (
-              <section className="rounded-xl border border-outline-variant bg-white p-4 sm:p-5 overflow-x-auto">
+              <section tabIndex={0} aria-label="So sánh các gói" className="rounded-xl border border-outline-variant bg-white p-4 sm:p-5 overflow-x-auto">
                 <h3 className="font-semibold text-sm mb-3">So sánh nhanh {result.builds.length} gói cấu hình</h3>
                 <table className="w-full text-xs border-collapse min-w-[560px]">
                   <thead>

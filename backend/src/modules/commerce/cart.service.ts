@@ -93,6 +93,13 @@ export class CartService {
     });
   }
 
+  clear(customer: string) {
+    return this.write(customer, async tx => {
+      await tx.cart_items.deleteMany({ where: { customer_id: customer } });
+      return this.read(customer, tx);
+    });
+  }
+
   change(customer: string, id: string, dto?: QuantityDto) {
     return this.write(customer, async tx => {
       const item = await tx.cart_items.findFirst({ where: { id, customer_id: customer } });

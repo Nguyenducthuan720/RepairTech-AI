@@ -5,7 +5,7 @@ export interface BuildNeeds {
   ramGb: number;
   ssdGb: number;
   vramGb: number;
-  gpuRank: number;
+  gpuSpeed: number;
   nvidia: boolean;
   labels: string[];
 }
@@ -19,7 +19,7 @@ export interface BuildRequest {
 /** Read concrete needs from the customer's own words. Works without Gemini. */
 export function buildNeeds(task = '', purpose?: PcBuildPurpose): BuildNeeds {
   const text = fold(task).replace(/\b(?:khong|ko) (?:can|dung|choi|chay|lam)(?: [a-z0-9]+){1,2}/g, ' ');
-  const needs: BuildNeeds = { ramGb: 0, ssdGb: 0, vramGb: 0, gpuRank: 0, nvidia: false, labels: [] };
+  const needs: BuildNeeds = { ramGb: 0, ssdGb: 0, vramGb: 0, gpuSpeed: 0, nvidia: false, labels: [] };
   const add = (label: string, change: Partial<Omit<BuildNeeds, 'labels' | 'nvidia'>>) => {
     for (const [key, value] of Object.entries(change) as [keyof typeof change, number][]) {
       needs[key] = Math.max(needs[key], value);
@@ -43,8 +43,8 @@ export function buildNeeds(task = '', purpose?: PcBuildPurpose): BuildNeeds {
   }
   if (ssd) add(`SSD từ ${ssd[1]} TB`, { ssdGb: Number(ssd[1]) * 1000 });
   if (purpose === 'gaming' || /\b(?:choi|game|gaming)\b/.test(text)) {
-    if (/\b(?:4k|2160p)\b/.test(text)) add('Chơi game 4K', { gpuRank: 7 });
-    else if (/\b(?:2k|1440p|qhd)\b/.test(text)) add('Chơi game 1440p', { gpuRank: 3 });
+    if (/\b(?:4k|2160p)\b/.test(text)) add('Chơi game 4K', { gpuSpeed: 230 });
+    else if (/\b(?:2k|1440p|qhd)\b/.test(text)) add('Chơi game 1440p', { gpuSpeed: 130 });
   }
   return needs;
 }
